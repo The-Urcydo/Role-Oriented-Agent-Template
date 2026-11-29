@@ -6,6 +6,7 @@ summary: Record significant decisions as numbered Markdown ADRs in docs/decision
 date: 2026-11-01
 decision_makers: human
 supersedes: []
+replaces: ["Repo-Template 0000"]
 ---
 # 0000: Use MADR for decision records
 
@@ -27,17 +28,22 @@ Many agents and one human make decisions that outlive any session. Without a dur
 
 ## Decision outcome
 
-Chosen option: "MADR", because its optional sections keep small decisions small, it captures trade-offs when they matter, and it is plain Markdown with an established naming convention (`NNNN-kebab-title.md`).
+Use Markdown Architectural Decision Records (MADR) for significant decisions that outlive a session.
+Use `NNNN-kebab-title.md` in this directory. Keep short decisions short and record the trade-offs
+when they matter.
 
-### Consequences
-
-- Good: agents can read why a choice was made and respect it; superseding is explicit and linked both ways.
-- Bad: writing an ADR costs a few minutes; the architect must judge which decisions deserve one.
+The consolidation starts one sequence with an explicit `replaces` list for source provenance.
+After the cutover, an accepted outcome is immutable. To change it, write a new numbered record that
+links to the accepted one it supersedes. Use `supersedes` for a decision within this sequence and
+preserve the original record for audit.
 
 ### Confirmation
 
-`python3 tools/check.py` validates names, numbers, statuses and supersede links. `python3 tools/new_adr.py` allocates numbers under a lock.
+[Root reference tests](../../tests/test_root_references.py) check record numbers, citations and
+the `replaces` format. A generated project's [ADR guide](../../template/docs/dev/how-to/write-an-adr.md)
+and [numbering tool](../../template/tools/new_adr.py) operate in the project's own sequence.
 
 ## More information
 
-MADR: https://adr.github.io/madr/. Process: `docs/dev/how-to/write-an-adr.md`.
+- [MADR](https://adr.github.io/madr/)
+- [Root decision index and numbering procedure](README.md)

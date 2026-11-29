@@ -1,11 +1,34 @@
 # Decision records
 
-This repository's architecture decision records. They are maintainer documents: Copier copies only
-`template/`, so nothing here reaches a generated project.
+This is the template repository's decision sequence. A generated project has its own
+[decision directory](../../template/docs/decisions/README.md) and
+[ADR scaffold](../../template/docs/_templates/adr.md). Its first project ADR is 0000.
 
-- Paths inside these records are relative to a generated project (`template/`) unless they start with
-  `docs/maintainers/` or `tests/`.
-- The next number is 0012. Take it from `main` and check open pull requests for the same number first.
-- Accepted records are never edited; write a new record that supersedes the old one.
-- The template keeps `template/docs/decisions/README.md` and `template/docs/_templates/adr.md` because
-  `tools/new_adr.py` needs both. With no record shipped, a project's first ADR is 0000; that is expected.
+Follow [ADR 0000](0000-use-madr-for-decision-records.md) when writing a root decision. Take the
+next number from `main` and check open pull requests for the same number first. The next number
+after this sequence is 0017. An accepted outcome changes through a new numbered record that
+supersedes it. The `replaces` list records the origin of consolidated decisions. Local links
+resolve from this directory. Shipped files cited here are under `../../template/`.
+
+| Record | Decision |
+|---|---|
+| [0000](0000-use-madr-for-decision-records.md) | Use MADR for decision records |
+| [0001](0001-consolidate-the-template-and-harness.md) | Consolidate the template and harness |
+| [0002](0002-use-template-as-the-single-source.md) | Use `template/` as the single source |
+| [0003](0003-separate-docs-work-and-harness.md) | Separate docs, work and harness |
+| [0004](0004-organize-docs-by-audience-and-type.md) | Organize docs by audience and type |
+| [0005](0005-keep-the-harness-tool-neutral.md) | Keep the harness tool-neutral |
+| [0006](0006-keep-the-role-roster-and-admission-test.md) | Keep the role roster and admission test |
+| [0007](0007-use-flat-skills-and-charter-skill-lists.md) | Use flat skills and charter skill lists |
+| [0008](0008-separate-charter-routing-from-skill-method.md) | Separate charter routing from skill method |
+| [0009](0009-declare-skill-dependencies-for-standalone-installation.md) | Declare skill dependencies for standalone installation |
+| [0010](0010-curate-third-party-skill-imports.md) | Curate third-party skill imports |
+| [0011](0011-require-python-3-13.md) | Require Python 3.13 |
+| [0012](0012-start-releases-at-v0-1-0.md) | Start releases at v0.1.0 |
+| [0013](0013-single-owner-organization-access.md) | Keep single-owner organization access |
+| [0014](0014-protect-main-and-report-security-privately.md) | Protect main and report security privately |
+| [0015](0015-delegate-merges-under-a-guard.md) | Delegate merges to the orchestrator under a guard |
+| [0016](0016-delegate-authority-by-grant.md) | Delegate authority by grant (proposed) |
+
+Use the [guard audit instructions](0015-delegate-merges-under-a-guard.md#audit-across-the-cutover)
+to resolve a historical merge trailer against the guard decision effective when the merge ran.

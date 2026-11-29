@@ -10,7 +10,7 @@ This repo is worked by one human and many AI agents in different roles, over man
 
 ## 1. Things that change at different speeds rot each other
 
-Plans, handoffs and scratch research change daily. Architecture, reference and decisions must stay true for months. When they share folders, agents trust stale notes, docs drift, and nobody dares to prune because nothing is clearly disposable. So the repo is split by **volatility**: `docs/` is durable knowledge, `work/` is volatile state, `agents/` is the harness that defines how work happens. Each folder has one lifecycle, one reader intent and one owner. Decision: `docs/decisions/0001-split-the-repo-by-volatility.md` (this repository's ADRs; they do not ship).
+Plans, handoffs and scratch research change daily. Architecture, reference and decisions must stay true for months. When they share folders, agents trust stale notes, docs drift, and nobody dares to prune because nothing is clearly disposable. So the repo is split by **volatility**: `docs/` is durable knowledge, `work/` is volatile state, `agents/` is the harness that defines how work happens. Each folder has one lifecycle, one reader intent and one owner. Decision: [ADR 0003](../decisions/0003-separate-docs-work-and-harness.md).
 
 ## 2. Context is a budget, not a free resource
 
@@ -22,11 +22,11 @@ Many agents write at once. Collisions are prevented by single-writer ownership (
 
 ## 4. Optional parts must be cuttable
 
-The skeleton ships detailed placeholders so nobody researches the structure again, but a project rarely needs all of them. Optional parts are **modules** with declared paths. Core never links into a module (`check.py` fails if it does), so cutting a module cannot break core. `tools/remove_module.py` deletes the paths, regenerates indexes, and records the cut so template updates do not undo it. Decision: `docs/decisions/0004-deliver-with-copier-and-cuttable-modules.md`.
+The skeleton ships detailed placeholders so nobody researches the structure again, but a project rarely needs all of them. Optional parts are **modules** with declared paths. Core never links into a module (`check.py` fails if it does), so cutting a module cannot break core. `tools/remove_module.py` deletes the paths, regenerates indexes, and records the cut so template updates do not undo it. Decision: [ADR 0002](../decisions/0002-use-template-as-the-single-source.md).
 
 ## What was deliberately not done
 
-- **No tool-specific source of truth.** The harness lives in `agents/` as plain Markdown, with `.claude/` generated from it, because the human uses more than one agent product. Decision: `docs/decisions/0002-keep-the-agent-harness-tool-neutral.md`.
+- **No tool-specific source of truth.** The harness lives in `agents/` as plain Markdown, with `.claude/` generated from it, because the human uses more than one agent product. Decision: [ADR 0005](../decisions/0005-keep-the-harness-tool-neutral.md).
 - **No hidden state.** Everything an agent needs is a file in the repo; nothing depends on chat history.
 - **No dependencies in the tools.** Standard-library Python only, so any agent can run them anywhere.
 - **No directory tree in `AGENTS.md`.** Agents discover structure themselves; the file holds only what they cannot discover.

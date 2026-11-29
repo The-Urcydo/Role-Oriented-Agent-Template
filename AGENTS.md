@@ -16,7 +16,7 @@ The human owner decides. Agents propose in pull requests.
 - Maintainer notes (standing rules and decisions, how to review, merge and release): `docs/maintainers/decisions.md` and `docs/maintainers/runbook.md`. Not copied into generated projects.
 
 ## Hard rules
-1. Never push to `main`, never force-push. Merge a PR only when the owner's in-person approving review covers its latest commit and all required checks are green, using a merge commit pinned to the reviewed head (no squash, no rebase). An unattended session never approves. The delegated merge rule, including the merge guard, is [ADR 0011](docs/decisions/0011-delegate-merges-under-a-guard.md); when it does not apply, leave the merge to the owner.
+1. Never push to `main`, never force-push. Merge a PR only when the owner's in-person approving review covers its latest commit and all required checks are green, using a merge commit pinned to the reviewed head (no squash, no rebase). An unattended session never approves. The delegated merge rule, including the merge guard, is [ADR 0015](docs/decisions/0015-delegate-merges-under-a-guard.md); when it does not apply, leave the merge to the owner.
 2. One topic per PR, branched from `main`, not stacked. The description lists what changed, the evidence (commands and results) and the decisions only the owner can make.
 3. Changes to the agent harness need the owner's explicit approval: `template/agents/`, `template/AGENTS.md.jinja`, this file, `CLAUDE.md`, `.github/CODEOWNERS`, `.github/scripts/merge_guarded.sh`, `.github/workflows/` (all workflows) and `.github/dependabot.yml`.
    - Approval is as defined in rule 1. `.github/CODEOWNERS` names the accounts that satisfy Code Owner review, and the ruleset `protect-main` requires it on every PR to `main`.

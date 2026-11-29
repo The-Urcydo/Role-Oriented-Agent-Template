@@ -5,13 +5,13 @@ rules are in [AGENTS.md](../../AGENTS.md). Commands use `gh api` (the REST API) 
 
 ## Set up and test
 ```
-python3 -m venv .venv && . .venv/bin/activate     # Python 3.12 or newer
+python3 -m venv .venv && . .venv/bin/activate     # Python 3.13 or newer
 pip install -r requirements-dev.txt
 python -m pytest tests/test_repo_governance.py -q  # under a second; run it first
 python -m pytest tests -q                          # about two minutes: generates real projects
 ```
 `pytest.ini` runs the suite with `pytest-xdist` (`-n auto`, capped at 8 workers) and limits a bare `pytest` to
-`tests/`, so the shipped suite under `template/tools/tests` is not collected twice. While working on one area:
+`tests/`, so root-only tool tests are exercised through a generated project. While working on one area:
 ```
 python -m pytest tests/test_repo_governance.py tests/test_root_*.py tests/test_supported_versions.py -q -n0  # <2s
 python -m pytest tests -q -k update                # one area, still parallel
@@ -23,8 +23,7 @@ Try a branch by hand, always with `--vcs-ref HEAD` (without it Copier builds fro
 copier copy --defaults --trust --vcs-ref HEAD --data project_name=Probe . <folder outside the repo>
 ```
 In the probe: `python3 tools/check.py --strict`, `python3 tools/sync_indexes.py --check`,
-`python3 tools/sync_agents.py --check`, `python3 -m unittest discover -s tools/tests`,
-`python3 tools/eval_harness.py --verify-fixtures`. Use `--data profile=full` to get every module.
+`python3 tools/sync_agents.py --check` and `python3 tools/eval_harness.py --verify-fixtures`. Use `--data profile=full` to get every module.
 
 ## Gotchas
 - **Commit before you test.** The suite and `--vcs-ref HEAD` generate from the committed `HEAD`, so uncommitted
@@ -39,10 +38,6 @@ In the probe: `python3 tools/check.py --strict`, `python3 tools/sync_indexes.py 
   commit hash) instead of pushing: a push dismisses the approval.
 - **`mergeable_state` reads `unknown` or null for a while** after `main` moves, and is null in the list endpoint.
   Read the single PR (`pulls/<N>`) and poll every 10 seconds, up to about 2 minutes.
-- **Last-push friction.** The ruleset needs the most recent push approved by someone other than the pusher. If an
-  owner pushed the last commit with one account, the other owner account must approve the same head. Find who
-  pushed with `gh api 'repos/The-Urcydo/Role-Oriented-Agent-Template/activity?ref=refs/heads/<branch>&per_page=10'`; the commit
-  author is only a hint.
 - **A push dismisses an approval.** Say so on the PR first; a PR comment or a description edit does not dismiss it.
 - **Reading Dependabot PR failures:** `gh api repos/The-Urcydo/Role-Oriented-Agent-Template/actions/jobs/<job id>/logs` shows
   the log of a failed job. A floor above the Python floor shows up as a `pip install` failure.
@@ -100,14 +95,15 @@ Each of these found a real defect in an earlier PR.
 - **Charter text has exceptions:** re-read `never`, `done_when` and `escalate_when` against the steps.
 
 ## Merge
-The owner approves on GitHub. An agent then merges only through the guard (ADR 0011); when the guard refuses or
-does not apply, the owner merges. Never approve for him. The guard reads the live PR, reviews and checks itself:
+The owner approves the latest head in person on GitHub. Follow [ADR 0015](../decisions/0015-delegate-merges-under-a-guard.md)
+for delegated merges. The owner handles merges outside the guard. The guard reads the live PR, reviews and checks itself:
 ```
 gh api --paginate repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N>/files --jq '.[].filename' | sort > /tmp/reviewed-files.txt
 .github/scripts/merge_guarded.sh <N> <reviewed head sha> /tmp/reviewed-files.txt
 ```
-Run it from a checkout of this repository: it fetches `origin/main` and reads the owner handles from
-`origin/main:.github/CODEOWNERS`, so a PR cannot add an owner and a stale checkout cannot hide a change on main. The
+Run the guard from a verified checkout with the canonical remote and normal `origin/main` tracking. It
+fetches main and reads `.github/CODEOWNERS` and the unique canonical guard record from the same resolved
+commit, keeping PR files and stale local policy out of the selection. The
 files file must list exactly the changed files the reviewer saw; the guard refuses a file name containing a newline
 or carriage return, which a line-per-file list cannot represent. Exit codes:
 - **0:** merged and verified: two parents, branch deleted, `ci-gate` green on `main`.
@@ -124,9 +120,10 @@ change request; it also refuses when the approving login is the credential runni
 (case-insensitively), while an App token whose user lookup returns `Resource not accessible by
 integration` is allowed because it has no user login; `mergeable_state` is clean; and the latest run of
 every check is completed success, neutral or skipped. Then it merges with `merge_method=merge`, pins
-`sha=<head>`, appends `Delegated-under: ADR-0011`, and verifies the result. The guard pins the end date
-(2027-02-17) and refuses a delegated merge after it; the owner can audit it from ADR 0011 and the merge
-history.
+`sha=<head>`, appends `Delegated-under: ADR-0015` when that record is current on trusted main, and
+verifies the result. Delegation ends on 2027-02-17, inclusive (UTC). Read
+[the audit instructions in ADR 0015](../decisions/0015-delegate-merges-under-a-guard.md#audit-across-the-cutover)
+when interpreting trailers across the record renumbering.
 
 Without the guard, the owner merges in the UI. For the manual API path, right before merging re-read the live PR:
 ```
@@ -146,12 +143,14 @@ To record the owner's decisions, add `-F commit_message=@<file>`. Afterwards che
 (`git ls-remote --exit-code --heads origin <branch>` exits 2) and that the `test` workflow on `main` succeeded.
 
 ## Dependabot PRs
-Read the PR before approving. Check the changed file, `template (3.12)` and the package's `Requires-Python`
+Read the PR before approving. Check the changed file, `template (3.13)` and the package's `Requires-Python`
 against the floor. To close one the owner does not want: comment why (and that `@dependabot reopen` brings it
 back), then `gh api -X PATCH repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N> -f state=closed`.
 
 ## Release
-1. All PRs to ship are merged and the `test` workflow on `main` succeeded.
+1. The owner authorizes the release. Follow [ADR 0012](../decisions/0012-start-releases-at-v0-1-0.md)
+   for the first tag and breaking updates. Confirm all PRs to ship are merged and the `test` workflow
+   on `main` succeeded.
 2. Compare the pins in `template/.github/workflows/` with `.github/workflows/` and bump by hand where they differ
    (`workflow-lint` lints both sets).
 3. Tag the merge commit with a short annotation: a summary line and one paragraph. A pushed tag cannot be changed

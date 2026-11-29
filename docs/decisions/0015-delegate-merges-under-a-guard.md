@@ -6,30 +6,21 @@ summary: The orchestrator may press merge without a per-PR chat go-ahead, but on
 date: 2026-11-18
 decision_makers: human
 supersedes: []
+replaces: ["Repo-Template 0011"]
 ---
-# 0011: Delegate merges to the orchestrator under a guard
+# 0015: Delegate merges to the orchestrator under a guard
 
 ## Context and problem statement
 
-This repository has one human owner with four accounts, one per home machine. The organization
-context (`The-Urcydo/.github/AGENTS.md`) and [ADR 0008 in
-Agents-Skills-Roles-Oriented](https://github.com/The-Urcydo/Agents-Skills-Roles-Oriented/blob/main/docs/decisions/0008-single-owner-organization-access.md)
-record that the accounts are the same human and that roles are defined by use, not by account name.
+This repository has one human owner with four accounts, one per home machine. The
+[organization context](https://github.com/The-Urcydo/.github/blob/main/AGENTS.md) and
+[ADR 0013](0013-single-owner-organization-access.md) record who may approve and how repository
+rules apply. The organization default reserves merging to attended sessions. An earlier
+repository rule also required a per-PR chat go-ahead after the owner's review.
 
-Three rules about merging conflict today:
-
-1. The organization context says accounts driving unattended agent sessions **never approve and
-   never merge**.
-2. `AGENTS.md` rule 1 and `docs/maintainers/decisions.md` say an agent merges only after the owner's
-   approval **and** the owner has said in the session that the PR may merge.
-3. The orchestrator brief used for this repository (2026-11-18) says the orchestrator creates
-   branches, opens PRs, runs independent reviews and **presses merge through a guard** after the
-   owner's in-person approval, without asking again per PR.
-
-The second rule adds a chat round-trip after the approval that checks nothing the guard cannot
-check: the approval, the reviewed head, the file list, `mergeable_state` and the checks. The first
-rule is an organization default; the organization file itself says a repository's rules win for that
-repository, and to raise the conflict rather than guess. Which merge rule applies to this repository?
+The orchestrator's guarded merge proposal removed that second confirmation while retaining
+the owner's in-person approval. The guard checks the approval, reviewed head, file list,
+mergeability and checks before performing one reviewed-head-pinned merge.
 
 ## Decision drivers
 
@@ -63,8 +54,11 @@ The orchestrator may, without asking per PR:
 Every PR, harness paths included, still needs the owner's **in-person approving review of its latest
 commit**. Agents never approve. A push after the approval makes it stale; the PR needs a new approval.
 
-The guard is `.github/scripts/merge_guarded.sh`. It enforces, in this order, and refuses with a reason
-if any fails:
+The [guard](../../.github/scripts/merge_guarded.sh) resolves trusted `origin/main` to one commit
+when selecting policy. It uses that snapshot for `CODEOWNERS` and the unique regular canonical
+guard record. An empty tree result or a missing, ambiguous or nonregular guard record excludes
+delegated merging. The guard enforces the following PR checks in order and refuses with a reason
+if any check fails:
 
 1. the PR is open, not a draft, and its head is a branch of this repository (a fork is out of scope);
 2. its base is `main`;
@@ -82,13 +76,24 @@ if any fails:
 7. the latest run of every check is completed with `success`, `neutral` or `skipped`.
 
 Only then does it merge with `merge_method=merge`, `sha=<head>` and a commit message ending
-`Delegated-under: ADR-0011`. Afterwards it verifies that the merge commit has two parents, that the
-branch was deleted, and that `ci-gate` on `main` succeeded.
+`Delegated-under: ADR-0015` once this record is on trusted main. Afterwards it verifies that
+the merge commit has two parents, that the branch was deleted, and that `ci-gate` on `main`
+succeeded.
+
+### Audit across the cutover
+
+Read historical `Delegated-under: ADR-0011` trailers against the canonical guard record in
+each merge's first parent. The [pre-cutover ROAT main snapshot](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/blob/cdb7865a186bbb0ec00f59ead4e8addb4c439b4b/docs/decisions/0011-delegate-merges-under-a-guard.md)
+is the immutable legacy record at this cutover's base. A guarded merge of the cutover can
+also carry the legacy trailer because trusted main still has that record at the time.
+Keep those trailers as written. The active [Python decision](0011-require-python-3-13.md)
+has its own meaning in this sequence.
 
 ### Reserved to the owner at all times
 
 The owner keeps, and no delegation covers: rulesets and repository or organization settings; tags and
-releases; `.github/CODEOWNERS`; this ADR and any access ADR; secrets, tokens and GitHub Apps; billing;
+releases; [`CODEOWNERS`](../../.github/CODEOWNERS); this ADR and any access ADR; secrets, tokens
+and GitHub Apps; billing;
 changing repository visibility; choosing a licence for a repository; deleting repositories; and
 anything irreversible.
 
@@ -103,9 +108,9 @@ must state its evidence criteria first. Proposed criteria for the owner to edit:
 
 ### Term and revocation
 
-The delegation ends on 2027-02-17. A new PR can renew it. After that date, the guard refuses a
-delegated merge and the owner merges. The owner can audit the end date from this ADR and the merge
-history.
+The delegation ends on 2027-02-17, inclusive (UTC). A new PR can renew it. After that date,
+the guard refuses a delegated merge and the owner merges. The owner can audit the end date
+from this ADR and the merge history.
 
 The owner revokes it by reverting or superseding this ADR. In an emergency he toggles the ruleset in
 the GitHub UI and revokes the credential the orchestrator uses; those actions take effect without a
@@ -113,10 +118,10 @@ PR.
 
 ### Organization-level conflict
 
-This narrows the organization rule "unattended accounts never merge" for this repository, under the
-organization file's own clause that the repository's rules win and the conflict must be raised. The
-proposed organization-level wording is in the PR description under "Decisions only the owner can
-make". No other repository is edited by this decision.
+The [organization access policy](0013-single-owner-organization-access.md) supplies the default.
+This repository's guarded delegation is a repository-specific merge exception under the
+organization file's precedence clause. Raise conflicts through that clause. Every approval
+still requires the human in person. Organization changes follow a separate owner decision.
 
 ### Consequences
 
@@ -128,11 +133,11 @@ make". No other repository is edited by this decision.
 
 ### Confirmation
 
-- `tests/test_merge_guard.py` exercises every refusal against a stubbed `gh`; no test merges anything.
-- `tests/test_repo_governance.py` keeps the guard path protected and fails if `AGENTS.md` rule 1 names
-  an owner account again.
-- The first Phase 1 merge carries `Delegated-under: ADR-0011`, and the owner can audit it from
-  `git log`.
+- [Guard tests](../../tests/test_merge_guard.py) run against fakes and cover both record layouts,
+  refusals, the pinned merge request and post-merge verification.
+- [Governance tests](../../tests/test_repo_governance.py) keep the guard path protected and fail
+  if root rule 1 names an owner account again.
+- The owner can audit the applicable trailer and first-parent policy from `git log`.
 - Branch deletion is a repository setting (on today). A post-merge check that fails (two parents,
   deletion, `ci-gate` on `main`) makes the guard exit 3 after the merge stands: the orchestrator
   reports it and does not retry or force anything.
@@ -159,7 +164,7 @@ make". No other repository is edited by this decision.
 
 ## More information
 
-- Organization context: [The-Urcydo/.github/AGENTS.md](https://github.com/The-Urcydo/.github/blob/main/AGENTS.md).
-- [ADR 0008 in Agents-Skills-Roles-Oriented](https://github.com/The-Urcydo/Agents-Skills-Roles-Oriented/blob/main/docs/decisions/0008-single-owner-organization-access.md).
-- `docs/maintainers/runbook.md`, section "Merge".
-- The orchestrator brief of 2026-11-18 and the owner's chat approval of this PR.
+- [Organization context](https://github.com/The-Urcydo/.github/blob/main/AGENTS.md)
+- [Maintainer merge procedure](../maintainers/runbook.md#merge)
+- The original Phase 1 decision was accepted on 2026-11-18. Git history preserves its
+  original applicability and the prior audit number.

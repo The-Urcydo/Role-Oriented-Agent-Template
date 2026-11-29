@@ -120,7 +120,7 @@ cd path/to/project             # must be a clean git repo
 copier update --trust
 ```
 
-Local edits are merged, and modules you cut stay cut. See `docs/dev/how-to/update-from-template.md` in a generated project. Copier builds from the newest release tag of this template, so improvements reach your project once a new tag exists. A release that renames files says so in its tag message and release notes and ships a migration for what your project owns (ADR 0008): run the update on a clean repo and read the diff.
+Local edits are merged, and modules you cut stay cut. See `docs/dev/how-to/update-from-template.md` in a generated project. Copier picks up improvements through release tags. The release line starts at `v0.1.0`. From then on, [ADR 0012](docs/decisions/0012-start-releases-at-v0-1-0.md) requires a migration and a real upgrade test for breaking updates of released projects. Check the release notes, run the update on a clean repo and read the diff.
 
 ## What it does not include
 
@@ -152,7 +152,7 @@ python -m pytest tests -q            # about two minutes; parallel by default
 
 To try your branch by hand, always pass `--vcs-ref HEAD` (`copier copy --trust --vcs-ref HEAD . <dir>`). Without it Copier builds from the newest release tag, so you would test the tag, not your branch.
 
-Changes arrive as pull requests, one topic each, branched from `main`. The owner approves every pull request; agents propose and never approve. Under ADR 0011 the orchestrator may press merge through an owner-protected guard, but only after the owner's approval of the exact head; every other merge is made by the owner. The rules are in [AGENTS.md](AGENTS.md).
+Changes arrive as pull requests, one topic each, branched from `main`. The owner approves every pull request; agents propose and never approve. [ADR 0015](docs/decisions/0015-delegate-merges-under-a-guard.md) permits the orchestrator to merge through the guard after the owner's in-person approval of the exact head. The owner handles any merge outside that rule. The rules are in [AGENTS.md](AGENTS.md).
 
 Layout of this repo: `copier.yml` (questions, exclusions, tasks) · `template/` (everything that is generated) · `tests/` (template-level tests) · `.github/` (this repo's CI; not copied into projects).
 
@@ -165,8 +165,8 @@ git push origin vX.Y.Z
 gh release create vX.Y.Z --verify-tag --generate-notes   # then edit the body
 ```
 
-Tag on the merge commit, after the pull requests you want to ship have merged. Keep the tag annotation short — a
-summary line and one paragraph — because a pushed tag cannot be changed or deleted (ruleset `protect-release-tags`).
+The owner tags the merge commit after the pull requests to ship have merged and the release checks pass.
+Treat a pushed release tag as permanent. Keep the annotation to a summary line and one short paragraph.
 **The full notes go in the [GitHub release body](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/releases), not in the tag
 message and never with `--notes-from-tag`.** Put breaking changes first, name renamed files, say when an update needs a
 migration, and keep the body editable; `--generate-notes` only drafts it from pull request labels. The template's
