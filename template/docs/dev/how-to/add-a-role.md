@@ -2,44 +2,38 @@
 title: Add an agent role
 type: how-to
 status: active
-summary: Create a new role (for example a data analyst or release manager), give it ownership, and regenerate the adapters.
+summary: Decide if a new role is warranted, write its charter and skill list, assign ownership, and verify the generated roster and adapters.
+related_code: [tools/_lib.py, tools/check.py, tools/sync_indexes.py, tools/sync_agents.py, tools/modules.json]
 ---
 # Add an agent role
 
-Goal: a new role that agents can adopt, with clear ownership and no overlap with existing roles.
-
 ## Before you add a role
 
-A new role is admitted only if it has at least one of:
+A new role needs at least one reason to exist:
 
-- exclusive ownership of paths or item files that no role owns;
-- a different access level than its callers;
-- the checker half of a maker and checker pair;
-- work output large enough to need its own context window.
+- Exclusive ownership of paths or item files that no role owns.
+- A different access level from its callers.
+- The checker half of a maker and checker pair.
+- Work output large enough to need its own context window.
 
-Otherwise the behavior is a skill under an existing role.
+For a missing procedure, [add a skill](add-a-skill.md) to an existing role. Harness changes need the human's approval.
 
 ## Steps
 
-1. Create the folder `agents/roles/<role>/` with the charter `ROLE.md` in it. Copy an existing `ROLE.md` as a starting point. Required front matter: `role` (equals the folder name), `mission`, `reads`, `never`, `done_when`, `escalate_when`. Optional: `item_files` (files in a work item this role exclusively writes), `writes_files` (root files it exclusively writes), `access: read-only` (the role changes only its own item files and the folders it owns; see `agents/adapters/README.md`) and `use_when` (set it when the role is called and never owns an item; it completes "Use when ..." in the generated description). Write the charter as routing and limits. If the role has a method of its own, put it in a skill and name the skill in a Procedure line, instead of writing the steps twice. Also create `agents/roles/<role>/skills/.gitkeep`: skills only this role uses go there (`docs/dev/how-to/add-a-skill.md`).
-2. Give it ownership. In the `README.md` of each folder the role owns, set `owner_role: <role>` in the front matter. The nearest ancestor README wins, so a role can own a subfolder of another role's area.
-3. Keep ownership exclusive. `check.py` fails if two roles claim the same item file or root file.
-4. If the role should be a step in the lifecycle, update the dispatch table in `agents/README.md` and `DEFAULT_OWNER` in `tools/_lib.py` together, plus `agents/protocols/handoff.md`.
-5. Regenerate and verify: `python3 tools/sync_indexes.py && python3 tools/sync_agents.py && python3 tools/check.py`.
-6. Harness changes need the human's approval. If the `evals` module is installed, add a golden task that exercises the new role and run it.
+1. Create one charter at `agents/roles/<role>/ROLE.md`. Use an existing charter and the [role schema](../reference/front-matter.md#role-charters) as starting points. Set `role` to the folder name and `skills` to a list of existing skill names, or `[]` if the role needs none. Give the role a clear mission, read order, limits, completion criteria and escalation triggers. Keep procedures in skills under `agents/skills/`.
+2. Give the role exclusive ownership. Set `owner_role: <role>` in each folder's `README.md` that it owns. The nearest ancestor README wins. Use `item_files` for exclusive work-item artifacts and `writes_files` for exclusive root files. `check.py` flags duplicate claims in either list across roles and unknown folder owners.
+3. For a lifecycle role, update the dispatch table in [the harness guide](../../../agents/README.md), `DEFAULT_OWNER` in `tools/_lib.py` as applicable and the [handoff protocol](../../../agents/protocols/handoff.md). For a callable role, set `use_when` to the condition that makes a caller reach for it.
+4. If the role belongs to an optional module, group the role folder and any module-only skills or artifacts in that module's paths in `tools/modules.json`. For a role shipped by the template, mirror the exclusions in the template's Copier configuration. Preview the module cut before applying it to a disposable copy.
+5. Regenerate and verify.
 
-If the role only makes sense with an optional module, put its role folder (`agents/roles/<role>`) in that module's paths in `tools/modules.json` and in the `_exclude` list of `copier.yml`, so cutting the module removes the whole bundle.
+   ```bash
+   python3 tools/sync_indexes.py &&
+   python3 tools/sync_agents.py &&
+   python3 tools/check.py --strict
+   ```
+
+   Confirm the [roster](../../../agents/ROSTER.md) lists the role, its ownership and its skills. If the `evals` module is installed, add a golden task for the new role and verify its fixture. Include the charter, its routing changes and the check results when handing the change to review.
 
 ## Removing a role
 
-For an optional module role such as `security`, cut the module: `python3 tools/remove_module.py <name> --apply`. That removes the role folder and the module's other paths together.
-
-For a lifecycle role, deleting the folder is not enough:
-
-1. Delete `agents/roles/<role>/`.
-2. Reassign or remove every `owner_role: <role>` in folder `README.md` files.
-3. Remove the role from `DEFAULT_OWNER` in `tools/_lib.py`, the dispatch table in `agents/README.md`, and any mention in `agents/protocols/handoff.md`.
-4. Remove references in tests, evals and docs.
-5. Run `python3 tools/sync_indexes.py && python3 tools/sync_agents.py && python3 tools/check.py`.
-
-`check.py` fails if a role folder has no `skills/` (keep `skills/.gitkeep` while it is empty) and if `DEFAULT_OWNER` names a role that does not exist.
+For a module role such as `security`, use the [module cut procedure](cut-a-module.md) to remove its coupled paths. To retire a lifecycle role, remove its charter folder, reassign its folder and item ownership, and update the dispatch table, `DEFAULT_OWNER`, the handoff protocol, tests, any evals and affected docs. Check its former skills against the roster. Reassign skills that are still useful and remove ones that no role uses. Run the same sync and strict checks.

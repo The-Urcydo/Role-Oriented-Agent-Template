@@ -7,7 +7,7 @@ related_code: [tools/_lib.py, tools/check.py, tools/sync_agents.py]
 ---
 # Front matter schema
 
-Front matter is a small YAML subset at the top of a Markdown file between `---` lines: `key: value` scalars, inline lists `[a, b]`, and block lists (`- a`). No nesting, no multi-line values. Quote values that contain `: ` or ` #`.
+Front matter is a small YAML subset at the top of a Markdown file between `---` lines. Use single-line `key: value` scalars, inline lists `[a, b]` or block lists (`- a`). Quote values that contain `: ` or ` #`. The only supported nested structure is the one-level skill `metadata` map below.
 
 ## Docs (`docs/**`, except folders starting with `_`)
 
@@ -41,16 +41,52 @@ Docs keys plus: `date` (required once `accepted`), `decision_makers`, `supersede
 | `built_by` `verified_by` | yes for `verified`/`done` | Roles recorded when `--by` is passed to `transition.py`; `built_by` is set once, and `verified_by` must not equal `built_by` |
 | `created` `updated` | yes | ISO dates |
 
-## Role (`agents/roles/<role>/ROLE.md`)
+## Role charters
 
-Required: `role` (equals the folder name), `mission`, `reads`, `never`, `done_when`, `escalate_when`. Optional: `item_files`, `writes_files`, `access`, `use_when`.
+One charter lives at `agents/roles/<role>/ROLE.md`.
 
-- `access`: `full` (the default when the key is absent) or `read-only`. `read-only` means the role changes only the item files it declares in `item_files` and the files in the folders it owns (a folder's `README.md` names it as `owner_role`); it changes nothing else. It is a tool-neutral hint: an adapter may turn it into a tool limit (Claude Code adds `disallowedTools: Edit, NotebookEdit`, see `agents/adapters/README.md`). That limit is coarser than the rule (it blocks in-place edits everywhere, so a read-only role writes owned files whole) and guards against accidents, not a determined session. Any other value fails `check.py`.
-- `use_when`: a short phrase that completes "Use when ...", shown in the generated subagent and Cursor rule descriptions. Leave it out for a role that is handed items: its description then says "Use when a work item's handoff owner_role is `<role>`". Set it for a role that is called and never owns an item, such as the researcher.
+| Key | Required | Values |
+|---|---|---|
+| `role` | yes | Role ID, equal to the folder name |
+| `mission` | yes | What the role is responsible for |
+| `reads` | yes | What to open when taking the role |
+| `skills` | yes | List of existing names from `agents/skills/`, with each name listed once per charter. Use `[]` for none |
+| `never` | yes | Actions outside the role's limits |
+| `done_when` | yes | Observable completion criteria |
+| `escalate_when` | yes | Conditions for handing a decision back |
+| `item_files` | no | List of work-item files the role exclusively writes |
+| `writes_files` | no | List of root files the role exclusively writes |
+| `access` | no | `full` (default) or `read-only` |
+| `use_when` | no | Nonempty phrase that completes “Use when …” for a callable role |
 
-## Skill (`agents/roles/<role>/skills/<name>/SKILL.md` or `agents/skills/<name>/SKILL.md`)
+A `read-only` role can write its declared item files and files in folders it owns. The [adapter guide](../../../agents/adapters/README.md) explains how Claude Code translates the hint to `disallowedTools` and where that control is limited. For a role handed items, omit `use_when` to generate the default description based on the item's `owner_role`. Roster groupings such as lifecycle, callable and optional describe the roles in prose. See [the generated roster](../../../agents/ROSTER.md) for each role's skill list.
 
-Per the Agent Skills specification: `name` (1-64 chars, lowercase letters, digits and single hyphens, equals the folder), `description` (1-1024 chars, what it does and when to use it). A skill only one role uses lives under that role; a skill several roles use lives in `agents/skills/`. The name is unique across both places. For Claude Code, `tools/sync_agents.py` lists a role's own skills in its subagent's `skills:` line; there is nothing to set (`agents/adapters/README.md`).
+## Skills
+
+All source skills use `agents/skills/<name>/SKILL.md` and share one namespace.
+
+| Key | Required | Values |
+|---|---|---|
+| `name` | yes | 1–64 characters, lowercase ASCII letters or digits separated by single hyphens, equal to the folder name |
+| `description` | yes | 1–1,024 characters. State what the skill does and when to use it |
+| `license` | no | License name or reference to a bundled license, as applicable |
+| `compatibility` | no | A string of 1–500 characters for environment requirements |
+| `metadata` | no | One level of indented string keys and values. The accepted local entries are `invocation: user` and `requires: work-tracker` |
+| `allowed-tools` | no | Experimental. One string of space-separated tool names, for example `Read Grep` |
+
+```yaml
+---
+name: merge-work
+description: Merge reviewed work when the owner explicitly starts the procedure.
+metadata:
+  invocation: user
+  requires: work-tracker
+---
+```
+
+A skill with `requires: work-tracker` depends on the project tracker. A portable skill works with its own folder alone. Claude's adapter translates `invocation: user` to `disable-model-invocation: true` in the generated skill copy. It preloads a skill's full contents into a subagent only when exactly one role lists it and it is eligible for model invocation. Keep tool-specific fields in adapter output.
+
+The checker requires a charter listing and checks portable Markdown links. It warns above 40 body lines, counted after trimming the body with interior blank lines included, and on unfinished text in `SKILL.md` or its Markdown reference files. See [the check codes](commands.md#check-codes).
 
 ## Folder README (top-level folders, workspace components, and any folder that owns something)
 

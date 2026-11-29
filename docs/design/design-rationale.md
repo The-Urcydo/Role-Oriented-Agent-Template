@@ -2,35 +2,32 @@
 title: Why the repo is organized this way
 type: explanation
 status: active
-summary: The reasoning behind splitting the repo by volatility, keeping the harness tool-neutral, generating indexes, and making parts cuttable.
+summary: Why the template separates durable docs from work state, keeps a tool-neutral harness, and builds optional parts as modules.
 ---
 # Why the repo is organized this way
 
-This repo is worked by one human and many AI agents in different roles, over many fresh sessions. That setting breaks the usual assumptions about repositories, so the structure is built around four problems.
+The template lets one human and several agents work across fresh sessions. Its structure gives each artifact an owner, a place in the workflow and a reason to be read.
 
-## 1. Things that change at different speeds rot each other
+## 1. Docs, work and the harness have different lifetimes
 
-Plans, handoffs and scratch research change daily. Architecture, reference and decisions must stay true for months. When they share folders, agents trust stale notes, docs drift, and nobody dares to prune because nothing is clearly disposable. So the repo is split by **volatility**: `docs/` is durable knowledge, `work/` is volatile state, `agents/` is the harness that defines how work happens. Each folder has one lifecycle, one reader intent and one owner. Decision: [ADR 0003](../decisions/0003-separate-docs-work-and-harness.md).
+Plans and handoffs change daily. Architecture, reference and decisions stay useful across work items. The split gives `docs/` durable knowledge, `work/` current state and `agents/` the rules for how work happens. Each folder has one lifecycle and an owner. See [ADR 0003](../decisions/0003-separate-docs-work-and-harness.md).
 
-## 2. Context is a budget, not a free resource
+## 2. Context is a budget
 
-An agent pays for everything it loads in every session, and long instruction files reduce how well they are followed (see `context-budget.md`). So the design loads in tiers: a short `AGENTS.md` always; one-line-per-doc indexes when needed; the content itself only when a task requires it. Every doc carries a one-sentence `summary` so agents can decide what to open without opening it. Paths are predictable, so agents never have to search.
+Standing rules and commands stay short in `AGENTS.md`. Index summaries help an agent choose which pages to open, and each session reads the detailed material for its task. The [context budget](context-budget.md) records the loading model, the fixed startup measurement and the limits of the evidence.
 
-## 3. Parallel writers need structure, not luck
+## 3. Charters route and skills carry procedures
 
-Many agents write at once. Collisions are prevented by single-writer ownership (a folder's README names its owner role; roles list the item files they exclusively write), one git worktree per agent, and tools that take a lock when allocating shared state such as ADR numbers. The state of every work item lives in a handoff file that a fresh session can trust, guarded by a state machine that refuses unsafe moves (no `done` without independent review and evidence). Details: `template/docs/dev/explanation/ownership-and-handoffs.md` (this file still ships).
+A charter gives a session its responsibility, read order, limits and completion criteria. It owns decisions about who acts next or when an item changes state. A skill carries a reusable procedure, including what to check and when to stop. Separating the two lets multiple roles list one procedure, keeps routing in one place and makes a procedure available when its task comes up. Add a role when the work needs a separate owner, access level, independent checker or context window. See [ADR 0006](../decisions/0006-keep-the-role-roster-and-admission-test.md), [ADR 0007](../decisions/0007-use-flat-skills-and-charter-skill-lists.md) and [ADR 0008](../decisions/0008-separate-charter-routing-from-skill-method.md).
 
-## 4. Optional parts must be cuttable
+Markdown under `agents/` is the harness source. Adapters generate tool-specific files. The standalone installer uses the same source and selects portable folders by default. A tracker-dependent procedure can use project tools directly and declares the dependency. See [ADR 0005](../decisions/0005-keep-the-harness-tool-neutral.md) and [ADR 0009](../decisions/0009-declare-skill-dependencies-for-standalone-installation.md). The project guides cover [adding a role](../../template/docs/dev/how-to/add-a-role.md) and [writing a skill](../../template/docs/dev/how-to/add-a-skill.md).
 
-The skeleton ships detailed placeholders so nobody researches the structure again, but a project rarely needs all of them. Optional parts are **modules** with declared paths. Core never links into a module (`check.py` fails if it does), so cutting a module cannot break core. `tools/remove_module.py` deletes the paths, regenerates indexes, and records the cut so template updates do not undo it. Decision: [ADR 0002](../decisions/0002-use-template-as-the-single-source.md).
+## 4. Parallel work depends on ownership and evidence
 
-## What was deliberately not done
+Folder READMEs and role charters declare a single writer for a path. Separate Git worktrees isolate writers, and tools lock shared allocation such as decision numbers. The handoff records the current state so a fresh session can reproduce the evidence and verify the work independently. See the [project explanation of ownership and handoffs](../../template/docs/dev/explanation/ownership-and-handoffs.md).
 
-- **No tool-specific source of truth.** The harness lives in `agents/` as plain Markdown, with `.claude/` generated from it, because the human uses more than one agent product. Decision: [ADR 0005](../decisions/0005-keep-the-harness-tool-neutral.md).
-- **No hidden state.** Everything an agent needs is a file in the repo; nothing depends on chat history.
-- **No dependencies in the tools.** Standard-library Python only, so any agent can run them anywhere.
-- **No directory tree in `AGENTS.md`.** Agents discover structure themselves; the file holds only what they cannot discover.
+## 5. Optional parts can be cut
 
-## Trade-offs accepted
+Optional modules declare the paths they own. Core links stay within core, so a project can remove a module without breaking its entry points. The module tool removes those paths, rebuilds indexes and records the choice in Copier's answers for future updates. See [ADR 0002](../decisions/0002-use-template-as-the-single-source.md).
 
-More concepts to learn on day one; a small cost per task for creating a work item (light items reduce it); generated files that must be regenerated; a Python dependency for Copier when creating or updating (not when using) the repo. These are recorded in the ADRs so they can be revisited with evidence.
+The design adds a few concepts at setup, introduces a small handoff cost per item and requires regeneration when sources change. The tools use standard-library Python. Copier is needed for generation and updates. The project procedures live in the [contributor docs](../../template/docs/dev/README.md).

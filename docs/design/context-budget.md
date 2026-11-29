@@ -2,29 +2,85 @@
 title: Context budget and why AGENTS.md is short
 type: explanation
 status: active
-summary: What research says about repository instruction files, and how that shaped the three-tier loading, the line budgets and the evals.
+summary: How the harness loads context, how to measure its startup budget, and what fixture and model trials can establish.
 ---
 # Context budget and why AGENTS.md is short
 
-## What the evidence says
+## What gets read
 
-Studies of repository-level instruction files (`AGENTS.md`, `CLAUDE.md`) disagree in ways that matter for this design:
+1. Start with root `AGENTS.md` for standing rules and commands. The project checker caps it at 100 lines and the template tests cap the shipped version at 60. Nested `AGENTS.md` files have a 60-line limit and apply when working in their folders. The separate maintainer root instructions also have a 100-line design cap.
+2. Open `agents/README.md` and the relevant indexes to choose what to read next. The one-sentence summaries in `docs/INDEX.md` help agents find the right document without opening each one.
+3. Open the charter for the role you are taking and the protocols and docs that govern the task. Skill names and descriptions advertise procedures. When the task calls for a skill, open its body, then its references, scripts or assets as needed. The checker warns above 40 trimmed body lines.
 
-- An ETH Zurich study (arXiv:2602.11988) found that context files did not significantly improve task success across several agents and models, and raised inference cost by roughly 20%. Agents followed the instructions faithfully, but repository overviews did not help them find files faster. The files were most useful for specifying non-standard practices. LLM-generated context files performed worst; hand-written ones fared slightly better.
-- A separate efficiency study (arXiv:2601.20404) found that having an `AGENTS.md` was associated with about 29% lower median runtime and about 17% fewer output tokens on a small sample, without evaluating patch correctness.
-- Vendor guidance for Claude Code recommends keeping instruction files under about 200 lines, because longer files reduce adherence. The Agent Skills specification recommends skill instructions under about 5,000 tokens and loads only each skill's name and description at startup.
+The Claude adapter has a separate cost. A Claude subagent preloads the full text of each eligible skill listed by that role alone. User-invoked skills are excluded from preload. Consult [adapter behavior](../../template/agents/adapters/README.md#claude-code-tool-limits-models-skills-and-descriptions) and the [role and skill design](design-rationale.md#3-charters-route-and-skills-carry-procedures) when changing that routing.
 
-These are benchmark results on particular repositories and models, so treat them as pressure toward restraint, not as laws. They are the reason this repo measures its own harness (the optional `evals` module) instead of assuming it helps.
+## Fixed builder probe
 
-## What this repo does about it
+The inclusive ceiling is **14,000 B**, applied only to the full-profile, single-layout builder probe below. The startup measure adds four parts. Count the physical serialized `description:` line including its final LF for each source skill. Use one builder charter. Generated adapters, skill bodies, other charters and on-demand docs sit outside the total.
 
-1. **Three tiers.** Tier 0 is the root `AGENTS.md`, always loaded, limited to 100 lines by `check.py`. Tier 1 is the indexes (`docs/INDEX.md`, `work/ACTIVE.md`, `agents/README.md`, `agents/ROSTER.md`), loaded when needed. Tier 2 is the content itself, opened only when a task requires it. A group in `docs/INDEX.md` with more than 40 entries gets its own section index, so the root index stays small.
-2. **Only non-discoverable facts in `AGENTS.md`.** Build commands, hard rules, the definition of done. No directory trees (`check.py` warns), no restating what the code or `README.md` already says.
-3. **Summaries instead of reading.** Every doc has a one-sentence `summary`; agents can grep summaries instead of opening files.
-4. **Nested, scoped rules.** Folder-specific rules live in a short `AGENTS.md` in that folder (limit 60 lines), loaded when an agent works there, not in every session.
-5. **Skills for methods.** The step-by-step method for a task lives in a skill, which costs about a hundred tokens until a task matches. A role's routing and limits stay in its charter, because that is always read.
-6. **Hand-written, then tested.** The root `AGENTS.md` is hand-written. Changes to it, to roles or to skills should be checked with the golden tasks in the `evals` module when it is installed, comparing behavior before and after.
+| Part | Frozen predecessor | Merged base and docs refresh |
+|---|---:|---:|
+| Root `AGENTS.md` | 4,600 B (50 lines) | 4,600 B (50 lines) |
+| `agents/README.md` | 4,014 B (46 lines) | 4,016 B (46 lines) |
+| Source skill description lines | 2,051 B (9 skills) | 2,415 B (11 skills) |
+| Builder charter | 2,604 B | 2,313 B |
+| **Startup total** | **13,269 B** | **13,344 B** |
 
-## When to break the rules
+Base is `dfe2961a6a8811e827b2d1ef9daea5220cc876ae`. The signed change from the frozen predecessor is **+75 B (+0.57%)**. The docs refresh adds **0 B** to startup and leaves **656 B** of headroom. Counting decoded description values alone gives 13,143 B and 13,190 B respectively, a different measure. All eight charters take 20,430 B and 20,156 B respectively. The complete source skill files total 15,175 B and 26,767 B, including front matter. Their trimmed bodies have 130 and 296 lines respectively. The longest body in the merged set is 34 lines.
 
-If an agent keeps making the same mistake, add one line for it to the nearest `AGENTS.md` and check that the mistake stops. If a line has not changed behavior for a long time, delete it. A short file of real constraints beats a long file of descriptions.
+The separate generated-root grant pointer is projected to add 154 B, for 13,498 B if other inputs stay fixed. Measure the resulting tree when that change lands.
+
+### Reproduce
+
+Use Python 3.13 and Copier 9.19.1. Set `source` to a clean checkout of the frozen predecessor at `29fe0f3d9ebe3d8b519b802b1712f3d5dc44650f` or the selected template commit at `HEAD`. Use a fresh destination `probe` outside that checkout. The historical probe passed a different description key, so the template rendered its default placeholder. Pass the effective value explicitly.
+
+```bash
+python3 -B -m copier copy --trust --vcs-ref HEAD --defaults \
+  --data project_name=probe --data profile=full --data layout=single \
+  --data 'description=TODO describe this project in one sentence' \
+  --data enable_claude_adapter=true --data license=none \
+  --data copyright_year=2026 "$source" "$probe"
+(cd "$probe" && python3 -B tools/check.py --strict)
+```
+
+Run the measurement on the fresh output. The frozen predecessor has source skills in two locations, accounted for by the path match.
+
+```bash
+python3 -B - "$probe" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+root = Path(sys.argv[1])
+parts = ("AGENTS.md", "agents/README.md", "agents/roles/builder/ROLE.md")
+sizes = {part: (root / part).stat().st_size for part in parts}
+source = re.compile(r"agents/(?:roles/[^/]+/)?skills/[^/]+/SKILL\.md")
+descriptions = {}
+for path in sorted((root / "agents").rglob("SKILL.md")):
+    relative = path.relative_to(root).as_posix()
+    if not source.fullmatch(relative):
+        continue
+    header = re.match(rb"\A---\n(.*?)\n---\n", path.read_bytes(), re.DOTALL)
+    assert header, relative
+    lines = re.findall(rb"^description:[^\r\n]*\n", header[1] + b"\n", re.MULTILINE)
+    assert len(lines) == 1, relative
+    descriptions[relative] = len(lines[0])
+assert descriptions, "no source skill descriptions"
+total = sum(sizes.values()) + sum(descriptions.values())
+print("Startup files:", sizes)
+print("Description lines:", descriptions)
+print(f"Startup bytes: {total:,} ({total - 13269:+,} B from baseline)")
+if total > 14000:
+    raise SystemExit("Builder probe exceeds 14,000 B")
+PY
+```
+
+## What the evidence covers
+
+The probe estimates a read set from files. The rough conversion of four bytes per token puts 13,344 B near 3,300 tokens. Actual model tokenization, client instructions and runtime loads need separate measurement.
+
+Gloaguen et al. found higher inference cost and no general task success gain in their benchmark. Lulla et al. observed a runtime and token efficiency association in a different setup. [Gloaguen et al.](https://arxiv.org/abs/2602.11988v3), [Lulla et al.](https://arxiv.org/abs/2601.20404v2).
+
+A small predecessor trial on 2026-11-14 and 2026-11-15 used DeepSeek V4.1 Flash as planner, builder and judge. A structured brief clarified the read order and the return contract. Planner token use was about 1.3 times baseline on the applicable tasks, and repository-file reads did not fall. The raw runs were unavailable for rerun. Use the result as directional evidence for explicit read order and verification, with the amount of detail set by the task. The trial write-up is `docs/explanation/context-engineering.md` at frozen commit `c94ca6d679c69ceb80772ff3055eaffd6862781c`.
+
+With the `evals` module present, run `python3 -B tools/eval_harness.py --verify-fixtures` to verify the golden reference outcomes in disposable sandboxes. Those checks exercise fixture behavior. Record any actual before-and-after model runs separately, with the model, task and observed outcome, or record that they were not run.

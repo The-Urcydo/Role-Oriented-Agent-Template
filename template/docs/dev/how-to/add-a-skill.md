@@ -2,41 +2,31 @@
 title: Add an agent skill
 type: how-to
 status: active
-summary: Create a reusable skill in the open Agent Skills format, under the role that uses it or in agents/skills when shared, and generate its adapter copies.
+summary: Scaffold a reusable procedure, declare its dependencies, list it in a role charter, and verify the generated copies.
+related_code: [tools/new_skill.py, tools/check.py, tools/sync_agents.py, tools/sync_indexes.py]
 ---
 # Add an agent skill
 
-Goal: a procedure agents load only when a task matches it, so it costs almost no context otherwise.
+Use a skill for a repeatable procedure with a checkable result. Search [the roster](../../../agents/ROSTER.md) for an existing skill first. Keep routing, ownership and state transitions in the role charter or protocol. Put reference facts in a doc. The [`write-skill` skill](../../../agents/skills/write-skill/SKILL.md) can guide the draft.
 
-## Steps
+1. Scaffold a skill under `agents/skills/<name>/SKILL.md`, even when one role uses it.
 
-1. Pick where it lives. Only one role uses it: `agents/roles/<role>/skills/<name>/`. Several roles, or anyone: `agents/skills/<name>/`. Create that folder with a `SKILL.md` in it. The name must be unique across both places, because `.claude/skills/` is flat. If the role's `skills/` folder holds only a `.gitkeep`, delete the `.gitkeep`.
-2. Front matter, per the Agent Skills specification:
-   - `name`: 1 to 64 characters; lowercase letters, digits and single hyphens; no leading or trailing hyphen; **equal to the folder name**.
-   - `description`: 1 to 1024 characters. Say what the skill does **and when to use it**; this is the only part loaded at startup.
-   - Optional, Claude Code only: `disable-model-invocation: true` (not in the specification; other tools ignore it) keeps the model from starting the skill by itself, so only a person's request does. Use it for actions that change shared state, like `merge-work`.
-3. Write the body as concrete numbered steps with the exact commands. Write the method, not the routing: a command that changes who owns the item or what its status is stays in the role's `ROLE.md`, and the skill points to it. Keep it under 500 lines (under about 5,000 tokens). Move long material into `references/` files one level deep, and scripts into `scripts/`.
-4. In the role's `ROLE.md`, add or keep a pointer to the skill (a Procedure line, or the step that uses it), so an agent that adopts the role reads it. Do not copy the steps into the charter.
-5. Regenerate and verify: `python3 tools/sync_indexes.py && python3 tools/sync_agents.py && python3 tools/check.py`. The check validates the name (and that it is unique), the description and the size. For Claude Code the sync also lists the role's own skills in its subagent's `skills:` (`agents/adapters/README.md`).
-6. Test it: start a fresh session and give it a task the description should match. If it does not load, sharpen the description.
+   ```bash
+   python3 tools/new_skill.py check-doc-links --description "Check Markdown links in a change. Use when editing or reviewing docs."
+   ```
 
-## Examples
+   Describe the job and the trigger. A skill meant to work when its folder is installed alone stays portable. When the procedure needs the project's work tracker, add `--requires work-tracker` when scaffolding, or set that metadata in the file. For an owner-started action such as merging, add `--invocation user` and follow the [grant protocol](../../../agents/protocols/escalation.md#grants-and-delegation). See the [skill schema](../reference/front-matter.md#skills).
+2. Replace the scaffold's fill-ins with ordered steps and exact commands where useful. End with a **Verify** section that names a command or observable result and a **Stop and ask** section for cases requiring a decision. Keep the procedure to about 40 body lines. Put detail under `references/`, scripts under `scripts/` and templates or examples under `assets/`. Resolve resource links relative to the file that contains them. In a portable skill, keep all required resources within the skill folder and exercise the procedure from a standalone copy.
+3. Add the skill name to `skills:` in each charter that uses it. Add a short pointer at the relevant step when the role needs to open the skill at a particular point. The roster and adapters read the charter lists.
+4. Regenerate and validate.
 
-| Skill | Lane | Why |
-|---|---|---|
-| `write-doc` | `agents/skills/` | any role that owns a docs folder uses it |
-| `write-handoff` | `agents/skills/` | any role holding an item uses it |
-| `merge-work` | `agents/skills/` | whoever holds the owner's merge grant uses it; owner-invoked (`disable-model-invocation: true`) because merging changes the shared branch |
-| `verify-work` | `agents/roles/reviewer/skills/` | only the reviewer verifies work; where the item goes next stays in the reviewer's `ROLE.md` |
-| `record-decision` | `agents/roles/architect/skills/` | only the architect records ADRs |
-| `research-question` | `agents/roles/researcher/skills/` | only the researcher answers a caller's question this way; how it is called, the reply to the caller and the quality bar stay in the researcher's `ROLE.md` |
-| `review-change` | `agents/roles/security/skills/` | only the security role (an optional module) reviews a change for risk; the hand-back to the reviewer and the rule never to paste a secret stay in its `ROLE.md` |
+   ```bash
+   python3 tools/sync_agents.py &&
+   python3 tools/sync_indexes.py &&
+   python3 tools/check.py --strict
+   ```
 
-## Charter or skill?
+   A fresh scaffold may produce `skill-stub` warnings and a `skill-unlisted` error until you fill it and list it. Use the [command reference](../reference/commands.md#check-codes) to resolve diagnostics.
+5. Give a fresh session a task the description should match. For a user-invoked skill, start it explicitly. Check that the session follows the procedure and can produce the Verify evidence. Record the result for review.
 
-- Routing, limits, and when the role runs: the charter (`ROLE.md`). An agent always reads it, so put there what must never be skipped.
-- The method for one task, with templates and examples: a skill. It may be long.
-- A fact needed by both: state the rule in the charter and have the skill point to it. A command is written in one of the two, never both.
-- A role that is mostly routing (it owns a status and runs `transition.py`) usually needs no skill. A role that produces an artifact and runs no status commands usually does.
-
-Skills are procedures, not knowledge. If the content describes how things are (not how to do something), it belongs in `docs/` instead.
+For a third-party import, check the license and review the procedure and dependencies before shipping it. Keep a `PROVENANCE.md` alongside the skill with the source URL, exact revision or tag, author, license, local changes and import date. Include required notices and attribution.
