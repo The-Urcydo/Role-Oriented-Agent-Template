@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -30,18 +31,17 @@ BRANCH = "chore/example"
 CODEOWNERS = "# owners\n*   @nguyenquocduyloc   @NguyenLoc231\n"
 
 GIT_FETCH = ("fetch", "--quiet", "origin", "main")
-GIT_SHOW_LEGACY_CODEOWNERS = ("show", "origin/main:.github/CODEOWNERS")
 GIT_RESOLVE_MAIN = ("rev-parse", "--verify", "refs/remotes/origin/main^{commit}")
 GIT_LIST_DECISIONS = ("ls-tree", "-z", "--full-tree", TRUSTED_MAIN, "--", "docs/decisions/")
 GIT_SHOW_TRUSTED_CODEOWNERS = ("show", f"{TRUSTED_MAIN}:.github/CODEOWNERS")
-GIT_READ_SEQUENCES = (
-    (GIT_FETCH, GIT_SHOW_LEGACY_CODEOWNERS),
-    (GIT_FETCH, GIT_RESOLVE_MAIN, GIT_LIST_DECISIONS, GIT_SHOW_TRUSTED_CODEOWNERS),
-)
-LEGACY_GUARD_TREE_ROW = (
-    "100644 blob 5865815db4d54b1d32cddbab4df4aaa7872ce860\t"
-    "docs/decisions/0011-delegate-merges-under-a-guard.md"
-)
+GIT_READ_SEQUENCE = (GIT_FETCH, GIT_RESOLVE_MAIN, GIT_LIST_DECISIONS, GIT_SHOW_TRUSTED_CODEOWNERS)
+DECISION_BLOB = "blob 5865815db4d54b1d32cddbab4df4aaa7872ce860"
+LEGACY_GUARD_PATH = "docs/decisions/0011-delegate-merges-under-a-guard.md"
+RENUMBERED_GUARD_PATH = "docs/decisions/0015-delegate-merges-under-a-guard.md"
+LEGACY_GUARD_TREE_ROW = f"100644 {DECISION_BLOB}\t{LEGACY_GUARD_PATH}"
+RENUMBERED_GUARD_TREE_ROW = f"100755 {DECISION_BLOB}\t{RENUMBERED_GUARD_PATH}"
+PYTHON_TREE_ROW = f"100644 {DECISION_BLOB}\tdocs/decisions/0011-require-python-3-13.md"
+STALE_POLICY_FILES = (LEGACY_GUARD_PATH, ".github/CODEOWNERS")
 
 FAKE_GH = r'''
 import json
@@ -104,10 +104,10 @@ route = next((r for r in scenario["git_routes"] if r["argv"] == argv), None)
 if route is None:
     print(f"fake git: unexpected arguments {argv!r}", file=sys.stderr)
     sys.exit(1)
+sys.stdout.buffer.write(route["stdout"].encode("utf-8"))
 if route["error"] is not None:
     print(route["error"], file=sys.stderr)
     sys.exit(1)
-sys.stdout.write(route["stdout"])
 '''
 
 
@@ -215,7 +215,6 @@ def build_scenario(*, prs=None, files=("README.md",), reviews=None, checks=None,
         branch = [{"__status__": 404, "__body__": "gh: Not Found (HTTP 404)"}]
     git_stdout = {
         GIT_FETCH: "",
-        GIT_SHOW_LEGACY_CODEOWNERS: codeowners,
         GIT_RESOLVE_MAIN: f"{TRUSTED_MAIN}\n",
         GIT_LIST_DECISIONS: "".join(f"{row}\0" for row in trusted_tree_rows),
         GIT_SHOW_TRUSTED_CODEOWNERS: codeowners,
@@ -248,7 +247,7 @@ def route(scenario: dict, match: str) -> dict:
 
 def run_guard(tmp_path: Path, scenario: dict | None = None, *, args=None,
               files=("README.md",), head_sha: str = HEAD, env_overrides: dict | None = None,
-              today: str = "2026-11-19") -> Result:
+              today: str = "2026-11-19", guard: Path = GUARD) -> Result:
     scenario = scenario if scenario is not None else build_scenario()
     bin_dir = tmp_path / "bin"
     scenario_dir = tmp_path / "scenario"
@@ -286,7 +285,7 @@ def run_guard(tmp_path: Path, scenario: dict | None = None, *, args=None,
         "FAKE_DATE_DIR": str(scenario_dir),
         **(env_overrides or {}),
     }
-    proc = subprocess.run([str(GUARD), *args], cwd=tmp_path, env=env,
+    proc = subprocess.run([str(guard), *args], cwd=tmp_path, env=env,
                           capture_output=True, text=True, timeout=60)
     log = scenario_dir / "calls.jsonl"
     calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
@@ -308,11 +307,18 @@ def assert_refused(result: Result, needle: str) -> None:
 # ---------------------------------------------------------------- the happy path
 
 def test_a_clean_approved_pr_merges(tmp_path):
-    result = run_guard(tmp_path, build_scenario())
+    # A nested lookalike and a filename with an embedded row are each irrelevant tree entries.
+    tree_rows = (
+        f"100644 {DECISION_BLOB}\tdocs/decisions/nested/{Path(LEGACY_GUARD_PATH).name}",
+        LEGACY_GUARD_TREE_ROW,
+        f"100644 {DECISION_BLOB}\tdocs/decisions/unrelated\n{LEGACY_GUARD_TREE_ROW}",
+    )
+    result = run_guard(tmp_path, build_scenario(trusted_tree_rows=tree_rows))
 
     assert result.code == 0, result.err
     assert "DONE: #7 merged" in result.out
-    [call] = result.merge_calls
+    [call] = result.writes
+    assert call[:4] == ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge"], call
     assert "merge_method=merge" in call
     assert f"sha={HEAD}" in call
     message = next(a for a in call if a.startswith("commit_message=")).split("=", 1)[1]
@@ -322,6 +328,7 @@ def test_a_clean_approved_pr_merges(tmp_path):
     assert title_line == "Merge pull request #7 from The-Urcydo/chore/example"
     assert f"repos/{REPO}/commits/{MERGE}/check-runs" in result.urls
     assert f"repos/{REPO}/git/ref/heads/{BRANCH}" in result.urls
+    assert result.git_calls == GIT_READ_SEQUENCE
 
 
 def test_the_script_is_executable_and_parses(tmp_path):
@@ -333,7 +340,73 @@ def test_the_script_is_executable_and_parses(tmp_path):
 def test_the_base_codeowners_is_read_from_origin_main(tmp_path):
     result = run_guard(tmp_path, build_scenario())
     assert result.code == 0, result.err
-    assert result.git_calls in GIT_READ_SEQUENCES
+    assert result.git_calls == GIT_READ_SEQUENCE
+
+
+# ---------------------------------------------------------------- trusted policy snapshot
+
+@pytest.fixture
+def guard_in_stale_checkout(tmp_path):
+    script = tmp_path / GUARD.relative_to(ROOT)
+    script.parent.mkdir(parents=True)
+    shutil.copy2(GUARD, script)
+    local_decision = tmp_path / LEGACY_GUARD_PATH
+    local_decision.parent.mkdir(parents=True)
+    local_decision.write_text("# Stale guarded merge decision\n")
+    (tmp_path / ".github/CODEOWNERS").write_text("* @local-owner\n")
+    return script
+
+
+def test_the_renumbered_guard_is_selected_from_trusted_main(tmp_path, guard_in_stale_checkout):
+    scenario = build_scenario(trusted_tree_rows=(PYTHON_TREE_ROW, RENUMBERED_GUARD_TREE_ROW),
+                              files=STALE_POLICY_FILES)
+    result = run_guard(tmp_path, scenario, files=STALE_POLICY_FILES, guard=guard_in_stale_checkout)
+
+    assert result.code == 0, result.err
+    assert "DONE: #7 merged" in result.out
+    [call] = result.writes
+    assert call[:4] == ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge"], call
+    assert "merge_method=merge" in call
+    assert f"sha={HEAD}" in call
+    message = next(a for a in call if a.startswith("commit_message=")).split("=", 1)[1]
+    assert message == "chore: example\n\nDelegated-under: ADR-0015", message
+    assert result.git_calls == GIT_READ_SEQUENCE
+
+
+@pytest.mark.parametrize(("tree_rows", "diagnostic"), [
+    pytest.param((PYTHON_TREE_ROW,), "found 0", id="python-only"),
+    pytest.param((), "found 0", id="empty"),
+    pytest.param((LEGACY_GUARD_TREE_ROW, RENUMBERED_GUARD_TREE_ROW), "found 2", id="ambiguous"),
+    pytest.param((f"120000 {DECISION_BLOB}\t{RENUMBERED_GUARD_PATH}",),
+                 "must be a regular file", id="symlink"),
+])
+def test_trusted_tree_requires_one_regular_guard_record(tmp_path, guard_in_stale_checkout,
+                                                       tree_rows, diagnostic):
+    scenario = build_scenario(trusted_tree_rows=tree_rows, files=STALE_POLICY_FILES)
+    result = run_guard(tmp_path, scenario, files=STALE_POLICY_FILES, guard=guard_in_stale_checkout)
+
+    assert_refused(result, diagnostic)
+    assert "guarded-merge decision in docs/decisions/ from origin/main" in result.err, result.err
+    assert result.git_calls == GIT_READ_SEQUENCE[:3]
+
+
+@pytest.mark.parametrize(("failed_command", "diagnostic"), [
+    pytest.param(GIT_FETCH, "cannot fetch origin/main", id="fetch"),
+    pytest.param(GIT_RESOLVE_MAIN, "cannot resolve origin/main to a commit", id="resolve"),
+    pytest.param(GIT_LIST_DECISIONS, "cannot read docs/decisions/ from origin/main", id="tree"),
+    pytest.param(GIT_SHOW_TRUSTED_CODEOWNERS, "cannot read .github/CODEOWNERS from origin/main",
+                 id="codeowners"),
+])
+def test_a_failed_trusted_policy_read_exits_1(tmp_path, failed_command, diagnostic):
+    # A failed read can emit valid-looking stdout, including a complete decision tree row.
+    scenario = build_scenario(trusted_tree_rows=(RENUMBERED_GUARD_TREE_ROW,),
+                              git_failures={failed_command: "simulated Git read error"})
+    result = run_guard(tmp_path, scenario)
+
+    assert result.code == 1, (result.code, result.err)
+    assert f"ERROR: {diagnostic}" in result.err, result.err
+    assert result.writes == [], result.writes
+    assert result.git_calls == GIT_READ_SEQUENCE[:GIT_READ_SEQUENCE.index(failed_command) + 1]
 
 
 # ---------------------------------------------------------------- PR state
@@ -877,4 +950,4 @@ def test_the_guard_only_reads_and_merges(tmp_path):
     [merge] = result.writes
     assert merge[:4] == ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge"], merge
     assert "merge_method=merge" in merge
-    assert result.git_calls in GIT_READ_SEQUENCES
+    assert result.git_calls == GIT_READ_SEQUENCE
