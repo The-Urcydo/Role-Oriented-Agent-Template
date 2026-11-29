@@ -2,31 +2,43 @@
 title: Glossary
 type: reference
 status: active
-summary: Definitions of the terms this repo uses - work item, handoff, role, skill, module, adapter, generated file and more.
+summary: Terms for the template, generated projects, documentation, the agent harness and the work tracker.
 ---
 # Glossary
 
 | Term | Meaning |
 |---|---|
-| **ADR** | Architecture decision record: one numbered file in `docs/decisions/` capturing a decision, its options and consequences |
-| **Adapter** | A tool-specific file (such as `.claude/agents/builder.md`) generated from the tool-neutral `agents/` folder |
-| **Audience** | Who a doc is written for: `dev` (contributors), `user` (end users), `product`, `ops` or `security`. A doc's folder implies it; the optional `audience:` front-matter key overrides it in `docs/INDEX.md` |
-| **Canceled** | Terminal status for a work item that was dropped or rejected without shipping; archived by `tools/archive_item.py` |
-| **Core** | Everything that is not an optional module; never depends on a module |
-| **Diátaxis** | The documentation framework that splits docs into tutorials, how-to guides, reference and explanation |
-| **Evidence** | What proves a claim: a command that was run, a file, a link. "Tests pass" without a command is not evidence |
-| **Generated file** | A file rebuilt by a sync tool from its sources (`docs/INDEX.md`, `work/ACTIVE.md`, `.claude/`); never edited by hand |
-| **Handoff** | `handoff.md`: the file that carries a work item's state between sessions and roles |
-| **Harness** | The `agents/` folder: roles, protocols and skills that tell agents how to work |
-| **Human queue** | `work/HUMAN.md`: the single list of decisions only the human can make |
-| **Light item** | A work item that is one file instead of a folder, for tasks under about an hour |
-| **Module** | An optional, self-contained part of the repo (`product`, `operations`, `security`, `release`, `infra`, `evals`, `github`) that can be cut with `tools/remove_module.py` |
-| **Orchestrator** | The role that triages requests, dispatches items and clears blocks |
-| **Owner (of a folder)** | The role named by `owner_role` in a folder's README; the only role that writes there |
-| **Placeholder** | A deliberately empty file or folder marked `status: placeholder`; fill it or delete it |
-| **Profile** | How much of the skeleton is generated: `full`, `standard`, `lean` or `custom` |
-| **Role** | A folder `agents/roles/<role>/` whose `ROLE.md` charter defines what an agent in that job reads, writes and must never do |
-| **Role bundle** | A role folder holding its `ROLE.md` charter and the skills exclusive to that role; shared skills stay in `agents/skills/` |
-| **Skill** | A reusable procedure in the open Agent Skills format, loaded only when a task matches its description. Lives under the one role that uses it, or in `agents/skills/` when several roles share it |
-| **Stale** | An item idle for 14 days; its handoff is untrusted until re-verified. `check.py` re-surfaces it after 30 days |
-| **Work item** | A unit of work tracked under `work/items/` with a status, an owner and a handoff |
+| Adapter | Tool-specific material derived from the tool-neutral harness, such as `.claude/agents/builder.md`. |
+| Advisor | A design or review session working on one template workstream, outside the harness role roster. |
+| Architecture decision record (ADR) | A numbered Markdown decision with its context, options, outcome and consequences, in the owning repository's `docs/decisions/`. |
+| Audience | The intended reader of a document. The folder sets the default and the checked `audience` field can override it in the index. |
+| Canceled | Terminal status for a dropped work item. |
+| Charter | A role's `ROLE.md`, which defines its routing, access, limits, responsibilities and checked skill list. |
+| Core | The required files and behavior that remain usable when every optional module is cut. |
+| Diátaxis | Four documentation purposes that guide where a page belongs: tutorial, how-to, reference and explanation. |
+| Evidence | A command and result, an inspected artifact or a cited source supporting a specific claim. |
+| Generated file | A derived file such as an index, board, roster or adapter. Rebuild it from its source. |
+| Generated project | A project Copier created from the template, with its own code, work and decisions. |
+| Golden task | A versioned harness scenario with seeded inputs and a grader. A fixture run checks the scenario's setup and grading. |
+| Grant | The human owner's own words authorizing an action within an exact scope, with the source and date recorded. |
+| Handoff | A work item's record of current state, next action, evidence and constraints between sessions. |
+| Harness | Tool-neutral roles, protocols, skills and indexes under `agents/`. |
+| Human owner | The person who makes reserved decisions, accepts reserved risks and approves on the forge. |
+| Human queue | `work/HUMAN.md`, generated from questions pending the human owner's decision. |
+| Independent review | Verification by a session separate from the build, following the review protocol's independence and fresh-session rules. |
+| Layout | The selection of initial code directories, such as `single` or `workspace`. |
+| Light item | A work item kept in a single Markdown file. |
+| Module | An optional, self-contained part of this project that can be cut. |
+| Orchestrator | The role that triages, dispatches and clears work. |
+| Owner role | The role responsible for a folder or for advancing a work item, recorded in `owner_role`. |
+| Placeholder | A deliberately unfinished file or area marked for this project to fill or remove. |
+| Portable skill | A skill that works with only its own folder installed. |
+| Profile | A preset selection of modules, with `custom` for project-specific choices. |
+| Protocol | Rules shared across roles for how work moves and when the human owner decides. |
+| Role | A named job an agent can perform, declared in `agents/roles/<role>/ROLE.md`. |
+| Skill | A reusable method under `agents/skills/<name>/SKILL.md`, listed by a charter and loaded under the agent tool's discovery or preload rules. |
+| Stale | Work that has been idle long enough for the tracker to require a fresh handoff check. The checker warns after 14 days of inactivity and again when marked stale and idle for more than 30 days. |
+| Template | The upstream Copier product. Its source repository supplies the `template/` payload. |
+| Tracker-bound skill | A skill using the project tracker's commands or artifacts and declaring `requires: work-tracker` in `metadata`. |
+| Work item | A tracked unit of work with a status, an owner role and a handoff. |
+| Work tracker | The conventions and tools that manage work items, transitions, evidence and questions under `work/`. |
