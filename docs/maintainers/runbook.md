@@ -5,32 +5,34 @@ rules are in [AGENTS.md](../../AGENTS.md). Commands use `gh api` (the REST API) 
 
 ## Set up and test
 ```
-python3 -m venv .venv && . .venv/bin/activate     # Python 3.13 or newer
-pip install -r requirements-dev.txt
-python -m pytest tests/test_repo_governance.py -q  # under a second; run it first
-python -m pytest tests -q                          # about two minutes: generates real projects
+python3.13 -m venv ../roat-venv && . ../roat-venv/bin/activate
+python -m pip install -r requirements-dev.txt
+export PYTHONDONTWRITEBYTECODE=1
+python -B -m pytest tests/test_repo_governance.py -q -p no:cacheprovider
+python -B -m pytest tests -q -p no:cacheprovider
 ```
 `pytest.ini` runs the suite with `pytest-xdist` (`-n auto`, capped at 8 workers) and limits a bare `pytest` to
-`tests/`, so root-only tool tests are exercised through a generated project. While working on one area:
+`tests/`, so root-only tool tests are exercised through a generated project. See
+[test performance](test-performance.md#reproduce) for current timings and focused runs.
+Try a branch by hand from the template checkout. Pass `--vcs-ref HEAD` to test the branch's committed contents.
+Set `probe` to a fresh destination outside the checkout:
+
+```bash
+python -m copier copy --defaults --trust --vcs-ref HEAD \
+  --data project_name=Probe --data profile=full . "$probe"
+(cd "$probe" && python -B tools/check.py --strict)
+(cd "$probe" && python -B tools/sync_indexes.py --check)
+(cd "$probe" && python -B tools/sync_agents.py --check)
+(cd "$probe" && python -B tools/eval_harness.py --verify-fixtures)
 ```
-python -m pytest tests/test_repo_governance.py tests/test_root_*.py tests/test_supported_versions.py -q -n0  # <2s
-python -m pytest tests -q -k update                # one area, still parallel
-python -m pytest tests -q --lf -n0                 # the last failure, in order
-python -m pytest tests -q --durations=20           # the slowest tests
-```
-Try a branch by hand, always with `--vcs-ref HEAD` (without it Copier builds from the newest release tag):
-```
-copier copy --defaults --trust --vcs-ref HEAD --data project_name=Probe . <folder outside the repo>
-```
-In the probe: `python3 tools/check.py --strict`, `python3 tools/sync_indexes.py --check`,
-`python3 tools/sync_agents.py --check` and `python3 tools/eval_harness.py --verify-fixtures`. Use `--data profile=full` to get every module.
+
+For a lean probe, use `--data profile=lean` and run the health and sync checks.
 
 ## Gotchas
 - **Commit before you test.** The suite and `--vcs-ref HEAD` generate from the committed `HEAD`, so uncommitted
   changes are not tested. Do not switch branch, amend or rebase while the full suite runs.
 - **Keep scratch files out of the repo:** the venv, probe projects and notes live in a folder outside it.
-  Optional: `PYTHONDONTWRITEBYTECODE=1` keeps `__pycache__` folders out of probe projects. They are git-ignored, so
-  nothing breaks without it (checked 2026-11-15).
+  `PYTHONDONTWRITEBYTECODE=1` keeps `__pycache__` folders out of the source and probe projects.
 - **Do not trust a check that ends in a counting pipe** (`grep -c`, `wc -l`): if the first command fails it still
   prints 0. Use a command with an exit code (`git diff --quiet ... && echo ok`).
 - **CI goes stale when `main` moves.** The `pull_request` run tests the merge with the `main` of that moment. For
@@ -70,8 +72,7 @@ Use a separate worktree, not your working folder.
 3. For **any** change under `template/`, generate one project from `main` and one from the PR head with identical
    answers and `diff -ru` the two generated trees. Read the diff as a new project would: nothing that belongs to the
    template repository (maintainer changelog entries, release headings, internal notes) may land in a fresh project.
-   A root test now pins the generated `CHANGELOG.md` to its pristine single entry; the diff still catches everything
-   else. This check was added after PR #95 would have stamped a `[0.6.0] - 2026-11-20` heading into every new project.
+   A root test pins the generated `CHANGELOG.md` to its pristine entry. Inspect the rest of the generated diff.
 4. Confirm no protected path changed outside the plan, and that the description's numbers match (recount them).
 5. Report what passed, what is missing and the decisions only the owner can make. Do not approve or merge.
 
@@ -147,19 +148,45 @@ Read the PR before approving. Check the changed file, `template (3.13)` and the 
 against the floor. To close one the owner does not want: comment why (and that `@dependabot reopen` brings it
 back), then `gh api -X PATCH repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N> -f state=closed`.
 
+## Check live rulesets
+
+Read the repository's rulesets, including inherited rulesets, before relying on a live control.
+
+```bash
+gh api --paginate 'repos/The-Urcydo/Role-Oriented-Agent-Template/rulesets?includes_parents=true' \
+  --jq '.[] | [.name, .target, .enforcement, ._links.self.href] | @tsv'
+```
+
+Find `protect-main` by name. Open the matching ruleset in GitHub or query the ruleset URL from
+its response to inspect the required checks. For release tags, check active rulesets targeting
+`tag` and their matching refs. The owner manages live settings. The
+[optional generated-project tag ruleset](../../template/.github/rulesets/protect-release-tags.json)
+is part of the `github` module and takes effect only if a generated project's owner imports it.
+
 ## Release
-1. The owner authorizes the release. Follow [ADR 0012](../decisions/0012-start-releases-at-v0-1-0.md)
-   for the first tag and breaking updates. Confirm all PRs to ship are merged and the `test` workflow
-   on `main` succeeded.
-2. Compare the pins in `template/.github/workflows/` with `.github/workflows/` and bump by hand where they differ
-   (`workflow-lint` lints both sets).
-3. Tag the merge commit with a short annotation: a summary line and one paragraph. A pushed tag cannot be changed
-   or deleted (ruleset `protect-release-tags`), so do not put details there.
-   ```
-   git tag -a vX.Y.Z -m "vX.Y.Z: short summary" -m "One short paragraph: what changed for generated projects."
+
+1. Follow [ADR 0012](../decisions/0012-start-releases-at-v0-1-0.md). The owner authorizes the release
+   after the required checks and golden eval evidence are accounted for. Verify that all PRs to ship
+   are merged and required checks passed on the exact `main` commit to be tagged. Record the golden
+   fixture results and the status of live agent runs. The [eval guide](../../template/agents/evals/README.md)
+   explains what each kind of evidence covers.
+2. Compare the pins in `template/.github/workflows/` with `.github/workflows/` and bump by hand where they differ.
+   `workflow-lint` lints both sets. [Check live rulesets](#check-live-rulesets) for tag controls.
+   For a breaking update, verify the Copier migration and its real
+   generated-project upgrade test.
+3. The owner creates and pushes the annotated tag on the verified merge commit, starting with `v0.1.0`.
+   Treat a published tag as permanent. Keep its annotation to a summary line and one short paragraph.
+   Set `release_sha` to the full verified commit SHA and substitute the release version for `vX.Y.Z`.
+
+   ```bash
+   git tag -a vX.Y.Z "$release_sha" -m "vX.Y.Z: short summary" -m "One short paragraph: what changed for generated projects."
    git push origin vX.Y.Z
    ```
-4. Publish the GitHub release with the full notes, which stay editable. `.github/release.yml` can generate a
-   draft from PR labels (`gh release create vX.Y.Z --verify-tag --generate-notes`). Put breaking changes first, name
-   renamed files, and say when an update needs a migration.
-5. If the floor or the CI policy changed, update `CONTRIBUTING.md` and the notes in the same release.
+
+4. The owner publishes the GitHub release with the full, editable notes. `.github/release.yml` can
+   draft notes from PR labels (`gh release create vX.Y.Z --verify-tag --generate-notes`). Put breaking
+   changes first and name affected paths, migrations and manual steps. Keep the generated project's
+   `template/CHANGELOG.md` seed pristine.
+5. Once the first tag exists, update the consumer example in the root README to use the latest
+   release by default. Keep `--vcs-ref HEAD` for branch probes. If the Python floor or CI policy
+   changed, update `CONTRIBUTING.md` and the notes in the same release.

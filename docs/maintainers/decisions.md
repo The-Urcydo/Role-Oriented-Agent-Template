@@ -14,10 +14,9 @@ scaffold described in [ADR 0004](../decisions/0004-organize-docs-by-audience-and
   [CODEOWNERS](../../.github/CODEOWNERS) names the accounts that satisfy the repository check.
   Only the human approves, in person, on the exact latest head.
 - **Main and security.** [ADR 0014](../decisions/0014-protect-main-and-report-security-privately.md)
-  records Code Owner review, merge commits, pinned workflows and private reporting. Look up the
-  active `protect-main` ruleset by name with
-  `gh api repos/The-Urcydo/Role-Oriented-Agent-Template/rulesets`. The ruleset requires `ci-gate`.
-  The owner handles settings changes in the GitHub UI.
+  records Code Owner review, merge commits, pinned workflows and private reporting. The required
+  check is `ci-gate`. Use the [live ruleset lookup](runbook.md#check-live-rulesets) to confirm
+  `protect-main` and any tag rules. The owner handles settings changes in the GitHub UI.
 - **Protected paths.** Follow root rule 3. The path lines of `CODEOWNERS` and the first line of
   that rule must agree. [Governance tests](../../tests/test_repo_governance.py) detect drift.
 - **Review.** Keep one topic per pull request, branched from `main`. Follow the
@@ -59,7 +58,8 @@ results before the owner approves it. Workflow lint covers both root and shipped
 
 ## Releases
 
-The owner starts the release line at `v0.1.0` after release checks and golden eval evidence.
+The owner authorizes the first release, `v0.1.0`, after required checks pass and the golden eval
+evidence is accounted for. Pre-tag copies are disposable probes.
 [ADR 0012](../decisions/0012-start-releases-at-v0-1-0.md) defines when a breaking release requires
 a migration and a real upgrade test. Label a PR `breaking` when a released generated project
 must take action after an update. Changes to supported Python or Copier floors belong in the
