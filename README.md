@@ -61,6 +61,7 @@ The [module cut guide](template/docs/dev/how-to/cut-a-module.md) shows how to re
 
 - **Claude Code** uses generated `.claude/` adapters and `CLAUDE.md` shims, enabled by default.
 - **OpenCode** follows `AGENTS.md` and its pointers into the Markdown harness. The skill installer can copy portable skills to `.opencode/skills/`.
+- **Codex** discovers `AGENTS.md` and can load project skills from `.agents/skills/`. See [Use Codex](template/docs/dev/how-to/use-with-other-agents.md#use-codex).
 
 The Cursor, GitHub Copilot and Gemini CLI adapters ship disabled. See the [tool setup guide](template/docs/dev/how-to/use-with-other-agents.md) and [adapter reference](template/agents/adapters/README.md). Golden task fixtures verify the scenario setup and grading against reference outcomes. Live agent evaluations run separately with an agent CLI.
 

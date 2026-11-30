@@ -2,12 +2,12 @@
 title: Use the repo with other agent tools
 type: how-to
 status: active
-summary: Use the shared agent harness with Claude Code and OpenCode or install portable skills into another project.
+summary: Use the shared agent harness with Claude Code, OpenCode or Codex, or install portable skills into another project.
 related_code: [tools/sync_agents.py, tools/install_skills.py, agents/adapters/targets.json]
 ---
 # Use the repo with other agent tools
 
-Claude Code and OpenCode are the supported tools. The harness source is plain Markdown. Use Python 3.13 or newer for the project tools.
+Claude Code, OpenCode and Codex are the supported tools. The harness source is plain Markdown. Use Python 3.13 or newer for the project tools.
 
 ## Start a session
 
@@ -20,6 +20,24 @@ Claude Code and OpenCode are the supported tools. The harness source is plain Ma
 When Claude is enabled in `agents/adapters/targets.json` (the default), `tools/sync_agents.py` generates subagents under `.claude/agents/`, skills under `.claude/skills/` and `CLAUDE.md` shims that import the corresponding `AGENTS.md`. Edit the Markdown source, then run `python3 tools/sync_agents.py`. Run `python3 tools/check.py --strict` to catch drift. The [adapter guide](../../../agents/adapters/README.md) covers preload rules, how to turn the adapter off and how to manage your own files.
 
 OpenCode can use the same plain Markdown harness. Use the installer below when you want skills in its native project folder. Cursor, GitHub Copilot and Gemini adapters ship disabled. See the [adapter guide](../../../agents/adapters/README.md#turn-a-target-on-or-off) for their options.
+
+## Use Codex
+
+Start Codex from the generated project's Git root. In the desktop app, open that folder as the primary folder of a local Codex project. [Use local projects for folders and codebases](https://learn.chatgpt.com/docs/projects?surface=app#app-use-local-projects-for-folders-and-codebases)
+
+Codex loads `AGENTS.md` files along the path from the project root to its starting directory. When starting at the root, point Codex to the scoped `AGENTS.md` files for the directories it will touch. [How Codex discovers guidance](https://learn.chatgpt.com/docs/agent-configuration/agents-md#how-codex-discovers-guidance)
+
+Give Codex the path to the Markdown role charter in `agents/roles/`, the work item's brief and its current handoff. See [Start a session](#start-a-session).
+
+For optional native skill discovery, run this command from the project root.
+
+```bash
+python3 tools/install_skills.py --target agents --all
+```
+
+This copies portable skills to the project's `.agents/skills/`. Use `--skill NAME` in place of `--all` to install a specific portable skill. The canonical files stay in `agents/skills/`. When the owner starts an owner-invoked workflow, give Codex the path to its canonical file, such as `agents/skills/merge-work/SKILL.md`.
+
+Codex discovers `.agents/skills/` from its working directory up to the Git root. In the Codex CLI or IDE extension, use `/skills` to browse skills or type `$` and select a skill such as `$write-doc`. [Where Codex loads local skills](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)
 
 ## Install portable skills into another project
 
