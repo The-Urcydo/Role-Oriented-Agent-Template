@@ -35,7 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _lib import (  # noqa: E402
-    RESTRICTING_LEVELS, SKIP_DIRS, TOOL_NAME_RE, folder_owners, load_roles, load_targets, read_fm, read_text,
+    RESTRICTING_LEVELS, SKIP_DIRS, TOOL_NAME_RE, TargetsError, folder_owners, load_roles, load_targets, read_fm, read_text,
     claude_skill_text, read_skill_fm, repo_root, sha256_bytes, skill_folders, skill_listers, write_text, yaml_scalar,
 )
 
@@ -322,14 +322,18 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{p}: metadata must hold indented `key: value` lines (invocation, requires), or be left out; "
                   f"run `python3 tools/check.py`")
         return 1
-    if args.check:
-        problems = drift(root)
-        for p in problems:
-            print(p)
-        return 1 if problems else 0
-    log = sync(root)
-    print("\n".join(log) if log else "adapters already up to date")
-    return 1 if any(line.startswith("SKIPPED") for line in log) else 0
+    try:
+        if args.check:
+            problems = drift(root)
+            for p in problems:
+                print(p)
+            return 1 if problems else 0
+        log = sync(root)
+        print("\n".join(log) if log else "adapters already up to date")
+        return 1 if any(line.startswith("SKIPPED") for line in log) else 0
+    except TargetsError as exc:
+        print(f"agents/adapters/targets.json: {exc}")
+        return 1
 
 
 if __name__ == "__main__":

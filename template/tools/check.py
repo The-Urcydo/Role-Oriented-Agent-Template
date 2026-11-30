@@ -27,7 +27,7 @@ import sync_indexes  # noqa: E402
 from _lib import (  # noqa: E402
     ACCESS_LEVELS, ADR_STATUSES, AUDIENCES, DEFAULT_OWNER, DIATAXIS_DIRS, DOC_STATUSES, DOC_TYPES, ITEM_ID_RE, NEEDS_EVIDENCE,
     RESTRICTING_LEVELS, ROLE_FILE, SKIP_DIRS, STALE_DAYS, STALE_REWARN_DAYS, STATUSES, TOOL_NAME_RE, TYPE_FOLDERS,
-    SKILL_MAP_KEYS, SKILL_METADATA, SKILLS_DIR, FrontMatterError, doc_type_dir, folder_owners,
+    SKILL_MAP_KEYS, SKILL_METADATA, SKILLS_DIR, FrontMatterError, TargetsError, doc_type_dir, folder_owners,
     git_last_change, iter_docs, iter_items, iter_markdown, load_catalog, load_modules, load_roles, load_targets,
     md_links, module_of, module_present, parse_date, parse_front_matter, parse_queue, read_fm, read_text,
     repo_root, resolve_link, skill_folders, today,
@@ -649,12 +649,8 @@ def check_adapters_config(root: Path, rep: Report) -> bool:
         return True
     try:
         targets = load_targets(root)
-    except json.JSONDecodeError as exc:
-        rep.error("adapters", "agents/adapters/targets.json", f"invalid JSON: {exc}")
-        return False
-    if not isinstance(targets, dict) or any(not isinstance(v, dict) for v in targets.values()):
-        rep.error("adapters", "agents/adapters/targets.json",
-                  "must be an object mapping target names to config objects")
+    except TargetsError as exc:
+        rep.error("adapters", "agents/adapters/targets.json", str(exc))
         return False
     return _check_claude_extras(root, targets.get("claude", {}), rep)
 
