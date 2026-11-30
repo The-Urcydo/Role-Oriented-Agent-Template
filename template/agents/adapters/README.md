@@ -16,7 +16,7 @@ owner_role: architect
 | `copilot` | disabled | `.github/copilot-instructions.md` | A short pointer to `AGENTS.md` in the path Copilot reads repository instructions from |
 | `gemini` | disabled | `.gemini/settings.json` | Configures `context.fileName` to `["AGENTS.md", "GEMINI.md"]` so Gemini CLI reads `AGENTS.md` directly |
 
-Codex and most other agent tools read `AGENTS.md` and the plain Markdown in `agents/` directly; nothing is generated for them.
+Codex and OpenCode use `AGENTS.md` and the plain Markdown in `agents/` directly. For optional installation into their native skill folders, see the [tool setup guide](../../docs/dev/how-to/use-with-other-agents.md).
 
 ## Commands
 

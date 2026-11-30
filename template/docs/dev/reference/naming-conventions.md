@@ -6,7 +6,7 @@ summary: Names for documents, work items, roles, skills, branches, commands and 
 ---
 # Naming conventions
 
-When referring to the upstream Copier source, use “the template.” Use “this project” for the repository it generated. Use Claude Code and OpenCode for agent tools, and Claude and DeepSeek for models.
+When referring to the upstream Copier source, use “the template.” Use “this project” for the repository it generated. Use Claude Code, OpenCode and Codex for agent tools, and Claude and DeepSeek for models.
 
 | Thing | Convention | Example |
 |---|---|---|
