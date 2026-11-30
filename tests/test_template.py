@@ -619,6 +619,19 @@ def test_cutting_evals_removes_the_eval_harness_tests(tmp_path):
     assert suite_size(p) == tools, "after cutting evals, discovery must find only the tools tests"
 
 
+def test_cut_records_choice_in_an_evals_only_project(tmp_path):
+    """Cutting the only installed module must record an explicit empty list."""
+    data = tmp_path / "answers.yml"
+    data.write_text("custom_modules: [evals]\n")
+    p = generate(tmp_path / "p", TEMPLATE, "--data-file", str(data), profile="custom")
+    assert (p / "agents" / "evals").is_dir() and not (p / ".github").exists()
+    assert py(p, "tools/check.py", "--strict").returncode == 0
+    install_tool_tests(p)
+    r = py(p, "-m", "unittest", "tools.tests.test_tools.ModuleTests.test_cut_records_choice_in_copier_answers", "-q")
+    assert r.returncode == 0, r.stderr[-3000:]
+    assert "Ran 1 test" in r.stderr and r.stderr.rstrip().endswith("OK"), r.stderr[-1000:]
+
+
 def test_evals_module_paths_and_excludes_agree():
     modules = json.loads((TEMPLATE / "template" / "tools" / "modules.json").read_text(encoding="utf-8"))["modules"]
     paths = set(modules["evals"]["paths"])

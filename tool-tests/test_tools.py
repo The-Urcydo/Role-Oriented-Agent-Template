@@ -1411,17 +1411,19 @@ class ModuleTests(RepoTestCase):
         self.ok("check", "--strict")
 
     def test_cut_records_choice_in_copier_answers(self) -> None:
-        if "evals" not in _lib.load_modules(self.repo):
+        installed = set(_lib.load_modules(self.repo))
+        if "evals" not in installed:
             self.skipTest("evals module not installed")
+        remaining = sorted(installed - {"evals"})
         answers = self.repo / ".copier-answers.yml"
         answers.write_text("_commit: v0\n_src_path: x\nlayout: single\nprofile: full\nproject_name: P\n")
         self.ok("remove_module", "evals", "--apply")
         text = answers.read_text()
         self.assertIn("profile: custom", text)
         self.assertNotIn("profile: full", text)
-        self.assertIn("custom_modules:", text)
         self.assertNotIn("- evals", text)
-        self.assertIn("- github", text)
+        expected = ("custom_modules:\n" + "".join(f"- {m}\n" for m in remaining)) if remaining else "custom_modules: []\n"
+        self.assertTrue(text.endswith(expected), f"expected remaining modules {remaining}:\n{text}")
 
     def test_unknown_module_is_rejected(self) -> None:
         self.assertIn("unknown module", self.fails("remove_module", "nope"))
