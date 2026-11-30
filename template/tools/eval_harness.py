@@ -34,8 +34,8 @@ import sync_agents  # noqa: E402
 import sync_indexes  # noqa: E402
 import transition  # noqa: E402
 from _lib import (  # noqa: E402
-    STALE_DAYS, iter_items, parse_front_matter, parse_queue, read_fm, read_text, repo_root,
-    set_fm_value, today, write_text,
+    STALE_DAYS, FrontMatterError, iter_items, parse_front_matter, parse_queue, read_fm, read_text, repo_root,
+    set_fm_value, task_role_available, today, write_text,
 )
 
 _SKIP_ANYWHERE = shutil.ignore_patterns(
@@ -419,11 +419,14 @@ def load_eval_tasks(root: Path) -> list[dict]:
     for p in sorted(tasks_dir.glob("*.md")):
         if p.name.lower() == "readme.md":
             continue
-        fm, body = parse_front_matter(read_text(p))
+        where = p.relative_to(root).as_posix()
+        try:
+            fm, body = parse_front_matter(read_text(p))
+        except FrontMatterError as exc:
+            raise ValueError(f"eval task '{where}': {exc}") from exc
         fm = fm or {}
-        needs_role = str(fm.get("needs_role") or "").strip()
-        if needs_role and not (root / "agents" / "roles" / needs_role).is_dir():
-            continue  # the role was cut with its module: the task could never pass
+        if not task_role_available(root, fm.get("needs_role"), where):
+            continue  # the role was cut with its optional module: the task could never pass
         out.append({
             "id": str(fm.get("id") or p.stem),
             "role": str(fm.get("role") or "orchestrator"),
@@ -1673,7 +1676,11 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     root = repo_root()
-    tasks = load_eval_tasks(root)
+    try:
+        tasks = load_eval_tasks(root)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     if not tasks:
         print("evals module is not installed (no tasks in agents/evals/tasks/)")
         return 0
