@@ -365,6 +365,15 @@ class HealthTests(RepoTestCase):
         p.write_text(p.read_text().replace("owner_role: orchestrator", "owner_role: ghost", 1))
         self.assertIn("ownership", self.fails("check"))
 
+    def test_invalid_eval_task_needs_role_fails_strict(self) -> None:
+        if "evals" not in _lib.load_modules(self.repo):
+            self.skipTest("evals module not installed")
+        p = self.repo / "agents" / "evals" / "tasks" / "made-up-task.md"
+        p.write_text("---\nid: made-up-task\nrole: reviewer\nneeds_role: made-up-role\n---\n# Made up\n", encoding="utf-8")
+        out = self.fails("check", "--strict")
+        self.assertIn("made-up-task.md", out)
+        self.assertIn("needs_role 'made-up-role'", out)
+
     def test_skill_name_must_match_folder(self) -> None:
         p = self.repo / "agents" / "skills" / "review-work" / "SKILL.md"
         p.write_text(p.read_text().replace("name: review-work", "name: mismatched", 1))

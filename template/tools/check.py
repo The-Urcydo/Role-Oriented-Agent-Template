@@ -29,7 +29,7 @@ from _lib import (  # noqa: E402
     RESTRICTING_LEVELS, ROLE_FILE, SKIP_DIRS, STALE_DAYS, STALE_REWARN_DAYS, STATUSES, TOOL_NAME_RE, TYPE_FOLDERS,
     SKILL_MAP_KEYS, SKILL_METADATA, SKILLS_DIR, FrontMatterError, doc_type_dir, folder_owners,
     git_last_change, iter_docs, iter_items, iter_markdown, load_catalog, load_modules, load_roles, load_targets,
-    md_links, module_of, module_present, parse_date, parse_front_matter, parse_queue, read_fm, read_text,
+    md_links, module_of, module_present, needs_role_state, parse_date, parse_front_matter, parse_queue, read_fm, read_text,
     repo_root, resolve_link, skill_folders, today,
 )
 
@@ -643,6 +643,21 @@ def check_modules(root: Path, rep: Report) -> None:
                 rep.error("module-requires", "tools/modules.json", f"module '{name}' requires '{dep}', which is not installed")
 
 
+def check_eval_tasks(root: Path, rep: Report) -> None:
+    tasks_dir = root / "agents" / "evals" / "tasks"
+    if not tasks_dir.is_dir():
+        return
+    for p in sorted(tasks_dir.glob("*.md")):
+        try:
+            fm, _ = parse_front_matter(read_text(p))
+        except FrontMatterError:
+            continue  # malformed front matter is reported by the doc checks
+        role = (fm or {}).get("needs_role")
+        if needs_role_state(root, role) == "invalid":
+            rep.error("eval-task-role", rel(root, p),
+                      f"needs_role '{str(role).strip()}' is not an installed or optional-module role; fix the task or add the role")
+
+
 def check_adapters_config(root: Path, rep: Report) -> bool:
     p = root / "agents" / "adapters" / "targets.json"
     if not p.exists():
@@ -705,6 +720,7 @@ def run_all(root: Path) -> Report:
     check_items(root, rep)
     check_queue(root, rep)
     check_modules(root, rep)
+    check_eval_tasks(root, rep)
     adapters_ok = check_adapters_config(root, rep)
     check_generated(root, rep, adapters_ok)
     check_conflict_markers(root, rep)

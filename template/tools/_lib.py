@@ -603,6 +603,27 @@ def module_of(rel: str, modules: dict[str, dict[str, Any]]) -> str | None:
     return None
 
 
+def needs_role_state(root: Path, role: Any) -> str:
+    """Classify a task's `needs_role`: 'none', 'installed', 'optional-absent' or 'invalid'.
+
+    'optional-absent' is a role an optional module ships in `agents/roles/<role>` (per
+    tools/modules.json) whose module was cut: the task must be skipped, not flagged.
+    """
+    name = str(role or "").strip()
+    if not name:
+        return "none"
+    if name in (".", "..") or "/" in name or "\\" in name:
+        return "invalid"
+    if (root / "agents" / "roles" / name).is_dir():
+        return "installed"
+    for module in load_catalog(root).values():
+        for p in module.get("paths", []):
+            parts = Path(p).parts
+            if len(parts) == 3 and parts[:2] == ("agents", "roles") and parts[2] == name:
+                return "optional-absent"
+    return "invalid"
+
+
 def folder_owners(root: Path) -> dict[str, str]:
     """Folder (posix, no trailing slash) -> role, from `owner_role` in that folder's README.md."""
     owners: dict[str, str] = {}

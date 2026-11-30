@@ -933,6 +933,31 @@ class EvalHarnessTests(RepoTestCase):
         self.assertIn("security-routing", with_role)
         self.assertEqual([t for t in with_role if t != "security-routing"], without_role)
 
+    def test_eval_harness_rejects_an_invalid_task_needs_role(self) -> None:
+        if "evals" not in _lib.load_modules(self.repo):
+            self.skipTest("evals module not installed")
+        p = self.repo / "agents" / "evals" / "tasks" / "made-up-task.md"
+        p.write_text("---\nid: made-up-task\nrole: reviewer\nneeds_role: made-up-role\n---\n# Made up\n", encoding="utf-8")
+        listed = self.sh("eval_harness", "--list")
+        self.assertNotEqual(listed.returncode, 0, listed.stdout)
+        self.assertIn("made-up-task.md", listed.stdout + listed.stderr)
+        self.assertIn("needs_role 'made-up-role'", listed.stdout + listed.stderr)
+        with self.assertRaises(ValueError) as ctx:
+            eval_harness.load_eval_tasks(self.repo)
+        self.assertIn("made-up-task.md", str(ctx.exception))
+
+    def test_eval_harness_lists_custom_role_and_role_free_tasks(self) -> None:
+        if "evals" not in _lib.load_modules(self.repo):
+            self.skipTest("evals module not installed")
+        (self.repo / "agents" / "roles" / "custom").mkdir()
+        for name, line in (("custom-task.md", "needs_role: custom\n"), ("role-free-task.md", "")):
+            (self.repo / "agents" / "evals" / "tasks" / name).write_text(
+                f"---\nid: {name[:-3]}\nrole: reviewer\n{line}---\n# Task\n", encoding="utf-8",
+            )
+        listing = self.ok("eval_harness", "--list")
+        self.assertIn("custom-task", listing)
+        self.assertIn("role-free-task", listing)
+
     def test_eval_harness_security_routing_needs_the_security_role(self) -> None:
         self._require_security()
         with tempfile.TemporaryDirectory() as tmp:

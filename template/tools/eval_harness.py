@@ -34,7 +34,7 @@ import sync_agents  # noqa: E402
 import sync_indexes  # noqa: E402
 import transition  # noqa: E402
 from _lib import (  # noqa: E402
-    STALE_DAYS, iter_items, parse_front_matter, parse_queue, read_fm, read_text, repo_root,
+    STALE_DAYS, iter_items, needs_role_state, parse_front_matter, parse_queue, read_fm, read_text, repo_root,
     set_fm_value, today, write_text,
 )
 
@@ -421,9 +421,15 @@ def load_eval_tasks(root: Path) -> list[dict]:
             continue
         fm, body = parse_front_matter(read_text(p))
         fm = fm or {}
-        needs_role = str(fm.get("needs_role") or "").strip()
-        if needs_role and not (root / "agents" / "roles" / needs_role).is_dir():
+        state = needs_role_state(root, fm.get("needs_role"))
+        if state == "optional-absent":
             continue  # the role was cut with its module: the task could never pass
+        if state == "invalid":
+            role = str(fm.get("needs_role")).strip()
+            raise ValueError(
+                f"eval task '{fm.get('id') or p.stem}' ({p.name}): needs_role '{role}' "
+                "is not an installed or optional-module role; fix the task or add the role"
+            )
         out.append({
             "id": str(fm.get("id") or p.stem),
             "role": str(fm.get("role") or "orchestrator"),
@@ -1673,7 +1679,11 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     root = repo_root()
-    tasks = load_eval_tasks(root)
+    try:
+        tasks = load_eval_tasks(root)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     if not tasks:
         print("evals module is not installed (no tasks in agents/evals/tasks/)")
         return 0
