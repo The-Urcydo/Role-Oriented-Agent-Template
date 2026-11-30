@@ -581,23 +581,7 @@ def load_catalog(root: Path) -> dict[str, dict[str, Any]]:
     p = root / "tools" / "modules.json"
     if not p.exists():
         return {}
-    catalog = json.loads(read_text(p)).get("modules", {})
-    # A documented line can be reworded after the catalog was written; point a cut
-    # marker at the line that is actually in this project so the edit still applies.
-    for module in catalog.values():
-        for edit in module.get("text_edits", []):
-            old = edit.get("old")
-            path = root / edit.get("path", "")
-            if not isinstance(old, str) or not path.is_file():
-                continue
-            text = read_text(path)
-            if old in text:
-                continue
-            marker = old.split("\n", 1)[0][:60]
-            current = next((line for line in text.splitlines(keepends=True) if line.startswith(marker)), None)
-            if current:
-                edit["old"] = current
-    return catalog
+    return json.loads(read_text(p)).get("modules", {})
 
 
 def module_present(root: Path, module: dict[str, Any]) -> bool:

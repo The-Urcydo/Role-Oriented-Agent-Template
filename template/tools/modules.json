@@ -55,7 +55,7 @@
         },
         {
           "path": "docs/dev/reference/commands.md",
-          "old": "| `eval_harness.py [--list] [--verify-fixtures] [--task ID] [--cmd \"...\"]` | temp sandboxes | Seeds throwaway sandboxes for golden tasks in `agents/evals/tasks/`, runs reference or external agent commands, and grades post-conditions. A task whose front matter has `needs_role: <role>` is listed only while `agents/roles/<role>/` exists |\n"
+          "old": "| `eval_harness.py [--list] [--verify-fixtures] [--task ID] [--cmd \"...\"]` | temp sandboxes | Seeds throwaway sandboxes for golden tasks in `agents/evals/tasks/`, runs reference or external agent commands, and grades post-conditions. `needs_role` names an installed role or a known optional role. When an optional role is absent, its tasks are skipped. `check.py` and `--list` report invalid metadata with the task path. |\n"
         },
         {
           "path": "tools/README.md",
