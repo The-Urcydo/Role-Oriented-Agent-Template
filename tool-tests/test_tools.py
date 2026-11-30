@@ -1828,6 +1828,73 @@ class AdapterTests(RepoTestCase):
             r = self.sh("sync_agents")
             self.assertNotIn("Traceback", r.stdout + r.stderr, bad)
 
+    # --- non-object targets.json: one clear line from the checker and the sync, never a traceback ---
+    NON_OBJECT_TARGETS = ('[]', '"a string"', '42', 'null', '{"claude": "x"}')
+
+    def test_non_object_targets_get_one_clear_line_from_checker_and_sync(self) -> None:
+        t = self.repo / "agents" / "adapters" / "targets.json"
+        for raw in self.NON_OBJECT_TARGETS:
+            with self.subTest(raw=raw):
+                t.write_text(raw + "\n", encoding="utf-8")
+                out = self.fails("check", "--strict")
+                self.assertIn("adapters", out)
+                self.assertIn("must be an object mapping target names to config objects", out)
+                self.assertNotIn("Traceback", out)
+                for args in ((), ("--check",)):
+                    r = self.sh("sync_agents", *args)
+                    self.assertNotEqual(r.returncode, 0, (args, r.stdout, r.stderr))
+                    lines = [line for line in (r.stdout + r.stderr).splitlines() if line.strip()]
+                    self.assertEqual(len(lines), 1, (args, lines))
+                    self.assertIn("agents/adapters/targets.json", lines[0])
+                    self.assertIn("must be an object mapping target names to config objects", lines[0])
+                    self.assertNotIn("Traceback", lines[0])
+
+    def test_failing_sync_leaves_adapters_unchanged(self) -> None:
+        self.set_claude()
+        self.ok("sync_agents")
+        t = self.repo / "agents" / "adapters" / "targets.json"
+        original = t.read_text(encoding="utf-8")
+        manifest = self.repo / "agents" / "adapters" / "manifest.json"
+        claude = self.repo / ".claude"
+        before = {p.relative_to(self.repo).as_posix(): p.read_bytes()
+                  for p in claude.rglob("*") if p.is_file()}
+        manifest_before = manifest.read_bytes()
+        self.assertTrue(before)
+        for raw in self.NON_OBJECT_TARGETS:
+            with self.subTest(raw=raw):
+                t.write_text(raw + "\n", encoding="utf-8")
+                for args in ((), ("--check",)):
+                    r = self.sh("sync_agents", *args)
+                    self.assertNotEqual(r.returncode, 0, (args, r.stdout, r.stderr))
+                    self.assertNotIn("Traceback", r.stdout + r.stderr, (args, r.stdout, r.stderr))
+                after = {p.relative_to(self.repo).as_posix(): p.read_bytes()
+                         for p in claude.rglob("*") if p.is_file()}
+                self.assertEqual(after, before, raw)
+                self.assertEqual(manifest.read_bytes(), manifest_before, raw)
+        t.write_text(original, encoding="utf-8")
+
+    def test_missing_targets_file_keeps_existing_behavior(self) -> None:
+        t = self.repo / "agents" / "adapters" / "targets.json"
+        t.unlink()
+        self.assertEqual(_lib.load_targets(self.repo), {})
+        out = self.sh("check", "--strict")
+        self.assertNotIn("must be an object mapping target names to config objects", out.stdout + out.stderr)
+        self.assertNotIn("Traceback", out.stdout + out.stderr)
+        self.ok("sync_agents")  # no targets file: nothing is generated, as before
+
+    def test_invalid_json_keeps_its_check_diagnostic_and_sync_is_clean(self) -> None:
+        t = self.repo / "agents" / "adapters" / "targets.json"
+        t.write_text("{not json\n", encoding="utf-8")
+        out = self.fails("check", "--strict")
+        self.assertIn("invalid JSON", out)
+        self.assertNotIn("Traceback", out)
+        r = self.sh("sync_agents")
+        self.assertNotEqual(r.returncode, 0)
+        lines = [line for line in (r.stdout + r.stderr).splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1, lines)
+        self.assertIn("invalid JSON", lines[0])
+        self.assertNotIn("Traceback", lines[0])
+
     def test_disallowed_tools_cannot_restrict_full(self) -> None:
         self.set_claude(disallowed_tools={"full": ["Edit"]})
         self.add_charter_key("builder", "access: full")

@@ -632,11 +632,33 @@ def apply_tokens(text: str, mapping: dict[str, str]) -> str:
     return text
 
 
+class TargetsError(ValueError):
+    """agents/adapters/targets.json is invalid JSON or has the wrong shape."""
+
+
+def targets_shape_problem(targets: Any) -> str | None:
+    """One-line problem with a parsed targets.json, or None when its shape is valid.
+
+    The single shape rule shared by check.py and sync_agents.py: the document is an object
+    mapping each adapter name to its own config object.
+    """
+    if not isinstance(targets, dict) or any(not isinstance(cfg, dict) for cfg in targets.values()):
+        return "must be an object mapping target names to config objects"
+    return None
+
+
 def load_targets(root: Path) -> dict[str, dict[str, Any]]:
     p = root / "agents" / "adapters" / "targets.json"
     if not p.exists():
         return {}
-    return json.loads(read_text(p))
+    try:
+        targets = json.loads(read_text(p))
+    except json.JSONDecodeError as exc:
+        raise TargetsError(f"invalid JSON: {exc}") from exc
+    problem = targets_shape_problem(targets)
+    if problem:
+        raise TargetsError(problem)
+    return targets
 
 
 ITEM_ID_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$")
