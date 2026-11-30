@@ -47,7 +47,7 @@ OLD_NAMES = (
     re.compile(r"roles/" + r"[^/\s]+/skills"),
 )
 # True while the scan is opt-in; W6 flips this one line in the follow-up pull request.
-ACCEPTANCE_GATE = True
+ACCEPTANCE_GATE = False
 
 # The decision checks skip template/ (the existing guard owns it), tests/ (they spell the patterns)
 # and binary assets. The old-name scan sees every tracked UTF-8 file, template/ included.
