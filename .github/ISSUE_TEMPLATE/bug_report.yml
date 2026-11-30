@@ -12,15 +12,15 @@ body:
     id: version
     attributes:
       label: Template version
-      description: The release tag or commit you generated from. It is the `_commit` line in your project's `.copier-answers.yml`.
-      placeholder: v0.3.0
+      description: The release tag or commit you generated from. For a pre-release probe built from `HEAD`, give the commit SHA instead. It is the `_commit` line in your project's `.copier-answers.yml`.
+      placeholder: v0.1.0 or a pre-release commit SHA
     validations:
       required: true
   - type: input
     id: environment
     attributes:
       label: Python, Copier and operating system
-      placeholder: Python 3.12, Copier 9.4.1, Ubuntu 24.04
+      placeholder: Python 3.13, Copier 9.6.0, Ubuntu 24.04
     validations:
       required: true
   - type: input
@@ -52,7 +52,7 @@ body:
     id: output
     attributes:
       label: Output or logs
-      description: If `python3 tools/check.py` is involved, include its full output.
+      description: If `python -B tools/check.py --strict` is involved, include its full output.
       render: shell
   - type: checkboxes
     id: confirm

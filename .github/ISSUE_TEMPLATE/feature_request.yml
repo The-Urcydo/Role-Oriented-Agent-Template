@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Everything under `template/` ships to every generated project, so please say who benefits and what the change would cost.
+        Only `template/` is copied into a generated project, and the selected profile and layout determine which modules ship. Please say who benefits and what the change would cost. Skill proposals belong in this form; there is no separate skill-proposal queue.
   - type: textarea
     id: problem
     attributes:
