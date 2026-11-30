@@ -12,13 +12,13 @@ A [Copier](https://copier.readthedocs.io) template for one human and several AI 
 
 **Requires** Python 3.13+, Git and Copier 9.6+.
 
-The first release is `v0.1.0`. The owner authorizes it after the required checks pass and the golden eval evidence is accounted for. Until then, use the following command in a disposable directory to preview the committed `HEAD`. Start projects you plan to keep from a release tag. Once the release exists, omit `--vcs-ref HEAD` to use the latest release, or pass `--vcs-ref v0.1.0` to select the first.
+The command below uses the latest stable release tag. Pass `--vcs-ref v0.1.0` to pin the first release. To preview a local branch with `--vcs-ref HEAD`, see the [maintainer runbook](docs/maintainers/runbook.md).
 
 From an active Python 3.13+ virtual environment, run:
 
 ```bash
 python -m pip install 'copier>=9.6.0'
-python -m copier copy --trust --vcs-ref HEAD gh:The-Urcydo/Role-Oriented-Agent-Template projects/my-app/my-app
+python -m copier copy --trust gh:The-Urcydo/Role-Oriented-Agent-Template projects/my-app/my-app
 cd projects/my-app/my-app
 git init && git add -A && git commit -m "Initial commit from Role-Oriented-Agent-Template"
 python -B tools/check.py --strict
@@ -67,7 +67,7 @@ The Cursor, GitHub Copilot and Gemini CLI adapters ship disabled. See the [tool 
 
 ## Update a released project
 
-After `v0.1.0`, read the [release notes](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/releases), start with a clean Git project and run `python -m copier update --trust` from its root. Review the merged changes, resolve conflicts, resync and run the project checks. Recorded module cuts stay cut. Breaking updates of released projects ship a Copier migration and a test that upgrades a real generated project. See the [update guide](template/docs/dev/how-to/update-from-template.md) and [ADR 0012](docs/decisions/0012-start-releases-at-v0-1-0.md).
+Read the [release notes](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/releases), start with a clean Git project and run `python -m copier update --trust` from its root. Review the merged changes, resolve conflicts, resync and run the project checks. Recorded module cuts stay cut. Breaking updates of released projects ship a Copier migration and a test that upgrades a real generated project. See the [update guide](template/docs/dev/how-to/update-from-template.md) and [ADR 0012](docs/decisions/0012-start-releases-at-v0-1-0.md).
 
 ## Maintain or contribute
 
