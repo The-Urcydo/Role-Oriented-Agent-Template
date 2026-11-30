@@ -29,8 +29,8 @@ from _lib import (  # noqa: E402
     RESTRICTING_LEVELS, ROLE_FILE, SKIP_DIRS, STALE_DAYS, STALE_REWARN_DAYS, STATUSES, TOOL_NAME_RE, TYPE_FOLDERS,
     SKILL_MAP_KEYS, SKILL_METADATA, SKILLS_DIR, FrontMatterError, doc_type_dir, folder_owners,
     git_last_change, iter_docs, iter_items, iter_markdown, load_catalog, load_modules, load_roles, load_targets,
-    md_links, module_of, module_present, needs_role_state, parse_date, parse_front_matter, parse_queue, read_fm, read_text,
-    repo_root, resolve_link, skill_folders, today,
+    md_links, module_of, module_present, parse_date, parse_front_matter, parse_queue, read_fm, read_text,
+    repo_root, resolve_link, skill_folders, task_role_available, today,
 )
 
 ROOT_AGENTS_MAX_LINES = 100
@@ -648,14 +648,18 @@ def check_eval_tasks(root: Path, rep: Report) -> None:
     if not tasks_dir.is_dir():
         return
     for p in sorted(tasks_dir.glob("*.md")):
+        if p.name.lower() == "readme.md":
+            continue  # the harness skips the folder README too
+        where = rel(root, p)
         try:
             fm, _ = parse_front_matter(read_text(p))
-        except FrontMatterError:
-            continue  # malformed front matter is reported by the doc checks
-        role = (fm or {}).get("needs_role")
-        if needs_role_state(root, role) == "invalid":
-            rep.error("eval-task-role", rel(root, p),
-                      f"needs_role '{str(role).strip()}' is not an installed or optional-module role; fix the task or add the role")
+        except FrontMatterError as exc:
+            rep.error("eval-task-front-matter", where, f"malformed front matter: {exc}")
+            continue
+        try:
+            task_role_available(root, (fm or {}).get("needs_role"), where)
+        except ValueError as exc:
+            rep.error("eval-task-role", where, str(exc))
 
 
 def check_adapters_config(root: Path, rep: Report) -> bool:

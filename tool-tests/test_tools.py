@@ -374,6 +374,33 @@ class HealthTests(RepoTestCase):
         self.assertIn("made-up-task.md", out)
         self.assertIn("needs_role 'made-up-role'", out)
 
+    def test_malformed_eval_task_front_matter_fails_strict(self) -> None:
+        if "evals" not in _lib.load_modules(self.repo):
+            self.skipTest("evals module not installed")
+        tasks = self.repo / "agents" / "evals" / "tasks"
+        (tasks / "README.md").write_text("---\nid: a\nid: b\n---\n", encoding="utf-8")
+        (tasks / "broken-task.md").write_text("---\nid: broken-task\nid: broken-task\n---\n", encoding="utf-8")
+        out = self.fails("check", "--strict")
+        self.assertIn("broken-task.md", out)
+        self.assertIn("duplicate key", out)
+        self.assertNotIn("README.md", out)
+
+    def test_eval_task_typed_needs_role_fails_strict(self) -> None:
+        if "evals" not in _lib.load_modules(self.repo):
+            self.skipTest("evals module not installed")
+        tasks = self.repo / "agents" / "evals" / "tasks"
+        for name, value in (("bool-task", "false"), ("int-task", "0"), ("list-task", "[]")):
+            (tasks / f"{name}.md").write_text(
+                f"---\nid: {name}\nrole: reviewer\nneeds_role: {value}\n---\n# Task\n", encoding="utf-8",
+            )
+        out = self.fails("check", "--strict")
+        for name, kind in (("bool-task", "bool"), ("int-task", "int"), ("list-task", "list")):
+            self.assertIn(f"{name}.md", out)
+            self.assertIn(f"({kind})", out)
+        self.assertIn("needs_role False", out)
+        self.assertIn("needs_role 0", out)
+        self.assertIn("needs_role []", out)
+
     def test_skill_name_must_match_folder(self) -> None:
         p = self.repo / "agents" / "skills" / "review-work" / "SKILL.md"
         p.write_text(p.read_text().replace("name: review-work", "name: mismatched", 1))

@@ -26,7 +26,7 @@ Run `python3 tools/<name>.py` with Python 3.13 or newer. The tools use only the 
 | `question.py ask ...` / `answer Q-0001 "text"` / `list` | `work/HUMAN.md` | `ask` needs `--asked-by` (a known role) `--recommended --if-no-answer --cost`; optional `--options --item` |
 | `template_status.py [--check]` | nothing | Reads `.copier-answers.yml` and asks the template's git remote for its newest `vX.Y.Z` tag. Prints one line (`up to date`, `behind: ...`, or `unknown: ...`); exits 0 unless `--check` and behind. A local, private or unreachable source is `unknown`, never an error |
 | `remove_module.py [name] [--apply]` | module paths, `.copier-answers.yml` | Without a name lists modules; without `--apply` is a dry run |
-{% if 'evals' in enabled_modules %}| `eval_harness.py [--list] [--verify-fixtures] [--task ID] [--cmd "..."]` | temp sandboxes | Seeds throwaway sandboxes for golden tasks in `agents/evals/tasks/`, runs reference or external agent commands, and grades post-conditions. A task whose front matter has `needs_role: <role>` is listed only while `agents/roles/<role>/` exists |{% endif %}
+{% if 'evals' in enabled_modules %}| `eval_harness.py [--list] [--verify-fixtures] [--task ID] [--cmd "..."]` | temp sandboxes | Seeds throwaway sandboxes for golden tasks in `agents/evals/tasks/`, runs reference or external agent commands, and grades post-conditions. A task's `needs_role` must name an installed role or a known optional module role (skipped when cut); bad front matter or a bad value fails `check.py` and `--list` with the task named |{% endif %}
 
 ## Git hook
 

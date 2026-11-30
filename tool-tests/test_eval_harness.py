@@ -946,6 +946,38 @@ class EvalHarnessTests(RepoTestCase):
             eval_harness.load_eval_tasks(self.repo)
         self.assertIn("made-up-task.md", str(ctx.exception))
 
+    def test_eval_harness_reports_malformed_task_front_matter_with_path(self) -> None:
+        self._require_evals()
+        tasks = self.repo / "agents" / "evals" / "tasks"
+        (tasks / "README.md").write_text("---\nid: a\nid: b\n---\n", encoding="utf-8")
+        (tasks / "broken-task.md").write_text("---\nid: broken-task\nid: broken-task\n---\n", encoding="utf-8")
+        listed = self.sh("eval_harness", "--list")
+        self.assertNotEqual(listed.returncode, 0, listed.stdout)
+        self.assertIn("broken-task.md", listed.stderr)
+        self.assertNotIn("README.md", listed.stderr)
+
+    def test_eval_harness_rejects_typed_needs_role_values(self) -> None:
+        self._require_evals()
+        p = self.repo / "agents" / "evals" / "tasks" / "typed-task.md"
+        for value, shown in (("false", "False"), ("0", "0"), ("[]", "[]")):
+            with self.subTest(value=value):
+                p.write_text(
+                    f"---\nid: typed-task\nrole: reviewer\nneeds_role: {value}\n---\n# Task\n", encoding="utf-8",
+                )
+                listed = self.sh("eval_harness", "--list")
+                self.assertNotEqual(listed.returncode, 0, listed.stdout)
+                self.assertIn(f"needs_role {shown}", listed.stderr)
+
+    def test_eval_harness_skips_cut_optional_role_and_keeps_strict_green(self) -> None:
+        self._require_security()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
+            cut = run(sandbox, "remove_module", "security", "--apply")
+            self.assertEqual(cut.returncode, 0, cut.stdout + cut.stderr)
+            self.assertNotIn("security-routing", [t["id"] for t in eval_harness.load_eval_tasks(sandbox)])
+            check = run(sandbox, "check", "--strict")
+            self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+
     def test_eval_harness_lists_custom_role_and_role_free_tasks(self) -> None:
         if "evals" not in _lib.load_modules(self.repo):
             self.skipTest("evals module not installed")

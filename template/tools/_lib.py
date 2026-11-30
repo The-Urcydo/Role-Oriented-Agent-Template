@@ -581,7 +581,23 @@ def load_catalog(root: Path) -> dict[str, dict[str, Any]]:
     p = root / "tools" / "modules.json"
     if not p.exists():
         return {}
-    return json.loads(read_text(p)).get("modules", {})
+    catalog = json.loads(read_text(p)).get("modules", {})
+    # A documented line can be reworded after the catalog was written; point a cut
+    # marker at the line that is actually in this project so the edit still applies.
+    for module in catalog.values():
+        for edit in module.get("text_edits", []):
+            old = edit.get("old")
+            path = root / edit.get("path", "")
+            if not isinstance(old, str) or not path.is_file():
+                continue
+            text = read_text(path)
+            if old in text:
+                continue
+            marker = old.split("\n", 1)[0][:60]
+            current = next((line for line in text.splitlines(keepends=True) if line.startswith(marker)), None)
+            if current:
+                edit["old"] = current
+    return catalog
 
 
 def module_present(root: Path, module: dict[str, Any]) -> bool:
@@ -603,25 +619,34 @@ def module_of(rel: str, modules: dict[str, dict[str, Any]]) -> str | None:
     return None
 
 
-def needs_role_state(root: Path, role: Any) -> str:
-    """Classify a task's `needs_role`: 'none', 'installed', 'optional-absent' or 'invalid'.
+def task_role_available(root: Path, role: Any, task: str) -> bool:
+    """Whether a task's declared `needs_role` is usable; False means skip the task.
 
-    'optional-absent' is a role an optional module ships in `agents/roles/<role>` (per
-    tools/modules.json) whose module was cut: the task must be skipped, not flagged.
+    A bad reference raises ValueError with a task-specific message shared by the checker and
+    the harness. Optional role names come from tools/modules.json: when that module is cut the
+    role is unavailable and the task is skipped, not flagged. Omitted/null/empty is compatible.
     """
-    name = str(role or "").strip()
-    if not name:
-        return "none"
+    if role is None or (isinstance(role, str) and not role.strip()):
+        return True
+    if not isinstance(role, str):
+        raise ValueError(
+            f"eval task '{task}': needs_role {role!r} is not a role name ({type(role).__name__}); "
+            "omit it or use a role name"
+        )
+    name = role.strip()
     if name in (".", "..") or "/" in name or "\\" in name:
-        return "invalid"
+        raise ValueError(f"eval task '{task}': needs_role '{name}' is not a valid role name")
     if (root / "agents" / "roles" / name).is_dir():
-        return "installed"
+        return True
     for module in load_catalog(root).values():
         for p in module.get("paths", []):
             parts = Path(p).parts
             if len(parts) == 3 and parts[:2] == ("agents", "roles") and parts[2] == name:
-                return "optional-absent"
-    return "invalid"
+                return False
+    raise ValueError(
+        f"eval task '{task}': needs_role '{name}' is not an installed or optional-module role; "
+        "fix the task or add the role"
+    )
 
 
 def folder_owners(root: Path) -> dict[str, str]:
