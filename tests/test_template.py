@@ -135,7 +135,8 @@ def test_profile_generates_a_healthy_repo(tmp_path, profile, layout):
     # core is always present
     for core in ["AGENTS.md", "README.md", "docs/INDEX.md", "work/ACTIVE.md", "work/HUMAN.md", "agents/ROSTER.md",
                  "tools/check.py", "docs/decisions/README.md", "agents/roles/builder/ROLE.md",
-                 "docs/dev/how-to/README.md", "docs/dev/reference/repo-map.md", "docs/user/README.md"]:
+                 "docs/dev/how-to/README.md", "docs/dev/reference/repo-map.md", "docs/user/README.md",
+                 "memory/README.md", "memory/MEMORY.md"]:
         assert (p / core).exists(), core
     # docs are grouped by audience: the four type folders live under docs/dev/, never at the top of docs/
     for type_folder in ("tutorials", "how-to", "reference", "explanation"):
@@ -543,17 +544,68 @@ def test_tutorial_runs_end_to_end(full):
     assert run("tools/check.py").startswith("ok")
     path = run("tools/new_item.py", "hello-world", "--title", "Say hello")
     item = Path(path).parent.name
-    assert "draft" in (full / "work/ACTIVE.md").read_text()
-    run("tools/transition.py", item, "planned", "--next", "Builder: create the greeting file and verify it exists", "--by", "orchestrator")
-    run("tools/transition.py", item, "in-progress", "--next", "Creating the file", "--by", "builder")
-    run("tools/transition.py", item, "in-review", "--next", "Reviewer: verify criterion 1", "--evidence", "python3 tools/check.py", "--by", "builder")
-    refuses("tools/transition.py", item, "done")
-    refuses("tools/transition.py", item, "verified", "--next", "x")  # no review.md yet
+    assert "todo" in (full / "work/ACTIVE.md").read_text()
+    run("tools/transition.py", item, "--owner", "builder", "--next", "Builder: create the greeting file and verify it exists")
+    run("tools/transition.py", item, "doing", "--next", "Creating the file", "--by", "builder")
+    assert "built_by: builder" in (full / "work/items" / item / "brief.md").read_text()
+    run("tools/transition.py", item, "review", "--next", "Reviewer: verify criterion 1", "--evidence", "python3 tools/check.py", "--by", "builder")
+    refuses("tools/transition.py", item, "done")  # no review tier
+    refuses("tools/transition.py", item, "done", "--by", "builder", "--tier", "1", "--evidence", "x")  # no review.md yet
     run("tools/item_file.py", item, "review")
-    run("tools/transition.py", item, "verified", "--next", "Orchestrator: update docs and changelog", "--evidence", "criterion 1 checked", "--by", "reviewer")
-    run("tools/transition.py", item, "done", "--by", "orchestrator")
+    refuses("tools/transition.py", item, "done", "--by", "builder", "--tier", "1", "--evidence", "x")  # the builder is not independent
+    run("tools/transition.py", item, "done", "--next", "Orchestrator: archive; no docs or changelog change", "--evidence", "criterion 1 checked",
+        "--by", "reviewer", "--tier", "1")
+    record = (full / "work/items" / item / "brief.md").read_text()
+    assert "reviewed_by: reviewer" in record and "review_tier: 1" in record
     run("tools/archive_item.py", item)
     assert run("tools/check.py").startswith("ok")
+
+
+_REMOVED_LIFECYCLE_WORDS = re.compile(
+    r"write-handoff|handoff\.md|protocols/handoff|`(?:in-progress|in-review|verified|planned|stale)`"
+    r"|--status (?:planned|draft|in-progress)|\bverified_by\b|\bSTALE_REWARN_DAYS\b"
+)
+
+
+def test_nothing_that_ships_names_the_removed_handoff_or_a_removed_status():
+    """The lifecycle is todo, doing, review, done, blocked and canceled, and the item's record lives in its brief. A shipped
+    file that still names the handoff file, its skill or an old status sends an agent to something that is not there."""
+    hits = []
+    for path in sorted((TEMPLATE / "template").rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if _REMOVED_LIFECYCLE_WORDS.search(line):
+                hits.append(f"{path.relative_to(TEMPLATE).as_posix()}:{number}: {line.strip()[:80]}")
+    assert not hits, "\n".join(hits)
+    for gone in ("agents/protocols/handoff.md", "agents/skills/write-handoff", "work/_templates/handoff.md"):
+        assert not (TEMPLATE / "template" / gone).exists(), gone
+
+
+def test_memory_is_core_and_ships_in_every_profile_and_layout(tmp_path):
+    modules = json.loads((TEMPLATE / "template" / "tools" / "modules.json").read_text(encoding="utf-8"))["modules"]
+    assert "memory" not in modules, "memory is not an optional module"
+    assert "/memory" not in (TEMPLATE / "copier.yml").read_text(encoding="utf-8"), "no profile may exclude memory/"
+    for profile, layout in (("lean", "minimal"), ("standard", "workspace"), ("full", "data-ml")):
+        p = generate(tmp_path / f"{profile}-{layout}", profile=profile, layout=layout)
+        assert (p / "memory" / "README.md").is_file() and (p / "memory" / "MEMORY.md").is_file(), (profile, layout)
+        agents = (p / "AGENTS.md").read_text(encoding="utf-8")
+        assert "memory/MEMORY.md" in agents and "memory/README.md" in agents, (profile, layout)
+        assert "memory/" in (p / "docs" / "dev" / "reference" / "repo-map.md").read_text(encoding="utf-8"), (profile, layout)
+        assert py(p, "tools/sync_indexes.py", "--check").returncode == 0
+        assert py(p, "tools/check.py", "--strict").returncode == 0
+
+
+def test_memory_is_vendor_neutral(tmp_path):
+    p = generate(tmp_path / "p", profile="full")
+    for path in (p / "memory").glob("*.md"):
+        text = path.read_text(encoding="utf-8")
+        for token in (".claude", ".cursor", ".gemini", "copilot", "~/", "CLAUDE.md"):
+            assert token not in text, (path.name, token)
 
 
 def test_eval_harness_verifies_all_golden_tasks(full):
