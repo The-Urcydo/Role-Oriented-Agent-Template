@@ -34,9 +34,9 @@ Thanks for your interest. This repository is the Copier template; the projects i
 
 ## What happens next
 
-A reviewer who did not write the change runs the tests and checks the pull request against its description. Then the owner approves the exact latest head and it is merged with a merge commit. A push after an approval makes it stale, so say so on the pull request before you push. Keep one topic per pull request, branched from `main` and not stacked on another pull request. The owner decides; agents and contributors propose.
+A reviewer who did not write the change runs the tests and checks the pull request against its description. The review tier comes from the diff: Tier 0 is the builder's self-check, Tier 1 an independent reviewer in a fresh context, Tier 2 a reviewer from a different vendor plus a security lens. The reviewer posts the `agent-review` commit status on the exact head. A merge needs `ci-gate` and `agent-review` green, and the orchestrator merges through the guard with a merge commit. A push makes the status stale, so say so on the pull request before you push. Keep one topic per pull request, branched from `main` and not stacked on another pull request. The owner sets direction and policy; agents implement, review and merge under the rules.
 
-Changes to the agent harness need the owner's explicit approval. The list of protected paths is in rule 3 of [AGENTS.md](AGENTS.md).
+Changes to the agent harness are Tier 2. The list of protected paths is in rule 3 of [AGENTS.md](AGENTS.md).
 
 ## Supported Python versions
 

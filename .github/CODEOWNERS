@@ -1,9 +1,12 @@
-# The owner approves every pull request (AGENTS.md rule 1). The harness paths are listed on their own
-# below because they change how every agent behaves.
+# The owner accounts below satisfy the repository's Code Owner check. The repository policy no longer
+# requires an owner approval: a merge needs `ci-gate` and the `agent-review` commit status (AGENTS.md
+# rule 1, ADR 0017). The harness paths are listed on their own below because they change how every
+# agent behaves.
 # Owner accounts (the person reviews by hand with these): nguyenquocduyloc, NguyenLoc231.
 # The organization context (The-Urcydo/.github/AGENTS.md) defines which accounts are agents. They are not owners.
-# The ruleset `protect-main` requires review from Code Owners, so GitHub enforces this file on every pull
-# request to the default branch. Keep the harness paths here in step with AGENTS.md rule 3.
+# The ruleset `protect-main` currently requires review from Code Owners; if the owner removes that
+# requirement, this file remains the list of accounts for the check.
+# Keep the harness paths here in step with AGENTS.md rule 3.
 # The last matching pattern wins, so the catch-all comes first.
 *                                       @nguyenquocduyloc @NguyenLoc231
 /AGENTS.md                              @nguyenquocduyloc @NguyenLoc231

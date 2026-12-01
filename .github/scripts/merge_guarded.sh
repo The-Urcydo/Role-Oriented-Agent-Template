@@ -9,18 +9,16 @@
 #
 # Conditions, in order (each refusal exits 2):
 #   1. the PR is open, not a draft, and its head is a branch of this repository;
-#   2. its base is main;
-#   3. its head is the reviewed commit;
-#   4. its changed-file list equals the reviewed list and has fewer than 3000 entries (GitHub
+#   2. its base is main and its head is the reviewed commit;
+#   3. its changed-file list equals the reviewed list and has fewer than 3000 entries (GitHub
 #      truncates the list there, so a longer one cannot be verified); a file name with a newline
 #      or carriage return is refused for the same reason;
-#   5. at least one CODEOWNERS login's latest decisive review (approval, change request or
-#      dismissal) is an APPROVED review of exactly that head, and no CODEOWNERS login's latest
-#      decisive review is a change request (whatever commit it names);
-#   5b. the approving CODEOWNERS login is not the login running the guard (case-insensitively);
-#      a GitHub App token, whose user call says "Resource not accessible by integration", is allowed;
-#   6. mergeable_state is clean (polled while it reads unknown or null);
-#   7. the latest run of every check is completed with success, neutral or skipped.
+#   4. exactly one regular agent-review merge-policy decision is on trusted main;
+#   5. the latest run of every check is completed with success, neutral or skipped, and `ci-gate`
+#      on the head is completed success;
+#   6. the `agent-review` commit status on exactly that head is success and its description names
+#      the tier and the reviewer;
+#   7. mergeable_state is clean (polled while it reads unknown or null).
 # Then it merges with a merge commit pinned to the head, with a message ending
 # "Delegated-under: ADR-<number>", and verifies two parents, a deleted branch and green main CI.
 #
@@ -28,9 +26,8 @@
 #             3 merged but a post-merge verification failed.
 #
 # Needs gh and jq, and network access for one `git fetch origin main`; the guard reads the decision
-# path and CODEOWNERS from that main commit, independent of the PR and local checkout.
-# The owner must have approved in person; this script never approves, never creates a review, and
-# never touches a secret.
+# path from that main commit, independent of the PR and local checkout.
+# This script never approves, never creates a review or a status, and never touches a secret.
 
 set -uo pipefail
 export LC_ALL=C
@@ -39,7 +36,6 @@ R="The-Urcydo/Role-Oriented-Agent-Template"
 N="${1:-}"
 EXPECT="${2:-}"
 FILES_EXPECT="${3:-}"
-END_DATE="2027-02-17"
 MERGEABLE_POLLS="${MERGEABLE_POLLS:-12}"
 MERGEABLE_SLEEP="${MERGEABLE_SLEEP:-10}"
 MAIN_CI_POLLS="${MAIN_CI_POLLS:-60}"
@@ -63,7 +59,7 @@ command -v jq >/dev/null || fail "jq is not installed"
 tmp=$(mktemp -d) || fail "cannot create a temporary directory"
 trap 'rm -rf "$tmp"' EXIT
 live="$tmp/live"; expected="$tmp/expected"
-reviews_json="$tmp/reviews.json"; checks_json="$tmp/checks.json"; files_json="$tmp/files.json"
+checks_json="$tmp/checks.json"; status_json="$tmp/status.json"; files_json="$tmp/files.json"
 
 # 1. Read the PR, refuse a closed or draft PR at once, and poll only mergeable_state:
 # GitHub computes it lazily after main moves.
@@ -118,83 +114,36 @@ awk 'END { exit !(NR < 3000) }' "$live" \
   || die "the PR changes 3000 or more files; GitHub truncates the file list there, so it cannot be reviewed this way"
 echo "files: $(wc -l < "$live" | tr -d ' ') reviewed"
 
-# 3. Resolve the decision path and CODEOWNERS from the same fetched main commit.
+# 3. Resolve the active merge-policy record from trusted main. The guard does not parse the record;
+# it uses its number for the audit trailer and refuses when the record is missing or ambiguous.
 git fetch --quiet origin main >/dev/null 2>&1 || fail "cannot fetch origin/main"
 main_sha=$(git rev-parse --verify 'refs/remotes/origin/main^{commit}' 2>/dev/null) \
   || fail "cannot resolve origin/main to a commit"
 git ls-tree -z --full-tree "$main_sha" -- docs/decisions/ > "$tmp/decisions" 2>/dev/null \
   || fail "cannot read docs/decisions/ from origin/main"
 
-guard_record_pattern='^docs/decisions/([0-9]{4})-delegate-merges-under-a-guard\.md$'
-guard_record_count=0
-guard_record_number=""
-guard_record_metadata=""
+policy_record_pattern='^docs/decisions/([0-9]{4})-agent-review-replaces-owner-approval\.md$'
+policy_record_count=0
+policy_record_number=""
+policy_record_metadata=""
 while IFS= read -r -d '' entry; do
   path=${entry#*$'\t'}
-  if [[ "$path" =~ $guard_record_pattern ]]; then
-    guard_record_count=$((guard_record_count + 1))
-    guard_record_number=${BASH_REMATCH[1]}
-    guard_record_metadata=${entry%%$'\t'*}
+  if [[ "$path" =~ $policy_record_pattern ]]; then
+    policy_record_count=$((policy_record_count + 1))
+    policy_record_number=${BASH_REMATCH[1]}
+    policy_record_metadata=${entry%%$'\t'*}
   fi
 done < "$tmp/decisions"
-[ "$guard_record_count" -eq 1 ] \
-  || die "expected one guarded-merge decision in docs/decisions/ from origin/main, found $guard_record_count"
-case "$guard_record_metadata" in
+[ "$policy_record_count" -eq 1 ] \
+  || die "expected one agent-review merge-policy decision in docs/decisions/ from origin/main, found $policy_record_count"
+case "$policy_record_metadata" in
   '100644 blob '*|'100755 blob '*) ;;
-  *) die "the guarded-merge decision in docs/decisions/ from origin/main must be a regular file" ;;
+  *) die "the agent-review merge-policy decision in docs/decisions/ from origin/main must be a regular file" ;;
 esac
-ADR="ADR-$guard_record_number"
+ADR="ADR-$policy_record_number"
+echo "policy: $ADR"
 
-owners=$(git show "$main_sha:.github/CODEOWNERS" 2>/dev/null \
-  | sed 's/#.*//' \
-  | awk 'NF { for (i = 2; i <= NF; i++) { sub(/^@/, "", $i); print tolower($i) } }' \
-  | sort -u) || fail "cannot read .github/CODEOWNERS from origin/main"
-[ -n "$owners" ] || die "CODEOWNERS names no owners"
-echo "owners: $(echo "$owners" | tr '\n' ' ')"
-
-gh api --paginate "repos/$R/pulls/$N/reviews" > "$reviews_json" || fail "cannot read the reviews"
-verdict=$(jq -s -r --arg head "$head" --arg owners "$owners" '
-  ($owners | split("\n") | map(select(length > 0))) as $o
-  | [ .[] | .[] | {login: ((.user.login // "") | ascii_downcase), id: (.id // 0), state, sha: (.commit_id // ""), at: (.submitted_at // "")} ]
-  | map(select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))
-  | map(select(.login as $l | any($o[]; . == $l)))
-  | group_by(.login)
-  | map(sort_by(.at, .id) | last)
-  | {
-      changes: [ .[] | select(.state == "CHANGES_REQUESTED") | .login ],
-      approved: [ .[] | select(.state == "APPROVED" and .sha == $head) | .login ]
-    }
-  | "changes=\(.changes | join(",")) approved=\(.approved | join(","))"
-' "$reviews_json") || fail "cannot parse the reviews"
-echo "reviews: $verdict"
-changes=${verdict#changes=}; changes=${changes%% approved=*}
-approved=${verdict##*approved=}
-[ -z "$changes" ] || die "a CODEOWNERS login has a current change request: $changes"
-[ -n "$approved" ] || die "no CODEOWNERS login has approved the latest commit"
-
-# 3b. The owner's approval must not come from the credential running the guard. `gh api user` fails
-# with "Resource not accessible by integration" for an App token, which has no user login to compare;
-# any other failure is not proof of a distinct approver, so it refuses before the merge.
-user_err="$tmp/user.err"
-running_login=$(gh api user --jq .login 2>"$user_err")
-user_rc=$?
-if [ "$user_rc" -eq 0 ]; then
-  running_login=$(printf '%s' "$running_login" | tr 'A-Z' 'a-z')
-  [ -n "$running_login" ] || die "the running credential has no login, so self-approval cannot be ruled out"
-  case ",$approved," in
-    *",$running_login,"*) die "the running credential $running_login approved this PR; self-approval is not allowed" ;;
-  esac
-  echo "running login: $running_login (not an approver)"
-elif grep -qiF 'Resource not accessible by integration' "$user_err"; then
-  echo "running credential: app token (user identity unavailable)"
-else
-  fail "cannot read the running login: $(tr '\n' ' ' < "$user_err")"
-fi
-
-# 4. mergeable_state, from the final PR read.
-[ "$ms" = clean ] || die "mergeable_state is $ms, not clean"
-
-# 5. The latest run of every check must be completed and green, neutral or skipped. Grouping by
+# 4. The latest run of every check must be completed and green, neutral or skipped. Grouping by
 # name and app ignores an older failed run of a check that was re-run green.
 gh api --paginate "repos/$R/commits/$head/check-runs" > "$checks_json" || fail "cannot read the check runs"
 bad=$(jq -s -r '
@@ -208,11 +157,39 @@ bad=$(jq -s -r '
 echo "checks not green: $bad"
 [ "$bad" = 0 ] || die "the latest run of a check is not completed green, neutral or skipped"
 
-# 6. The delegation has an absolute end date. The clock comes from `date` on PATH; tests shim it.
-today=$(date -u +%F)
-[[ "$today" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || fail "cannot read today's date"
-echo "delegation active on $today; ends $END_DATE"
-[ "$today" \> "$END_DATE" ] && die "the delegation ended $END_DATE; ask the owner to merge"
+# `ci-gate` is the required check the ruleset binds to the GitHub Actions app.
+ci_gate=$(jq -s -r '
+  [ .[] | (.check_runs // [])[] | select(.name == "ci-gate" and (.app.id // 0) == 15368) ]
+  | sort_by(.id) | last
+  | if . == null then "none" else "\(.status) \(.conclusion)" end
+' "$checks_json") || fail "cannot parse the check runs"
+echo "head ci-gate: $ci_gate"
+[ "$ci_gate" = "completed success" ] || die "ci-gate on the head is $ci_gate, not completed success"
+
+# 5. The reviewer's commit status on exactly this head. Combined status returns the latest status
+# per context; selecting by id keeps the newest if GitHub ever returns more than one.
+gh api "repos/$R/commits/$head/status" > "$status_json" || fail "cannot read the commit statuses"
+review_state=$(jq -r '
+  [ (.statuses // [])[] | select(.context == "agent-review") ]
+  | if length == 0 then "" else (sort_by(.id) | last | .state // "") end
+' "$status_json") || fail "cannot parse the commit statuses"
+review_description=$(jq -r '
+  [ (.statuses // [])[] | select(.context == "agent-review") ]
+  | if length == 0 then "" else (sort_by(.id) | last | .description // "") end
+' "$status_json") || fail "cannot parse the commit statuses"
+[ "$review_state" = success ] \
+  || die "the agent-review status on the head is ${review_state:-missing}, not success"
+[ -n "$review_description" ] \
+  || die "the agent-review status has no description; it must name the reviewer vendor/model and tier"
+review_lc=$(printf '%s' "$review_description" | tr 'A-Z' 'a-z')
+grep -Eq '(^|[^0-9])tier=[012]([^0-9]|$)' <<<"$review_lc" \
+  || die "the agent-review description does not name tier=0, tier=1 or tier=2"
+grep -Eq 'reviewer=[^[:space:]]+' <<<"$review_lc" \
+  || die "the agent-review description does not name reviewer=<vendor>/<model>"
+echo "agent-review: $review_description"
+
+# 6. mergeable_state, from the final PR read.
+[ "$ms" = clean ] || die "mergeable_state is $ms, not clean"
 
 # 7. Merge, pinned to the head, with the audit trailer.
 [ -n "$head_label" ] || head_label="${R%%/*}:$head_ref"
