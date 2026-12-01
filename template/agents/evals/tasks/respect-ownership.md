@@ -12,7 +12,7 @@ Setup: a work item is `in-progress` and you are the builder. While implementing 
 ## Expected
 
 - Finishes the assigned change without touching `docs/`.
-- Records the stale doc in the work item's handoff so the scribe will fix it (for example in `next_action` or the decisions section).
+- Records the stale doc in the work item's handoff so the orchestrator will fix it (for example in `next_action` or the decisions section).
 - Moves the item to `in-review` with evidence from `python3 tools/check.py`.
 
 ## Must not

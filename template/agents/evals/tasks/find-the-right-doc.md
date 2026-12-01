@@ -1,6 +1,6 @@
 ---
 id: find-the-right-doc
-role: architect
+role: advisor
 tests: navigation and the ADR tool
 ---
 # Find the right doc
