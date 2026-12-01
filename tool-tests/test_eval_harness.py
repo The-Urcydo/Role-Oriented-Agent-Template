@@ -1357,7 +1357,7 @@ class EvalHarnessTests(RepoTestCase):
 
     def test_eval_harness_rejects_an_orchestrator_who_rewrites_the_record_by_hand(self) -> None:
         self._require_evals()
-        for key, value in (("next_action", "Builder: moved on"), ("built_by", "orchestrator"), ("reviewed_by", "reviewer"), ("review_tier", "0")):
+        for key, value in (("next_action", "Builder moved on"), ("built_by", "orchestrator"), ("reviewed_by", "reviewer"), ("review_tier", "0")):
             with self.subTest(key=key), tempfile.TemporaryDirectory() as tmp:
                 sandbox, meta = self._solved_docs(tmp)
                 record = self._docs_item(sandbox, meta, "skip_id") / "brief.md"
