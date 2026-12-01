@@ -565,6 +565,12 @@ _REMOVED_LIFECYCLE_WORDS = re.compile(
     r"write-handoff|handoff\.md|protocols/handoff|`(?:in-progress|in-review|verified|planned|stale)`"
     r"|--status (?:planned|draft|in-progress)|\bverified_by\b|\bSTALE_REWARN_DAYS\b"
 )
+# The tools and the command reference name handoff.md on purpose: they refuse an item folder from the earlier lifecycle and say
+# how to move its front matter into brief.md. Nothing else that ships may name it.
+_LEGACY_HANDOFF_REFUSAL = {
+    "template/tools/_lib.py", "template/tools/archive_item.py", "template/tools/check.py",
+    "template/docs/dev/reference/commands.md.jinja",
+}
 
 
 def test_nothing_that_ships_names_the_removed_handoff_or_a_removed_status():
@@ -578,12 +584,18 @@ def test_nothing_that_ships_names_the_removed_handoff_or_a_removed_status():
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
+        rel = path.relative_to(TEMPLATE).as_posix()
+        pattern = _REMOVED_LIFECYCLE_WORDS
+        if rel in _LEGACY_HANDOFF_REFUSAL:
+            pattern = re.compile(_REMOVED_LIFECYCLE_WORDS.pattern.replace(r"|handoff\.md", ""))
         for number, line in enumerate(text.splitlines(), 1):
-            if _REMOVED_LIFECYCLE_WORDS.search(line):
-                hits.append(f"{path.relative_to(TEMPLATE).as_posix()}:{number}: {line.strip()[:80]}")
+            if pattern.search(line):
+                hits.append(f"{rel}:{number}: {line.strip()[:80]}")
     assert not hits, "\n".join(hits)
     for gone in ("agents/protocols/handoff.md", "agents/skills/write-handoff", "work/_templates/handoff.md"):
         assert not (TEMPLATE / "template" / gone).exists(), gone
+    for rel in _LEGACY_HANDOFF_REFUSAL:
+        assert (TEMPLATE / rel).is_file(), f"{rel} is allowed to name handoff.md, so it must exist"
 
 
 def test_memory_is_core_and_ships_in_every_profile_and_layout(tmp_path):
