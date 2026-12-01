@@ -24,6 +24,7 @@ ROOT = HERE.parents[1] if HERE.parent.name == "tools" else HERE.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 import _lib  # noqa: E402
+import review_tier  # noqa: E402
 
 
 _SKIP_ANYWHERE = shutil.ignore_patterns(
@@ -2474,6 +2475,272 @@ class NewSkillTests(unittest.TestCase):
                 self.assertEqual(fm.get("metadata"), expected)
                 self.assertNotIn("license", fm)
                 self.assertNotIn("category", fm)
+
+
+class ReviewTierPureTests(unittest.TestCase):
+    """compute_tier takes a list of changed files and a list of sensitive patterns: no git, no files."""
+
+    PATTERNS = ["AGENTS.md", "agents/", "**/AGENTS.md", "tools/*.py"]
+
+    def tier(self, *changes, patterns=None) -> dict:
+        return review_tier.compute_tier(list(changes), self.PATTERNS if patterns is None else patterns)
+
+    @staticmethod
+    def change(path="docs/a.md", status="M", previous=None, added=1, deleted=0, binary=False):
+        return review_tier.Change(status, path, previous, added, deleted, binary)
+
+    def test_an_empty_change_is_tier_zero(self) -> None:
+        result = self.tier()
+        self.assertEqual((result["tier"], result["lines"], result["reasons"]), (0, 0, []))
+
+    def test_the_line_boundaries(self) -> None:
+        for lines, expected in ((50, 0), (51, 1), (300, 1), (301, 2)):
+            with self.subTest(lines=lines):
+                self.assertEqual(self.tier(self.change(added=lines))["tier"], expected)
+
+    def test_added_and_deleted_lines_add_up_across_files(self) -> None:
+        result = self.tier(self.change("docs/a.md", added=30), self.change("docs/b.md", added=10, deleted=11))
+        self.assertEqual((result["tier"], result["lines"]), (1, 51))
+
+    def test_a_short_non_markdown_file_is_tier_one(self) -> None:
+        result = self.tier(self.change("src/app.py", added=1))
+        self.assertEqual((result["tier"], result["non_markdown"]), (1, ["src/app.py"]))
+        self.assertIn("src/app.py", " ".join(result["reasons"]))
+
+    def test_a_binary_file_is_over_the_line_limit(self) -> None:
+        result = self.tier(self.change("docs/logo.png", status="A", added=0, binary=True))
+        self.assertEqual((result["tier"], result["binary"]), (2, ["docs/logo.png"]))
+
+    def test_a_deleted_file_is_tier_two_even_when_it_is_markdown(self) -> None:
+        result = self.tier(self.change("docs/old.md", status="D", added=0, deleted=3))
+        self.assertEqual((result["tier"], result["deleted"]), (2, ["docs/old.md"]))
+
+    def test_a_rename_is_a_deletion_plus_an_addition(self) -> None:
+        result = self.tier(self.change("docs/new.md", status="R", previous="docs/old.md", added=0))
+        self.assertEqual(result["tier"], 2)
+        self.assertEqual(result["renamed"], [{"from": "docs/old.md", "to": "docs/new.md"}])
+
+    def test_a_rename_from_python_to_markdown_still_counts_as_non_markdown(self) -> None:
+        result = self.tier(self.change("notes.md", status="R", previous="gen.py", added=0))
+        self.assertEqual(result["non_markdown"], ["notes.md"])
+
+    def test_a_copy_is_judged_by_both_paths_but_is_not_a_deletion(self) -> None:
+        copied = self.tier(self.change("notes.md", status="C", previous="gen.py"))
+        self.assertEqual((copied["tier"], copied["deleted"], copied["renamed"]), (1, [], []))
+        self.assertEqual(self.tier(self.change("notes.md", status="C", previous="agents/x.md"))["tier"], 2)
+
+    def test_a_rename_from_a_sensitive_path_names_the_old_path(self) -> None:
+        result = self.tier(self.change("docs/a.md", status="R", previous="agents/a.md", added=0))
+        self.assertEqual(result["sensitive"], ["agents/a.md"])
+
+    def test_pattern_rules(self) -> None:
+        matches = review_tier.matches
+        self.assertTrue(matches("agents/", "agents/roles/x.md"))
+        self.assertFalse(matches("agents/", "agents"))
+        self.assertFalse(matches("agents/", "my-agents/x.md"))
+        self.assertTrue(matches("AGENTS.md", "AGENTS.md"))
+        self.assertFalse(matches("AGENTS.md", "docs/AGENTS.md"))
+        self.assertFalse(matches("AGENTS.md", "AGENTS.md.bak"))
+        self.assertTrue(matches("tools/*.py", "tools/check.py"))
+        self.assertFalse(matches("tools/*.py", "tools/tests/test.py"))
+        self.assertTrue(matches("**/AGENTS.md", "docs/dev/AGENTS.md"))
+        self.assertFalse(matches("**/AGENTS.md", "AGENTS.md"))
+        self.assertTrue(matches("a/**/b.md", "a/x/y/b.md"))
+
+    def test_a_glob_that_ends_in_a_slash_is_a_prefix(self) -> None:
+        self.assertTrue(review_tier.matches("src/*/", "src/app/main.py"))
+        self.assertTrue(review_tier.matches("src/*/", "src/app/"))
+        self.assertFalse(review_tier.matches("src/*/", "lib/app/main.py"))
+        self.assertFalse(review_tier.matches("src/*/", "src/main.py"))
+
+    def test_regex_characters_other_than_the_stars_are_literal(self) -> None:
+        self.assertTrue(review_tier.matches("src/*/gen+1.py", "src/a/gen+1.py"))
+        self.assertFalse(review_tier.matches("src/*/gen+1.py", "src/a/gennn1.py"))
+        self.assertFalse(review_tier.matches("src/*/a.py", "src/b/aXpy"))
+        self.assertTrue(review_tier.matches("src/*/(x)[1].py", "src/a/(x)[1].py"))
+
+    def test_a_double_star_crosses_a_newline(self) -> None:
+        self.assertTrue(review_tier.matches("template/**/AGENTS.md", "template/a\nb/AGENTS.md"))
+
+    def test_comments_and_blank_lines_are_not_patterns(self) -> None:
+        text = "# header\n\nAGENTS.md  # the root file\n   agents/\n#tools/\n"
+        self.assertEqual(review_tier.parse_patterns(text), ["AGENTS.md", "agents/"])
+
+    def test_the_shipped_list_covers_the_harness_and_the_manifests(self) -> None:
+        text = (ROOT / "agents" / "sensitive-paths.txt").read_text(encoding="utf-8")
+        patterns = review_tier.parse_patterns(text)
+        for path in ("AGENTS.md", "CLAUDE.md", "docs/AGENTS.md", "agents/roles/builder/ROLE.md", ".claude/agents/x.md",
+                     ".github/workflows/check.yml", "tools/check.py", ".copier-answers.yml", "justfile",
+                     "pyproject.toml", "apps/web/package.json", "requirements-dev.txt", "uv.lock"):
+            with self.subTest(path=path):
+                self.assertTrue(any(review_tier.matches(p, path) for p in patterns), path)
+        for path in ("README.md", "docs/dev/how-to/x.md", "src/app.py", "notes/package.json.md"):
+            with self.subTest(path=path):
+                self.assertFalse(any(review_tier.matches(p, path) for p in patterns), path)
+
+    def test_git_output_is_parsed(self) -> None:
+        numstat = b"3\t1\tdocs/a b.md\0-\t-\tlogo.png\0" + b"0\t0\t\0old.py\0new.md\0" + b"2\t0\tdir/we\nird.md\0"
+        self.assertEqual(review_tier.parse_numstat(numstat), {
+            "docs/a b.md": (3, 1, False), "logo.png": (0, 0, True), "new.md": (0, 0, False), "dir/we\nird.md": (2, 0, False),
+        })
+        names = b"M\0docs/a b.md\0A\0logo.png\0R100\0old.py\0new.md\0D\0gone.md\0"
+        self.assertEqual(review_tier.parse_name_status(names), [
+            ("M", "docs/a b.md", None), ("A", "logo.png", None), ("R", "new.md", "old.py"), ("D", "gone.md", None),
+        ])
+        for broken in (b"R100\0only-one.md\0",):
+            with self.assertRaises(review_tier.ReviewTierError):
+                review_tier.parse_name_status(broken)
+
+
+class ReviewTierCliTests(unittest.TestCase):
+    """The command line against a real git repository."""
+
+    TOOL = ROOT / "tools" / "review_tier.py"
+    ENV = {
+        **{k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "REPO_ROOT"},
+        "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    BASE = {
+        "README.md": "readme\n",
+        "docs/guide.md": "".join(f"line {n}\n" for n in range(20)),
+        "tools/gen.py": "".join(f"x{n} = {n}\n" for n in range(20)),
+        "notes/draft.py": "".join(f"y{n} = {n}\n" for n in range(20)),
+        "AGENTS.md": "rules\n",
+        "guides/intro/page.md": "intro\n",
+        "old.md": "old\n",
+    }
+    LIST = "# sensitive\nAGENTS.md\ntools/\ndocs/*/\n"
+
+    def git(self, repo: Path, *args: str) -> None:
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=self.ENV)
+
+    def make_repo(self, edit) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        repo = Path(tmp.name) / "repo"
+        repo.mkdir()
+        self.git(repo, "init", "-q", "-b", "main")
+        for key, value in (("user.name", "Tier Test"), ("user.email", "tier@example.invalid"), ("commit.gpgsign", "false")):
+            self.git(repo, "config", key, value)
+        for name, text in self.BASE.items():
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text(text, encoding="utf-8")
+        (repo / ".github").mkdir()
+        (repo / ".github" / "sensitive-paths.txt").write_text(self.LIST, encoding="utf-8")
+        self.git(repo, "add", "-A")
+        self.git(repo, "commit", "-q", "-m", "base")
+        self.git(repo, "checkout", "-q", "-b", "topic")
+        edit(repo)
+        self.git(repo, "add", "-A")
+        self.git(repo, "commit", "-q", "--allow-empty", "-m", "change")
+        return repo
+
+    def tier(self, repo: Path, *args: str) -> dict:
+        r = subprocess.run([sys.executable, str(self.TOOL), "--base", "main", "--head", "topic", "--json", *args],
+                           cwd=repo, env=self.ENV, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return json.loads(r.stdout)
+
+    def test_a_short_markdown_change_is_tier_zero(self) -> None:
+        repo = self.make_repo(lambda r: (r / "docs" / "new.md").write_text("one\n", encoding="utf-8"))
+        result = self.tier(repo)
+        self.assertEqual((result["tier"], result["lines"], result["files"]), (0, 1, 1))
+
+    def test_a_short_python_change_is_tier_one(self) -> None:
+        repo = self.make_repo(lambda r: (r / "notes" / "draft.py").write_text("y0 = 1\n" + self.BASE["notes/draft.py"][7:], encoding="utf-8"))
+        result = self.tier(repo)
+        self.assertEqual((result["tier"], result["lines"], result["non_markdown"]), (1, 2, ["notes/draft.py"]))
+
+    def test_the_line_limits_count_added_and_deleted_lines(self) -> None:
+        def edit(r):
+            (r / "docs" / "guide.md").write_text("".join(f"new {n}\n" for n in range(31)), encoding="utf-8")
+        result = self.tier(self.make_repo(edit))
+        self.assertEqual((result["tier"], result["lines"]), (1, 51))  # 31 added and 20 deleted
+
+    def test_more_than_three_hundred_lines_is_tier_two(self) -> None:
+        repo = self.make_repo(lambda r: (r / "README.md").write_text("".join(f"l{n}\n" for n in range(301)), encoding="utf-8"))
+        self.assertEqual(self.tier(repo)["tier"], 2)
+
+    def test_a_deleted_markdown_file_is_tier_two(self) -> None:
+        result = self.tier(self.make_repo(lambda r: (r / "old.md").unlink()))
+        self.assertEqual((result["tier"], result["deleted"]), (2, ["old.md"]))
+
+    def test_a_rename_from_python_to_markdown_is_tier_two(self) -> None:
+        def edit(r):
+            (r / "notes" / "draft.py").rename(r / "notes" / "draft.md")
+        result = self.tier(self.make_repo(edit))
+        self.assertEqual(result["tier"], 2)
+        self.assertEqual(result["renamed"], [{"from": "notes/draft.py", "to": "notes/draft.md"}])
+        self.assertEqual(result["non_markdown"], ["notes/draft.md"])
+
+    def test_a_binary_file_is_tier_two(self) -> None:
+        result = self.tier(self.make_repo(lambda r: (r / "docs" / "logo.png").write_bytes(bytes(range(256)) * 4)))
+        self.assertEqual((result["tier"], result["binary"]), (2, ["docs/logo.png"]))
+
+    def test_a_sensitive_path_is_tier_two(self) -> None:
+        result = self.tier(self.make_repo(lambda r: (r / "AGENTS.md").write_text("rules\nmore\n", encoding="utf-8")))
+        self.assertEqual((result["tier"], result["sensitive"]), (2, ["AGENTS.md"]))
+
+    def test_a_glob_ending_in_a_slash_covers_the_directory(self) -> None:
+        def edit(r):
+            (r / "docs" / "dev").mkdir()
+            (r / "docs" / "dev" / "x.md").write_text("x\n", encoding="utf-8")
+        result = self.tier(self.make_repo(edit))
+        self.assertEqual((result["tier"], result["sensitive"]), (2, ["docs/dev/x.md"]))
+
+    def test_a_rename_out_of_a_sensitive_path_names_the_old_path(self) -> None:
+        def edit(r):
+            (r / "tools" / "gen.py").rename(r / "notes" / "gen.py")
+        result = self.tier(self.make_repo(edit))
+        self.assertEqual((result["tier"], result["sensitive"]), (2, ["tools/gen.py"]))
+
+    def test_the_readable_output_names_the_tier_and_the_reasons(self) -> None:
+        repo = self.make_repo(lambda r: (r / "AGENTS.md").write_text("rules\nmore\n", encoding="utf-8"))
+        r = subprocess.run([sys.executable, str(self.TOOL), "--base", "main", "--head", "topic"],
+                           cwd=repo, env=self.ENV, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(r.stdout.startswith("Tier 2: 1 changed lines in 1 file(s)"), r.stdout)
+        self.assertIn("sensitive path: AGENTS.md", r.stdout)
+
+    def test_the_sensitive_list_defaults_to_github_then_to_agents(self) -> None:
+        def edit(r):
+            (r / "AGENTS.md").write_text("rules\nmore\n", encoding="utf-8")
+        repo = self.make_repo(edit)
+        self.assertEqual(self.tier(repo)["tier"], 2)  # .github/sensitive-paths.txt names AGENTS.md
+        shutil.rmtree(repo / ".github")
+        (repo / "agents").mkdir()
+        (repo / "agents" / "sensitive-paths.txt").write_text("justfile\n", encoding="utf-8")
+        self.assertEqual(self.tier(repo)["tier"], 0)  # the agents/ list does not name AGENTS.md
+        self.assertEqual(self.tier(repo, "--sensitive", "agents/sensitive-paths.txt")["tier"], 0)
+
+    def test_usage_and_git_errors_exit_two(self) -> None:
+        repo = self.make_repo(lambda r: (r / "README.md").write_text("changed\n", encoding="utf-8"))
+        cases = (
+            ("--base", "no-such-branch"),
+            ("--base=--output=leak",),
+            ("--sensitive", "no-such-list.txt"),
+            ("--sensitive", str(repo / "README.md"), "--head", ""),
+        )
+        for args in cases:
+            with self.subTest(args=args):
+                r = subprocess.run([sys.executable, str(self.TOOL), *args], cwd=repo, env=self.ENV,
+                                   capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertEqual(r.stdout, "")
+        no_list = subprocess.run([sys.executable, str(self.TOOL), "--base", "main", "--head", "topic"], cwd=repo,
+                                 env=self.ENV, capture_output=True, text=True, timeout=60)
+        self.assertEqual(no_list.returncode, 0)  # the repo has .github/sensitive-paths.txt
+        shutil.rmtree(repo / ".github")
+        gone = subprocess.run([sys.executable, str(self.TOOL), "--base", "main", "--head", "topic"], cwd=repo,
+                              env=self.ENV, capture_output=True, text=True, timeout=60)
+        self.assertEqual(gone.returncode, 2, gone.stdout + gone.stderr)
+        self.assertIn("no sensitive-path list", gone.stderr)
+
+    def test_outside_a_git_repository_exits_two(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            r = subprocess.run([sys.executable, str(self.TOOL), "--sensitive", str(ROOT / "agents" / "sensitive-paths.txt")],
+                               cwd=tmp, env=self.ENV, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
 
 class FloorTests(unittest.TestCase):
