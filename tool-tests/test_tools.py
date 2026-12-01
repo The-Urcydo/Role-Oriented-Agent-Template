@@ -845,11 +845,14 @@ class WorkLifecycleTests(RepoTestCase):
         item = self.new_item("flags-in-place")
         self.assertIn("--tier applies only to done", self.fails("transition", item, "doing", "--next", "x", "--by", "builder", "--tier", "1"))
         self.assertIn("--tier applies only to done", self.fails("transition", item, "--next", "x", "--tier", "1"))
-        self.assertIn("apply only to a status change", self.fails("transition", item, "--next", "x", "--agent", "a/b"))
+        self.assertIn("--agent applies only to a move", self.fails("transition", item, "--next", "x", "--agent", "a/b"))
+        self.assertIn("applies only to a move to doing, review, done", self.fails(
+            "transition", item, "blocked", "--next", "x", "--by", "builder", "--agent", "a/b"))
         self.advance(item, "doing", agent="example/model-a")
-        # built_by is recorded: a later move to review records no agent, and says so
-        self.assertIn("records no agent", self.fails(
-            "transition", item, "review", "--next", "v", "--evidence", "e", "--by", "builder", "--agent", "example/model-a"))
+        # built_by is recorded: a later --agent is ignored, and the tool says so instead of rewriting the first builder
+        out = self.ok("transition", item, "review", "--next", "v", "--evidence", "e", "--by", "builder", "--agent", "other/model-b")
+        self.assertIn("--agent ignored", out)
+        self.assertEqual((self.record(item)["built_by"], self.record(item)["built_agent"]), ("builder", "example/model-a"))
 
     def test_self_review_is_refused_by_transition_and_check(self) -> None:
         item = self._in_review("self-review-guard")

@@ -13,7 +13,7 @@ Rules (see agents/protocols/lifecycle.md):
   * every status except `done` needs --next (blocked: say what unblocks it)
   * review and done need evidence (new --evidence or already in the item's front matter)
   * built_by is set once, from --by, when the item first enters doing (or review, if it was created past doing),
-    and is never overwritten; --agent records built_agent beside it
+    and is never overwritten; --agent records built_agent beside it (and is ignored, with a note, once built_by is set)
   * done (only from review) needs --tier 0, 1 or 2 and records reviewed_by (from --by), reviewed_agent
     (from --agent, optional) and review_tier
   * tier 1 and 2: --by must differ from built_by, the agents must differ when both are recorded, and a full item
@@ -37,6 +37,8 @@ from _lib import (  # noqa: E402
 )
 
 
+# The moves that can record an agent: the builder's first pick-up (doing, or review for an item created past doing) and done.
+AGENT_STATUSES = ("doing", "review", "done")
 _SECURITY_HEADING_RE = re.compile(r"^##\s+security review\s*$", re.IGNORECASE)
 
 
@@ -69,11 +71,6 @@ def _apply_record(text: str, fm: dict, target: str, by_role: str, agent: str | N
     """Write the machine record for a move into `target`: who built it, then who reviewed it at which tier."""
     built_by = str(fm.get("built_by") or "").strip()
     records_builder = target in ("doing", "review") and not built_by
-    if agent and not (records_builder or target == "done"):
-        raise ValueError(
-            "--agent is recorded only by the move that sets built_by (the first move to doing) and by done; "
-            "this move records no agent"
-        )
     if records_builder:
         text = set_fm_value(text, "built_by", yaml_scalar(by_role))
         if agent:
@@ -106,10 +103,15 @@ def _check_flags(target: str | None, agent: str | None, tier: int | None) -> Non
             raise ValueError(f"--tier must be one of: {', '.join(map(str, REVIEW_TIERS))}")
         if target != "done":
             raise ValueError("--tier applies only to done: it records the review tier")
-    if agent is not None and not AGENT_RE.match(agent):
-        raise ValueError(
-            f"--agent '{agent}' must look like <vendor>/<model>, with no spaces, for example anthropic/claude-opus-4.5"
-        )
+    if agent is not None:
+        if not AGENT_RE.match(agent):
+            raise ValueError(
+                f"--agent '{agent}' must look like <vendor>/<model>, with no spaces, for example anthropic/claude-opus-4.5"
+            )
+        if target not in AGENT_STATUSES:
+            raise ValueError(
+                f"--agent applies only to a move to {', '.join(AGENT_STATUSES)}: the first builder and the reviewer are recorded"
+            )
 
 
 def transition(root: Path, query: str, target: str | None, next_action: str | None,
@@ -175,7 +177,8 @@ def transition(root: Path, query: str, target: str | None, next_action: str | No
                 )
         if not by_role:
             raise ValueError(f"--by <role> is required for status changes ({current} -> {target})")
-        text = _apply_record(text, fm, target, by_role, agent, tier)
+        redundant = bool(agent) and target in ("doing", "review") and bool(str(fm.get("built_by") or "").strip())
+        text = _apply_record(text, fm, target, by_role, None if redundant else agent, tier)
         new_owner = owner or DEFAULT_OWNER[target]
         if roles and new_owner not in roles:
             raise ValueError(f"unknown role '{new_owner}'; roles: {', '.join(sorted(roles))}")
@@ -189,7 +192,8 @@ def transition(root: Path, query: str, target: str | None, next_action: str | No
         text = set_fm_value(text, "updated", today().isoformat())
         write_text(item.record, text)
         sync_indexes.write_outputs(root)
-    return f"{item.id}: {current} -> {target} (owner: {new_owner})"
+    note = "; --agent ignored: built_by is already recorded" if redundant else ""
+    return f"{item.id}: {current} -> {target} (owner: {new_owner}){note}"
 
 
 def _update_in_place(root: Path, item, text: str, fm: dict, current: str, next_action: str | None,
