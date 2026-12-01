@@ -58,9 +58,10 @@ guard can refuse everything the reviewer status cannot express.
   is never eligible, whatever its checks say.
 - The orchestrator merges through `.github/scripts/merge_guarded.sh`. The guard refuses unless the PR
   is open and not a draft, its base is `main`, its head is the reviewed commit, its changed-file list
-  equals the reviewed list, `ci-gate` and `agent-review` are green on that head, every check run is
-  green, neutral or skipped, and `mergeable_state` is `clean`. It then merges with a merge commit
-  pinned to that head and a message ending `Delegated-under: ADR-0017`.
+  equals the reviewed list, `ci-gate` and `agent-review` are green on that head, the tier in
+  `agent-review` is not below the floor computed from the diff, every check run is green, neutral or
+  skipped, and `mergeable_state` is `clean`. It then merges with a merge commit pinned to that head
+  and a message ending `Delegated-under: ADR-0017`.
 - The guard never approves, never posts a review or a status, and never changes a ruleset.
 
 The template asks a generated project for a `merge_policy` (default `agent`), documents the risk of
@@ -80,10 +81,12 @@ self-check in its own session.
 | 1 | At most 300 changed lines, no sensitive path | Independent reviewer in a fresh context, same vendor as the builder | The reviewer, with `tier=1` |
 | 2 | More than 300 changed lines, or any sensitive path | Reviewer from a different vendor than the builder, plus a security lens | The reviewer, with `tier=2` |
 
-Sensitive paths include the harness paths of `AGENTS.md` rule 3, `.github/scripts/`,
-`.github/workflows/`, the merge policy and its guard, work-state tools, secrets, and any deletion.
-The review-tier tool and its exact path list are part of the follow-up implementation; this record
-fixes the tiers and the rule that the orchestrator can only raise them.
+Sensitive paths are listed in [`.github/sensitive-paths.txt`](../../.github/sensitive-paths.txt). The
+guard reads the list from trusted main; the review-tier tool reuses the same file. It covers the
+harness paths of `AGENTS.md` rule 3, CI and workflows, the merge policy and its guard, work-state
+tools, the Copier configuration and the shipped harness. Any deletion is also Tier 2. The review-tier
+tool itself is the follow-up implementation; this record fixes the tiers and the rule that the
+orchestrator can only raise them.
 
 ### Findings and fix loops
 
@@ -155,8 +158,8 @@ unchanged for audit. Historical merges keep their `Delegated-under: ADR-0015` tr
 ### Confirmation
 
 - [Guard tests](../../tests/test_merge_guard.py) exercise every refusal against fakes, including a
-  missing, failed or malformed `agent-review` status, and the pinned merge request. No test merges
-  anything.
+  missing, failed or malformed `agent-review` status, a tier below the computed floor, and the pinned
+  merge request. No test merges anything.
 - [Governance tests](../../tests/test_repo_governance.py) keep the protected paths in step and check
   that the policy documents and the guard name both required gates.
 - The owner can read the gate from the pull request: `ci-gate`, `agent-review`, the status
