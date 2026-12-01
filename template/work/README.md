@@ -7,7 +7,7 @@ owner_role: orchestrator
 ---
 # work/
 
-Everything here answers "what is happening now?". It is state, not knowledge: when something must outlive its work item, promote it into `docs/` and delete the original.
+Everything here answers "what is happening now?". It is state, not knowledge: when something must outlive its work item, promote it into `docs/` (or into `memory/`, for a short durable fact) and delete the original.
 
 | Path | Purpose | Lifecycle |
 |---|---|---|
@@ -19,7 +19,7 @@ Everything here answers "what is happening now?". It is state, not knowledge: wh
 | `archive/<year>/` | Finished items, moved not deleted | Prune freely; git has history |
 | `_templates/` | Starting points for item files | Edit to taste |
 
-Rules for this folder: `work/AGENTS.md`. State machine: `agents/protocols/handoff.md`.
+Rules for this folder: `work/AGENTS.md`. State machine: `agents/protocols/lifecycle.md`.
 
 ## If the history gets noisy
 

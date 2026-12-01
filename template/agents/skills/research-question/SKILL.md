@@ -8,11 +8,11 @@ metadata:
 
 **Role:** any role that needs a fact before it plans or decides: the advisor before it advises, the orchestrator before it writes a brief. This skill is a method, not a role: you keep your own item, status and next action, and running it moves nothing, so you call no `transition.py` because you researched. You reduce uncertainty; you do not decide for the requester. Run it in your own session, or hand it to a subagent when it needs its own context window.
 
-1. Take the question from the request or the item's `handoff.md`. For a full item, create `research.md` (the orchestrator's file) with `python3 tools/item_file.py <id> research` and restate the question in it so the requester can confirm it was understood. With no item, such as an advisor answering the owner, skip the file and give the same sections in your reply. A vague question gets a vague answer: if it is vague, ask the requester first.
+1. Take the question from the request or the item's `brief.md`. For a full item, create `research.md` (the orchestrator's file) with `python3 tools/item_file.py <id> research` and restate the question in it so the requester can confirm it was understood. With no item, such as an advisor answering the owner, skip the file and give the same sections in your reply. A vague question gets a vague answer: if it is vague, ask the requester first.
 2. Check what the repo already says (`docs/INDEX.md`, ADRs, earlier notes in `work/research/`, the code) before looking outside.
 3. Gather sources. Prefer primary and current ones. Record each claim with its source and date. Mark anything inferred as an assumption and say what would confirm or refute it.
 4. Write the answer first, then the evidence, then the open gaps. Give a confidence level and what would change it.
-5. Raw material and long notes go in `work/research/`. If a finding must outlive the work item, say so in your reply: it is recorded in the handoff, and the orchestrator promotes it into `docs/` as an explanation or reference page.
+5. Raw material and long notes go in `work/research/`. If a finding must outlive the work item, say so in your reply: it is recorded in the pull request description or `memory/`, and the orchestrator promotes it into `docs/` as an explanation or reference page.
 6. A subagent replies to its caller in at most five lines: the path of `research.md`, the answer in one sentence, the confidence and the gaps that matter.
 
 ## Verify

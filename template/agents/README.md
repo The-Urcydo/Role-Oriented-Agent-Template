@@ -12,7 +12,7 @@ The harness that tells any AI agent how to work in this repo. It is plain Markdo
 | Folder | What it is |
 |---|---|
 | `roles/` | One folder per role with its charter `ROLE.md`: mission, what it reads, which skills it uses, which item files it writes, what it must never do |
-| `protocols/` | The rules between roles: handoff state machine, escalation and grants, definition of done, review, parallel work |
+| `protocols/` | The rules between roles: the work-item lifecycle and its machine record, escalation and grants, definition of done, review, parallel work |
 | `skills/` | Every skill, one folder each, in the open Agent Skills format (`SKILL.md` per folder). A charter's `skills:` lists the ones its role uses |
 | `adapters/` | Config for generating tool-specific files (Claude Code; optional Cursor, Copilot and Gemini) from the above |
 | `ROSTER.md` | Generated table of roles, the skills each uses and what each owns |
@@ -31,17 +31,14 @@ The orchestrator reads `work/ACTIVE.md` and routes each item by status. `tools/t
 
 | Status | Meaning | Default next owner | What that role does |
 |---|---|---|---|
-| `draft` | Request captured, no brief yet | orchestrator | Write `brief.md` (goal, acceptance criteria, Security review decision) and a plan if needed; use `research-question` for a missing fact |
-| `planned` | Brief and plan exist | builder | Implement (a design or ADR the brief calls for comes first, from the advisor) |
-| `in-progress` | Being built | builder | Build, test, keep the handoff current |
-| `in-review` | Built, awaiting verification | reviewer | Verify against the acceptance criteria, write `review.md`. If the brief's Security review section says `required`, first apply the security lens yourself (`review-security`, `security-review.md`) |
-| `verified` | Reviewer signed off | orchestrator | Update docs and `CHANGELOG.md` as the builder's `Docs to update:` line says, then mark `done` |
-| `done` | Finished | orchestrator | Archive with `tools/archive_item.py` |
-| `canceled` | Dropped without shipping | orchestrator | Archive with `tools/archive_item.py` |
+| `todo` | Waiting to be built | orchestrator | Write `brief.md` (goal, criteria, Security review decision; `research-question` for a missing fact) and a plan if needed, then hand it on without a status change: `transition.py <id> --owner builder --next "..."`. The builder picks it up with `doing` |
+| `doing` | Being built | builder | Build and test (a design or ADR the brief calls for comes first, from the advisor), then move to `review` with evidence |
+| `review` | Built, awaiting verification | reviewer | Verify against the criteria and write `review.md`; if the brief's Security review says `required`, apply the lens first (`review-security`). Approve with `done --tier <n>`, or send back to `doing` or `todo` |
+| `done` | Reviewed and accepted | orchestrator | Update docs and `CHANGELOG.md` as the `Docs to update:` line says, then archive (`tools/archive_item.py`) |
+| `canceled` | Dropped | orchestrator | Archive it |
 | `blocked` | Waiting on something | orchestrator | Resolve it, or raise a question to the human |
-| `stale` | Idle too long | orchestrator | Re-triage: continue, re-plan, or cancel |
 
-Full rules for each transition: `protocols/handoff.md`.
+Idle for 14 days is a `check.py` note, not a status. Rules for each move and the machine record (`built_by`, `reviewed_by`, `review_tier`): `protocols/lifecycle.md`.
 
 ## Working with non-Claude agents
 

@@ -13,6 +13,6 @@ Module `security`. Holds the threat model and the root `SECURITY.md` vulnerabili
 |---|---|
 | `threat-model.md` | What is protected, who might attack it, the trust boundaries, and the mitigations |
 
-Rules that apply everywhere, module or not: never commit secrets, never paste one into a handoff or chat, and escalate immediately if one is found (`agents/protocols/escalation.md`).
+Rules that apply everywhere, module or not: never commit secrets, never paste one into a pull request description, a memory fact or chat, and escalate immediately if one is found (`agents/protocols/escalation.md`).
 
 Cut this module with `python3 tools/remove_module.py security`. Doing so also removes `SECURITY.md`.

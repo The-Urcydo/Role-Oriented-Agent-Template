@@ -14,11 +14,11 @@ Independent review is the main quality gate in a repo with no human in the loop 
 - The reviewer is never the role that built the item. With a single model playing both roles, use a fresh session with no memory of the build, and read the brief before the builder's summary.
 - The reviewer does not fix findings. Fixing makes the reviewer a second builder and removes the second pair of eyes.
 - How much independent review a change needs is its review tier, computed from the diff: a reviewer from a different vendor than the builder at Tier 2, a fresh same-vendor session at Tier 1 (`agents/skills/orchestrate-work/references/review-tiers.md`).
-- The author of an item's brief is not its only independent reviewer. An important item (one that changes tools, workflows, the agent harness or root rules) is also reviewed by a fresh session that did not write or shape the brief. That reviewer recomputes every count and file list in the brief, the handoff and the description from the repository.
+- The author of an item's brief is not its only independent reviewer. An important item (one that changes tools, workflows, the agent harness or root rules) is also reviewed by a fresh session that did not write or shape the brief. That reviewer recomputes every count and file list in the brief and the pull request description from the repository.
 
 ## Procedure
 
-1. Read `brief.md`, then `handoff.md`, then the diff. Note anything the diff changes that the brief did not ask for. If the brief's Security review section says `required`, apply the security lens before any verdict ("The security lens" in `roles/reviewer/ROLE.md`, method in `review-security`).
+1. Read `brief.md`, then the pull request description, then the diff. Note anything the diff changes that the brief did not ask for. If the brief's Security review section says `required`, apply the security lens before any verdict ("The security lens" in `roles/reviewer/ROLE.md`, method in `review-security`).
 2. Run the checks yourself: `python3 tools/check.py` and the project's tests.
 3. For each acceptance criterion: verify it, and record the evidence. "Looks right" is not evidence.
 4. Check the rules: ADRs respected, ownership respected, generated files in sync, and the builder's `Docs to update:` line holds against the diff. Docs and the changelog are the orchestrator's job after the review.
@@ -28,7 +28,7 @@ Independent review is the main quality gate in a repo with no human in the loop 
 
 | Severity | Meaning | Effect |
 |---|---|---|
-| blocker | Wrong, unsafe, or breaks a rule or ADR | Must fix before verified |
+| blocker | Wrong, unsafe, or breaks a rule or ADR | Must fix before done |
 | major | Meets the letter but misses the intent, or is fragile | Must fix or be accepted by the human |
 | minor | Style, naming, small improvements | Fix now or log a new item |
 
@@ -36,9 +36,9 @@ Each finding states: what, where (file and line), why it matters, and a recommen
 
 ## Verdicts
 
-- **approve**: move to `verified` with evidence.
-- **changes requested**: move back to `in-progress` with the builder as owner and `--next "fix findings in review.md"`.
-- **reject**: the approach is wrong; move to `blocked`, `draft` (to re-plan), or `canceled` (to drop it) with an explanation in `--next`.
+- **approve**: move to `done` with evidence and the review tier.
+- **changes requested**: move back to `doing` with the builder as owner and `--next "fix findings in review.md"`.
+- **reject**: the approach is wrong; move to `blocked`, `todo` (to re-plan), or `canceled` (to drop it) with an explanation in `--next`.
 
 A second review is needed after changes requested if any blocker was found.
 

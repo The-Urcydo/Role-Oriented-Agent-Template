@@ -12,7 +12,7 @@ Claude Code, OpenCode and Codex are the supported tools. The harness source is p
 ## Start a session
 
 1. Have the agent read the project's [root instructions](../../../AGENTS.md) and any scoped rules for the files it will touch. Open those files explicitly if the client does not discover them.
-2. Name the role and its charter, for example `agents/roles/builder/ROLE.md`. Give the agent the work item's brief and current handoff.
+2. Name the role and its charter, for example `agents/roles/builder/ROLE.md`. Give the agent the work item's brief, which carries its record, and the pull request description.
 3. Give the agent the checks for the task. Use the [command reference](../reference/commands.md) to confirm the project's tool commands.
 
 ## Use the Claude Code adapter
@@ -27,7 +27,7 @@ Start Codex from the generated project's Git root. In the desktop app, open that
 
 Codex loads `AGENTS.md` files along the path from the project root to its starting directory. When starting at the root, point Codex to the scoped `AGENTS.md` files for the directories it will touch. [How Codex discovers guidance](https://learn.chatgpt.com/docs/agent-configuration/agents-md#how-codex-discovers-guidance)
 
-Give Codex the path to the Markdown role charter in `agents/roles/`, the work item's brief and its current handoff. See [Start a session](#start-a-session).
+Give Codex the path to the Markdown role charter in `agents/roles/`, the work item's brief and the pull request description. See [Start a session](#start-a-session).
 
 For optional native skill discovery, run this command from the project root.
 

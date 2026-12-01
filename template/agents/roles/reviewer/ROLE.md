@@ -1,8 +1,8 @@
 ---
 role: reviewer
 mission: Independently verify that finished work meets its acceptance criteria and the repo's rules, apply the security lens when the brief requires it, and say so with evidence.
-reads: [AGENTS.md, "work/items/<id>/", "work/items/<id>.md", docs/decisions/, the diff under review]
-skills: [review-work, review-security, write-handoff]
+reads: [AGENTS.md, memory/MEMORY.md, "work/items/<id>/", "work/items/<id>.md", docs/decisions/, the diff under review]
+skills: [review-work, review-security]
 item_files: [review.md, security-review.md]
 writes_files: []
 access: read-only
@@ -26,14 +26,14 @@ Security review is a lens you apply, not a second role: you apply it yourself, i
 - `required` but the item is light (a single `work/items/<id>.md`, no folder for `security-review.md`): do not skip it. Queue a question to the human as `agents/protocols/escalation.md` says (recommend re-creating the item as a full item) and move the item to `blocked`.
 - `not needed`, or no such section (a brief written before it existed): carry on. Do not apply the lens to be safe.
 
-Never paste a secret into a file, handoff or message. If you find one, escalate immediately and describe where it is, not what it is.
+Never paste a secret into a file, a pull request description or a message. If you find one, escalate immediately and describe where it is, not what it is.
 
 ## Route after the verdict
 
-Verdict `approve`: the default next owner is the orchestrator, who updates docs and the changelog. Read the builder's `Docs to update:` line (the last line of Current state; for a light item, its `## Docs to update` section) and check it against the diff (apply the test in `write-handoff` to every changed path). Then `python3 tools/transition.py <id> verified --by reviewer --evidence "<what you ran>" --next "<Orchestrator: update docs and changelog, then mark done | Orchestrator: mark done; no docs or changelog change>"`. When the diff contradicts a `none`, say what it contradicts in `review.md` and in `--next`. Never rewrite the builder's line: it is the builder's claim, and you only check it.
+Verdict `approve`: the item is `done`, and the default next owner is the orchestrator, who updates docs and the changelog. Read the builder's `Docs to update:` line (the pull request description; for a light item, its `## Docs to update` section) and check it against the diff (apply the test in `agents/protocols/lifecycle.md` to every changed path). Then `python3 tools/transition.py <id> done --by reviewer --agent <vendor>/<model> --tier <n> --evidence "<what you ran>" --next "<Orchestrator: update docs and changelog, then archive | Orchestrator: archive; no docs or changelog change>"`. The tier is the one the orchestrator computed (`agents/skills/orchestrate-work/references/review-tiers.md`); you never record a lower one. The tool refuses `done` at Tier 1 and 2 when you are the role that built the item. When the diff contradicts a `none`, say what it contradicts in `review.md` and in `--next`. Never rewrite the builder's line: it is the builder's claim, and you only check it.
 
-Verdict `changes requested`: `python3 tools/transition.py <id> in-progress --owner builder --by reviewer --next "fix findings in review.md"`.
+Verdict `changes requested`: `python3 tools/transition.py <id> doing --owner builder --by reviewer --next "fix findings in review.md"`.
 
-Verdict `reject`: the approach is wrong. Send the item to re-planning with `python3 tools/transition.py <id> draft --by reviewer --next "Orchestrator: re-plan, <why the approach is wrong>"`, or drop it with `canceled` or `blocked` and the reason in `--next`.
+Verdict `reject`: the approach is wrong. Send the item to re-planning with `python3 tools/transition.py <id> todo --by reviewer --next "Orchestrator: re-plan, <why the approach is wrong>"`, or drop it with `canceled` or `blocked` and the reason in `--next`.
 
-You never fix the problem yourself; you describe it precisely. Detail: `agents/protocols/review.md`. Hand the result back with `write-handoff`.
+You never fix the problem yourself; you describe it precisely. Detail: `agents/protocols/review.md`.

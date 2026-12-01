@@ -5,7 +5,7 @@
 default:
     @just --list
 
-# Health check (run before every handoff)
+# Health check (run before you stop)
 check:
     python3 tools/check.py
 
@@ -37,7 +37,7 @@ hooks:
 item *args:
     python3 tools/new_item.py {% raw %}{{args}}{% endraw %}
 
-# Move an item: just move <id> in-review --next "..." --evidence "..."
+# Move an item: just move <id> review --by builder --next "..." --evidence "..."
 move *args:
     python3 tools/transition.py {% raw %}{{args}}{% endraw %}
 
@@ -45,7 +45,7 @@ move *args:
 wt *args:
     python3 tools/worktree.py {% raw %}{{args}}{% endraw %}
 
-# Archive done items and flag stale ones
+# Archive done items
 sweep:
     python3 tools/archive_item.py --sweep
 

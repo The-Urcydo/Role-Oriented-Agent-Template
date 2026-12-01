@@ -6,13 +6,13 @@ One workflow for humans and agents.
 
 1. **Intake.** A request lands in `work/inbox/` or is stated directly. The orchestrator turns it into a work item:
    `python3 tools/new_item.py <slug>`.
-2. **Plan.** The orchestrator writes `brief.md` (goal, acceptance criteria) and, if needed, `plan.md` and `tasks.md`.
+2. **Plan.** The orchestrator writes `brief.md` (goal, acceptance criteria; its front matter is the item's record) and, if needed, `plan.md` and `tasks.md`.
 3. **Build.** The builder implements on a branch named `item/<item-id>`, in small commits.
-4. **Review.** A different role runs `python3 tools/check.py`, verifies each acceptance criterion, and writes `review.md`.
-5. **Close.** The orchestrator reads the builder's `Docs to update:` line (the reviewer checked it against the diff). If it lists docs, or the reviewer found that the diff contradicts a `none`, the orchestrator updates the docs and `CHANGELOG.md`; if it says `Docs to update: none, behavior unchanged.` and the reviewer confirmed it, nothing changes. Either way the orchestrator marks the item `done`, and later archives it.
+4. **Review.** A different role runs `python3 tools/check.py`, verifies each acceptance criterion, and writes `review.md`, then marks the item `done` with the review tier. At Tier 0 the builder's own check is the review.
+5. **Close.** The orchestrator reads the builder's `Docs to update:` line (the reviewer checked it against the diff). If it lists docs, or the reviewer found that the diff contradicts a `none`, the orchestrator updates the docs and `CHANGELOG.md`; if it says `Docs to update: none, behavior unchanged.` and the reviewer confirmed it, nothing changes. Either way the orchestrator then archives the item.
 
 Every status change goes through `python3 tools/transition.py`, which enforces the rules in
-`agents/protocols/handoff.md`. Small tasks (under about an hour) use a single-file item: `new_item.py --light`.
+`agents/protocols/lifecycle.md`. Small tasks (under about an hour) use a single-file item: `new_item.py --light`.
 
 ## Git
 
@@ -20,7 +20,7 @@ Every status change goes through `python3 tools/transition.py`, which enforces t
   (see `agents/protocols/parallel-work.md`).
 - Commit messages: imperative mood, one logical change, mention the item id.
 - Never commit secrets. `.env` files are ignored; keep real values out of the repo.
-- Merge only after the item is `verified`.
+- Merge only after the item is `done`.
 - With the `github` module, `.github/workflows/check.yml` runs two jobs: `check` (the health check and the tooling tests) and `workflow-lint` (actionlint and zizmor on the workflows). A newer push to a pull request cancels its older run. Dependabot waits 7 days before it proposes a new release. Bump the two pinned linters by hand.
 
 ## Before you hand off
