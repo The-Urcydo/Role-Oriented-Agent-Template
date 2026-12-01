@@ -1,6 +1,6 @@
 # Brief: __TITLE__
 
-Item `__ID__`. Written by the planner. Someone who was not in the room must be able to build and verify from this alone.
+Item `__ID__`. Written by the orchestrator. Someone who was not in the room must be able to build and verify from this alone.
 
 ## Goal
 

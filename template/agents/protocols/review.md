@@ -3,7 +3,7 @@ title: Review protocol
 type: reference
 status: active
 summary: How the reviewer verifies a work item independently and how findings are reported and ranked.
-owner_role: architect
+owner_role: advisor
 ---
 # Review protocol
 
@@ -13,14 +13,15 @@ Independent review is the main quality gate in a repo with no human in the loop 
 
 - The reviewer is never the role that built the item. With a single model playing both roles, use a fresh session with no memory of the build, and read the brief before the builder's summary.
 - The reviewer does not fix findings. Fixing makes the reviewer a second builder and removes the second pair of eyes.
+- How much independent review a change needs is its review tier, computed from the diff: a reviewer from a different vendor than the builder at Tier 2, a fresh same-vendor session at Tier 1 (`agents/skills/orchestrate-work/references/review-tiers.md`).
 - The author of an item's brief is not its only independent reviewer. An important item (one that changes tools, workflows, the agent harness or root rules) is also reviewed by a fresh session that did not write or shape the brief. That reviewer recomputes every count and file list in the brief, the handoff and the description from the repository.
 
 ## Procedure
 
-1. Read `brief.md`, then `handoff.md`, then the diff. Note anything the diff changes that the brief did not ask for. If the brief's Security review section says `required`, route the item to security before any verdict (the "Route before any verdict" section of `roles/reviewer/ROLE.md`).
+1. Read `brief.md`, then `handoff.md`, then the diff. Note anything the diff changes that the brief did not ask for. If the brief's Security review section says `required`, apply the security lens before any verdict ("The security lens" in `roles/reviewer/ROLE.md`, method in `review-security`).
 2. Run the checks yourself: `python3 tools/check.py` and the project's tests.
 3. For each acceptance criterion: verify it, and record the evidence. "Looks right" is not evidence.
-4. Check the rules: ADRs respected, ownership respected, generated files in sync, and the builder's `Docs for the scribe:` line holds against the diff. Docs and the changelog are the scribe's job after the review.
+4. Check the rules: ADRs respected, ownership respected, generated files in sync, and the builder's `Docs to update:` line holds against the diff. Docs and the changelog are the orchestrator's job after the review.
 5. Write `review.md` (template: `work/_templates/review.md`).
 
 ## Findings
@@ -43,4 +44,4 @@ A second review is needed after changes requested if any blocker was found.
 
 ## Routing
 
-Where the item goes before the verdict (security first when the brief requires it) and after it (the scribe or the orchestrator after `approve`, the builder after `changes requested`, planning after `reject`) is in the reviewer's `ROLE.md`. The `review-work` skill is the method.
+Where the item goes after the verdict (the orchestrator after `approve`, the builder after `changes requested`, re-planning after `reject`) and when the security lens applies are in the reviewer's `ROLE.md`. The `review-work` skill is the method.

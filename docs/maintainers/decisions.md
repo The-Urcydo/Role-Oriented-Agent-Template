@@ -24,10 +24,14 @@ scaffold described in [ADR 0004](../decisions/0004-organize-docs-by-audience-and
   of that rule must agree. [Governance tests](../../tests/test_repo_governance.py) detect drift.
 - **Review.** Keep one topic per pull request, branched from `main`. Follow the
   [pull request template](../../.github/pull_request_template.md). Compute the tier from the diff:
-  Tier 0 (at most 50 changed lines, Markdown only, no sensitive path) is the builder's self-check;
-  Tier 1 (at most 300 lines, or any short non-Markdown change) needs an independent reviewer in a
-  fresh context; Tier 2 (more than 300 lines or any sensitive path) needs a reviewer from a different
-  vendor plus a security lens. The orchestrator may raise a tier, never lower it. The reviewer posts
+  Tier 0 (at most 50 changed lines, Markdown only, no sensitive path, no deletion) is the builder's
+  self-check; Tier 1 (at most 300 lines, or any short non-Markdown change) needs an independent
+  reviewer in a fresh context; Tier 2 (more than 300 lines, any sensitive path, or any deleted or
+  renamed file) needs a reviewer from a different vendor plus a security lens. `template/tools/review_tier.py`
+  computes the tier from the diff and the [sensitive-path list](../../.github/sensitive-paths.txt); the
+  merge guard computes the same floor, and a test keeps the two equal; the one exception is a binary
+  file, which the tool counts as over 300 lines and the guard cannot (GitHub gives it no line count),
+  so the tool is stricter there. The orchestrator may raise a tier, never lower it. The reviewer posts
   `agent-review` on the exact head with the tier and reviewer named. A push makes that status stale.
 - **Findings.** Blocking: red CI, a spec mismatch, a security issue, data loss or a broken contract.
   A minor finding is fixed in the same pull request if it takes one round; otherwise it is filed to
@@ -50,8 +54,11 @@ scaffold described in [ADR 0004](../decisions/0004-organize-docs-by-audience-and
 
 ## Harness
 
-[ADR 0006](../decisions/0006-keep-the-role-roster-and-admission-test.md) governs the eight-role
-roster, role hats, conditional scribe, callable researcher and admission test.
+[ADR 0018](../decisions/0018-fold-the-harness-into-four-roles.md) governs the four-role roster
+(advisor, orchestrator, builder, reviewer), where the planner, scribe, architect, researcher and
+security roles went, and the review-tier tool. It supersedes the eight-role roster of
+[ADR 0006](../decisions/0006-keep-the-role-roster-and-admission-test.md) and restates its admission
+test, which stays in force with role hats and fresh independent review.
 [ADR 0007](../decisions/0007-use-flat-skills-and-charter-skill-lists.md) governs the flat skill
 library and checked lists. [ADR 0008](../decisions/0008-separate-charter-routing-from-skill-method.md)
 separates charter routing from skill method.

@@ -3,7 +3,7 @@ title: Reference
 type: index
 status: active
 summary: Accurate, complete lookup material - commands, schemas, conventions, glossary - with no opinions or instructions.
-owner_role: scribe
+owner_role: orchestrator
 ---
 # docs/dev/reference/
 

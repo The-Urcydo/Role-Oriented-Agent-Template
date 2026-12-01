@@ -3,7 +3,7 @@ title: Model mapping
 type: reference
 status: active
 summary: The default model, effort and start method for each agent slot, described by capability, for the advisor skill and the agents it spawns.
-owner_role: architect
+owner_role: advisor
 ---
 # Model mapping
 

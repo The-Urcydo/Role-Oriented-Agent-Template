@@ -33,7 +33,7 @@ python -B tools/check.py --stubs
 |---|---|---|
 | Documentation | `docs/` | Docs by audience and Diátaxis type, plus project decision records numbered from `0000` |
 | Work tracker | `work/` | Work items, handoffs, a generated board and human queue, with evidence and independent review required to mark work done |
-| Agent harness | `agents/` | Shared protocols, eight role charters in the full profile and one flat skill library |
+| Agent harness | `agents/` | Shared protocols, four role charters (advisor, orchestrator, builder, reviewer) and one flat skill library |
 | Tooling | `tools/` | Standard-library Python (3.13+) for health checks, sync, work tracking and other project tasks |
 | Code | Layout-dependent | Placeholder directories for your own stack |
 

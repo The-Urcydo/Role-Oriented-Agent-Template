@@ -3,7 +3,7 @@ title: Adapters
 type: meta
 status: active
 summary: How tool-specific agent files are generated from the tool-neutral harness, and how to add another tool.
-owner_role: architect
+owner_role: advisor
 ---
 # agents/adapters/
 

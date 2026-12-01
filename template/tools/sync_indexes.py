@@ -179,7 +179,7 @@ def build_docs_indexes(root: Path, virtual: dict[Path, str]) -> dict[Path, str]:
             feeders.setdefault(key, set()).add(group)
             title = f"{_section_title(section)} index ({group})"
             sub = [
-                _front(title, "index", f"Generated one-line-per-doc map of docs/{group}/.", "scribe"),
+                _front(title, "index", f"Generated one-line-per-doc map of docs/{group}/.", "orchestrator"),
                 f"# {title}",
                 "",
             ]
@@ -194,7 +194,7 @@ def build_docs_indexes(root: Path, virtual: dict[Path, str]) -> dict[Path, str]:
     lines = [
         _front("Docs index", "index",
                "Generated one-line-per-doc map of docs/. Read this first, then open only what the task needs.",
-               "scribe"),
+               "orchestrator"),
         "# Docs index",
         "",
         "Pick your audience, then what you need: learn, do a task, look up a fact, or understand why.",
@@ -268,7 +268,7 @@ def build_repo_map(root: Path) -> str:
             + "\n".join(ws_rows) + "\n"
         )
     return (
-        _front("Repo map", "reference", "Generated table of top-level folders, workspace components, and what each is for.", "scribe")
+        _front("Repo map", "reference", "Generated table of top-level folders, workspace components, and what each is for.", "orchestrator")
         + "# Repo map\n\n| Folder | Purpose |\n|---|---|\n" + "\n".join(rows) + "\n" + ws_section
     )
 
@@ -277,7 +277,7 @@ def build_modules_doc(root: Path) -> str:
     modules = load_modules(root)
     lines = [
         _front("Modules", "reference",
-               "Generated registry of the optional modules installed here and how to cut each one.", "scribe"),
+               "Generated registry of the optional modules installed here and how to cut each one.", "orchestrator"),
         "# Modules",
         "",
         "Optional capabilities live in self-contained paths. Core never links into them (`check.py` enforces it).",
@@ -349,7 +349,7 @@ def build_roster(root: Path) -> str:
     lines = [
         _front("Agent roster", "reference",
                "Generated table of agent roles, the skills each lists, what each owns, and which work-item files each writes.",
-               "architect"),
+               "advisor"),
         "# Agent roster",
         "",
         "Ownership comes from each folder README's `owner_role` (nearest ancestor wins) plus each role's `ROLE.md` in `roles/<role>/`.",

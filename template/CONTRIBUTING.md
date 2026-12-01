@@ -6,10 +6,10 @@ One workflow for humans and agents.
 
 1. **Intake.** A request lands in `work/inbox/` or is stated directly. The orchestrator turns it into a work item:
    `python3 tools/new_item.py <slug>`.
-2. **Plan.** The planner writes `brief.md` (goal, acceptance criteria) and, if needed, `plan.md` and `tasks.md`.
+2. **Plan.** The orchestrator writes `brief.md` (goal, acceptance criteria) and, if needed, `plan.md` and `tasks.md`.
 3. **Build.** The builder implements on a branch named `item/<item-id>`, in small commits.
 4. **Review.** A different role runs `python3 tools/check.py`, verifies each acceptance criterion, and writes `review.md`.
-5. **Close.** If the builder's `Docs for the scribe:` line lists docs (or the reviewer finds the diff contradicts a `none`), the scribe updates docs and `CHANGELOG.md` and marks the item `done`; if the line says `Docs for the scribe: none, behavior unchanged.` and the reviewer confirms it against the diff, the reviewer hands the verified item to the orchestrator, who marks it `done`. The orchestrator later archives it.
+5. **Close.** The orchestrator reads the builder's `Docs to update:` line (the reviewer checked it against the diff). If it lists docs, or the reviewer found that the diff contradicts a `none`, the orchestrator updates the docs and `CHANGELOG.md`; if it says `Docs to update: none, behavior unchanged.` and the reviewer confirmed it, nothing changes. Either way the orchestrator marks the item `done`, and later archives it.
 
 Every status change goes through `python3 tools/transition.py`, which enforces the rules in
 `agents/protocols/handoff.md`. Small tasks (under about an hour) use a single-file item: `new_item.py --light`.

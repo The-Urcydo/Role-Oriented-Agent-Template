@@ -13,15 +13,12 @@
       ]
     },
     "security": {
-      "summary": "Threat model, security policy and the security reviewer role.",
+      "summary": "Threat model and security policy docs. The reviewer's security lens (the `review-security` skill and `security-review.md`) ships in every project.",
       "paths": [
         "docs/security",
-        "SECURITY.md",
-        "agents/roles/security",
-        "agents/skills/review-security",
-        "work/_templates/security-review.md"
+        "SECURITY.md"
       ],
-      "removal_notes": "Delete any reviewer checklist items that mention security review. The brief template's Security review section and the reviewer's routing step stay: with the role gone, a brief that says `required` makes the reviewer ask the human. Remove that section from work/_templates/brief.md if you never want the question."
+      "removal_notes": "The reviewer's security lens stays: the brief template's Security review section, the `review-security` skill and `work/_templates/security-review.md` are core. Without `docs/security/` the skill skips the threat-model update and says so. Delete any doc of yours that mentions the threat model."
     },
     "release": {
       "summary": "Release process and checklist docs.",
@@ -55,7 +52,7 @@
         },
         {
           "path": "docs/dev/reference/commands.md",
-          "old": "| `eval_harness.py [--list] [--verify-fixtures] [--task ID] [--cmd \"...\"]` | temp sandboxes | Seeds throwaway sandboxes for golden tasks in `agents/evals/tasks/`, runs reference or external agent commands, and grades post-conditions. `needs_role` names an installed role or a known optional role. When an optional role is absent, its tasks are skipped. `check.py` and `--list` report invalid metadata with the task path. |\n"
+          "old": "| `eval_harness.py [--list] [--verify-fixtures] [--task ID] [--cmd \"...\"]` | temp sandboxes | Seeds throwaway sandboxes for golden tasks in `agents/evals/tasks/`, runs reference or external agent commands, and grades post-conditions. `needs_role` names an installed role. `check.py` and `--list` report invalid metadata with the task path. |\n"
         },
         {
           "path": "tools/README.md",

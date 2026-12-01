@@ -1,6 +1,6 @@
 # Research: __TITLE__
 
-Item `__ID__`. Written by the researcher. A reader of the first paragraph alone gets the answer.
+Item `__ID__`. Written by whoever asked the question (`research-question`). A reader of the first paragraph alone gets the answer.
 
 ## Question
 

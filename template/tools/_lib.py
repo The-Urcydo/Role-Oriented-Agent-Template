@@ -51,8 +51,8 @@ TRANSITIONS: dict[str, set[str]] = {
 NEEDS_EVIDENCE = {"in-review", "verified", "done"}
 # Who acts next by default after a transition (mirrored in agents/protocols/handoff.md).
 DEFAULT_OWNER = {
-    "draft": "planner", "planned": "builder", "in-progress": "builder", "in-review": "reviewer",
-    "verified": "scribe", "done": "orchestrator", "blocked": "orchestrator", "stale": "orchestrator",
+    "draft": "orchestrator", "planned": "builder", "in-progress": "builder", "in-review": "reviewer",
+    "verified": "orchestrator", "done": "orchestrator", "blocked": "orchestrator", "stale": "orchestrator",
     "canceled": "orchestrator",
 }
 STALE_DAYS = 14
@@ -603,15 +603,14 @@ def module_of(rel: str, modules: dict[str, dict[str, Any]]) -> str | None:
     return None
 
 
-def task_role_available(root: Path, role: Any, task: str) -> bool:
-    """Whether a task's declared `needs_role` is usable; False means skip the task.
+def check_task_role(root: Path, role: Any, task: str) -> None:
+    """Raise ValueError when a task's declared `needs_role` is not an installed role.
 
-    A bad reference raises ValueError with a task-specific message shared by the checker and
-    the harness. Optional role names come from tools/modules.json: when that module is cut the
-    role is unavailable and the task is skipped, not flagged. Omitted/null/empty is compatible.
+    The message names the task and is shared by the checker and the harness. Omitted, null or empty is
+    compatible: the task needs no particular role.
     """
     if role is None or (isinstance(role, str) and not role.strip()):
-        return True
+        return
     if not isinstance(role, str):
         raise ValueError(
             f"eval task '{task}': needs_role {role!r} is not a role name ({type(role).__name__}); "
@@ -620,17 +619,8 @@ def task_role_available(root: Path, role: Any, task: str) -> bool:
     name = role.strip()
     if name in (".", "..") or "/" in name or "\\" in name:
         raise ValueError(f"eval task '{task}': needs_role '{name}' is not a valid role name")
-    if (root / "agents" / "roles" / name).is_dir():
-        return True
-    for module in load_catalog(root).values():
-        for p in module.get("paths", []):
-            parts = Path(p).parts
-            if len(parts) == 3 and parts[:2] == ("agents", "roles") and parts[2] == name:
-                return False
-    raise ValueError(
-        f"eval task '{task}': needs_role '{name}' is not an installed or optional-module role; "
-        "fix the task or add the role"
-    )
+    if not (root / "agents" / "roles" / name).is_dir():
+        raise ValueError(f"eval task '{task}': needs_role '{name}' is not an installed role; fix the task or add the role")
 
 
 def folder_owners(root: Path) -> dict[str, str]:

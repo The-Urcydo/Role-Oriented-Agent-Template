@@ -9,9 +9,9 @@ related_code: [tools/_lib.py, tools/check.py, tools/transition.py]
 
 ## One writer per path
 
-A folder's `README.md` names its owner in `owner_role`. The nearest ancestor wins. For example, the scribe owns `docs/` and the architect owns `docs/decisions/`. A charter also declares which item files it writes. The reviewer owns `review.md`, while the planner owns `brief.md`, `plan.md` and `tasks.md`. A role requests work beyond its ownership through the handoff or a light item. See the [parallel work protocol](../../../agents/protocols/parallel-work.md).
+A folder's `README.md` names its owner in `owner_role`. The nearest ancestor wins. For example, the orchestrator owns `docs/` and the advisor owns `docs/decisions/`. A charter also declares which item files it writes. The reviewer owns `review.md` and `security-review.md`, while the orchestrator owns `brief.md`, `plan.md`, `tasks.md` and `research.md`. A role requests work beyond its ownership through the handoff or a light item. See the [parallel work protocol](../../../agents/protocols/parallel-work.md).
 
-The current item holder keeps `handoff.md` up to date. The builder's `Docs for the scribe:` line belongs to the builder and later roles use it for routing. The human owns root `AGENTS.md`. The checker catches conflicting declarations. The charters, review and diff establish who may edit a path.
+The current item holder keeps `handoff.md` up to date. The builder's `Docs to update:` line belongs to the builder: the reviewer checks it and the orchestrator acts on it. The human owns root `AGENTS.md`. The checker catches conflicting declarations. The charters, review and diff establish who may edit a path.
 
 ## What a fresh session needs
 
@@ -25,9 +25,9 @@ Keep the handoff focused on current state. The state machine keeps transitions c
 
 The builder never verifies their own work. `transition.py` records `built_by` and requires a different role for `verified` or `done`, with evidence and a review artifact for a full item. When one model plays both roles, use separate sessions. A brief author cannot be the only independent reviewer. Important work also gets a fresh reviewer who did not write or shape the brief and recomputes the counts and file lists. The [review protocol](../../../agents/protocols/review.md#independence) defines independence, severity and routing.
 
-When a brief marks security review `required`, the reviewer routes before giving a verdict. The security role works in a separate session, writes `security-review.md` and returns the full item to the reviewer while it stays `in-review`. If that role is absent or the item is light, the reviewer asks the human and blocks the item. Security blockers must be fixed. A major security finding must be fixed or explicitly accepted by the human. The transition check requires the security review file for a full item marked `required`. The reviewer reads it and applies the [definition of done](../../../agents/protocols/definition-of-done.md).
+Security review is a lens the reviewer applies, not a separate role. When a brief marks security review `required`, the reviewer applies it itself with the `review-security` skill, in its own fresh session so it stays independent of the builder, and writes `security-review.md` before giving a verdict. If the item is light, the reviewer asks the human and blocks the item. Security blockers must be fixed. A major security finding must be fixed or explicitly accepted by the human. The transition check requires the security review file for a full item marked `required`. The reviewer applies the [definition of done](../../../agents/protocols/definition-of-done.md).
 
-The security module owns the security role, the `review-security` skill and `work/_templates/security-review.md` along with its policy and docs. The review protocol stays available after a module cut.
+The `review-security` skill and `work/_templates/security-review.md` ship in every project. The optional security module holds only the threat model and the security policy; without it the skill skips the threat-model update.
 
 ## Human decisions and grants
 

@@ -10,12 +10,12 @@ owner_role: orchestrator
 ```
 <date>-<slug>/          full item
   handoff.md            state, owner, next action (the only file every role reads)
-  brief.md              planner: goal and acceptance criteria
-  plan.md  tasks.md     planner: approach and checklist (when needed)
-  research.md           researcher
-  design.md             architect
+  brief.md              orchestrator: goal and acceptance criteria
+  plan.md  tasks.md     orchestrator: approach and checklist (when needed)
+  research.md           orchestrator: the answer to a question, with sources
+  design.md             advisor
   review.md             reviewer (required before verified or done)
-  security-review.md    security (when the security module is installed)
+  security-review.md    reviewer (when the brief requires a security review)
   scratch/              git-ignored working notes
 <date>-<slug>.md        light item: one file, same front matter
 ```

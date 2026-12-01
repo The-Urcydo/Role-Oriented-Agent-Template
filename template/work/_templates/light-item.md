@@ -25,9 +25,9 @@ _One or two sentences: the outcome._
 
 _Decisions, dead ends, links. Keep it short._
 
-## Docs for the scribe
+## Docs to update
 
-Docs for the scribe: _none, behavior unchanged, or the docs to update and the CHANGELOG.md line._
+Docs to update: _none, behavior unchanged, or the docs to update and the CHANGELOG.md line._
 
 ## Review
 

@@ -7,7 +7,7 @@ metadata:
 ---
 # Merge work
 
-**Role:** any agent holding the owner's merge grant; merging belongs to no single role. The owner starts this skill (asks you to merge, or runs `merge-work`). Merging changes the shared branch, so never start it on your own.
+**Role:** the orchestrator, holding the owner's merge grant; a builder never merges. The owner starts this skill (asks you to merge, or runs `merge-work`). Merging changes the shared branch, so never start it on your own.
 
 The skill is the procedure; the gate is the repo's own protection (required checks, code-owner review). Never bypass one. If the repo has none, say so once in the handoff; `references/github.md` lists what the owner can switch on.
 

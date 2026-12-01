@@ -6,7 +6,7 @@ This is the template repository's decision sequence. A generated project has its
 
 Follow [ADR 0000](0000-use-madr-for-decision-records.md) when writing a root decision. Take the
 next number from `main` and check open pull requests for the same number first. The next number
-after this sequence is 0018. An accepted outcome changes through a new numbered record that
+after this sequence is 0019. An accepted outcome changes through a new numbered record that
 supersedes it. The `replaces` list records the origin of consolidated decisions. Local links
 resolve from this directory. Shipped files cited here are under `../../template/`.
 
@@ -18,7 +18,7 @@ resolve from this directory. Shipped files cited here are under `../../template/
 | [0003](0003-separate-docs-work-and-harness.md) | Separate docs, work and harness |
 | [0004](0004-organize-docs-by-audience-and-type.md) | Organize docs by audience and type |
 | [0005](0005-keep-the-harness-tool-neutral.md) | Keep the harness tool-neutral |
-| [0006](0006-keep-the-role-roster-and-admission-test.md) | Keep the role roster and admission test |
+| [0006](0006-keep-the-role-roster-and-admission-test.md) | Keep the role roster and admission test (roster superseded by 0018; admission test restated there) |
 | [0007](0007-use-flat-skills-and-charter-skill-lists.md) | Use flat skills and charter skill lists |
 | [0008](0008-separate-charter-routing-from-skill-method.md) | Separate charter routing from skill method |
 | [0009](0009-declare-skill-dependencies-for-standalone-installation.md) | Declare skill dependencies for standalone installation |
@@ -28,10 +28,12 @@ resolve from this directory. Shipped files cited here are under `../../template/
 | [0013](0013-single-owner-organization-access.md) | Keep single-owner organization access |
 | [0014](0014-protect-main-and-report-security-privately.md) | Protect main and report security privately |
 | [0015](0015-delegate-merges-under-a-guard.md) | Delegate merges to the orchestrator under a guard (superseded by 0017) |
-| [0016](0016-delegate-authority-by-grant.md) | Delegate authority by grant (proposed) |
+| [0016](0016-delegate-authority-by-grant.md) | Delegate authority by grant (superseded by 0018) |
 | [0017](0017-agent-review-replaces-owner-approval.md) | Agent review replaces owner approval for merges |
+| [0018](0018-fold-the-harness-into-four-roles.md) | Fold the harness into four roles |
 
 Use the [guard audit instructions](0015-delegate-merges-under-a-guard.md#audit-across-the-cutover)
 to resolve a historical `Delegated-under: ADR-0015` trailer against the guard decision effective
 when the merge ran. New merges carry `Delegated-under: ADR-0017`. Record 0017 also replaces the
-owner-approval requirement in records 0013, 0014 and 0016; their other decisions stand.
+owner-approval requirement in records 0013, 0014 and 0016; their other decisions stand. Record 0018
+replaces the eight-role roster of 0006 and supersedes 0016; the admission test of 0006 stays in force.
