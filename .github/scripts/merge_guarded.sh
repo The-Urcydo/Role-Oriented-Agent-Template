@@ -19,8 +19,11 @@
 #      on the head is completed success;
 #   6. the `agent-review` commit status on exactly that head is success, its description names
 #      the tier and the reviewer, and its tier is not below the floor computed from the diff
-#      (any sensitive path or deletion, or more than 300 changed lines, is Tier 2; a non-Markdown
-#      file or more than 50 changed lines is at least Tier 1);
+#      (any sensitive path, deleted file or renamed file, or more than 300 changed lines, is Tier 2;
+#      a non-Markdown file or more than 50 changed lines is at least Tier 1). A rename counts as a
+#      deletion plus an addition, and a renamed or copied file is judged by its old path as well as
+#      its new one. `template/tools/review_tier.py` computes the same tier locally; the tests in
+#      tests/test_merge_guard.py check that the two agree;
 #   7. mergeable_state is clean (polled while it reads unknown or null).
 # Then it merges with a merge commit pinned to the head, with a message ending
 # "Delegated-under: ADR-<number>", and verifies two parents, a deleted branch and green main CI.
@@ -147,25 +150,33 @@ esac
 ADR="ADR-$policy_record_number"
 echo "policy: $ADR"
 
-# The sensitive-path list comes from the same trusted main commit. The review-tier tool uses the
-# same file; keeping one list avoids the guard and the tool disagreeing about what is sensitive.
+# The sensitive-path list comes from the same trusted main commit. The review-tier tool
+# (template/tools/review_tier.py) reads the same file in this repository, with the same pattern
+# rules; keeping one list avoids the guard and the tool disagreeing about what is sensitive.
 git show "$main_sha:.github/sensitive-paths.txt" > "$sensitive_paths" 2>/dev/null \
   || fail "cannot read .github/sensitive-paths.txt from origin/main"
 sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$sensitive_paths" \
   | sed '/^$/d' > "$sensitive_clean" || fail "cannot parse .github/sensitive-paths.txt"
 [ -s "$sensitive_clean" ] || die "the sensitive-path list on origin/main is empty"
 
-# Compute the minimum tier from the live changed-file list. A removed file counts as sensitive
-# even when its path is not listed, and a rename is judged by both its old and its new path.
+# Compute the minimum tier from the live changed-file list. A removed or renamed file counts as
+# sensitive even when its path is not listed (a rename is a deletion plus an addition), and a file
+# is judged by both its old and its new path.
+# Patterns: a name without "*" ending in "/" is a prefix, any other name without "*" is an exact
+# path; with "*", "*" matches within one path segment and "**" crosses directories; a glob that
+# ends in "/" is a prefix too. Every regex metacharacter other than the stars is literal. The
+# "**" part is [\s\S]* rather than ".*" so it also crosses a newline (jq's "s" flag does not do
+# that; only "p" does).
 tier_floor_info=$(jq -s -r --rawfile sensitive "$sensitive_clean" '
   def matches($pattern; $path):
     if ($pattern | contains("*")) then
       ($pattern
-        | gsub("\\."; "\\.")
+        | gsub("(?<c>[\\\\.^$+?()\\[\\]{}|])"; "\\" + .c)
         | gsub("\\*\\*"; "__DOUBLESTAR__")
         | gsub("\\*"; "[^/]*")
-        | gsub("__DOUBLESTAR__"; ".*")) as $re
-      | ($path | test("^" + $re + "$"))
+        | gsub("__DOUBLESTAR__"; "[\\s\\S]*")) as $re
+      | ($re + (if ($pattern | endswith("/")) then "[\\s\\S]*" else "" end)) as $full
+      | ($path | test("^" + $full + "$"))
     elif ($pattern | endswith("/")) then ($path | startswith($pattern))
     else $path == $pattern end;
   ($sensitive | split("\n") | map(select(length > 0))) as $prefixes
@@ -173,12 +184,17 @@ tier_floor_info=$(jq -s -r --rawfile sensitive "$sensitive_clean" '
   | ($files | map((.additions // 0) + (.deletions // 0)) | add // 0) as $lines
   | ($files | map(
         select(
-          (.status // "") == "removed"
+          ((.status // "") == "removed" or (.status // "") == "renamed")
           or ((.filename // "") as $f | any($prefixes[]; matches(.; $f)))
           or ((.previous_filename // "") as $f | any($prefixes[]; matches(.; $f)))
         )
       ) | length) as $sensitive_hits
-  | ($files | map(select(((.filename // "") | endswith(".md")) | not)) | length) as $non_markdown
+  | ($files | map(
+        select(
+          (((.filename // "") | endswith(".md")) | not)
+          or ((.previous_filename // "") as $f | ($f | length) > 0 and (($f | endswith(".md")) | not))
+        )
+      ) | length) as $non_markdown
   | "\(if $sensitive_hits > 0 or $lines > 300 then 2 elif $lines > 50 or $non_markdown > 0 then 1 else 0 end)\t\($lines)\t\($sensitive_hits)\t\($non_markdown)"
 ' "$files_json") || fail "cannot compute the review tier floor"
 IFS=$'\t' read -r tier_floor changed_lines sensitive_hits non_markdown <<< "$tier_floor_info"
