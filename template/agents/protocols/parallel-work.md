@@ -3,7 +3,7 @@ title: Parallel work
 type: how-to
 status: active
 summary: How several agents work at the same time without overwriting each other, using worktrees, ownership and locked tools.
-owner_role: architect
+owner_role: advisor
 ---
 # Parallel work
 
@@ -31,7 +31,7 @@ Many agents at once is the normal case. Collisions are prevented by structure, n
 
 - Two items that edit the same code files, unless one is sequenced after the other: set the later one to `blocked` with `--next "wait for <item-id> to merge"`.
 - Anything touching generated files by hand. They are rebuilt from sources; run the sync tools after merging.
-- Two agents editing `AGENTS.md` or `agents/`. Harness changes are serialized through the architect and the human.
+- Two agents editing `AGENTS.md` or `agents/`. Harness changes are serialized through the advisor and the human.
 
 ## Merging
 

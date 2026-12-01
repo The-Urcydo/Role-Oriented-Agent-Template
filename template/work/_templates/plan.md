@@ -1,6 +1,6 @@
 # Plan: __TITLE__
 
-Item `__ID__`. Written by the planner. Skip for small items; the brief and tasks are enough.
+Item `__ID__`. Written by the orchestrator. Skip for small items; the brief and tasks are enough.
 
 ## Approach
 

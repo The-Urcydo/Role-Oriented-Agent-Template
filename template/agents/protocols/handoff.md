@@ -3,7 +3,7 @@ title: Handoff protocol
 type: reference
 status: active
 summary: The work-item state machine, what each transition requires, and the handoff.md format that carries state between sessions and roles.
-owner_role: architect
+owner_role: advisor
 ---
 # Handoff protocol
 
@@ -63,9 +63,9 @@ updated: 2026-11-02
 
 Body sections: **Current state** (one paragraph), **Decisions made** (so nobody re-litigates), **Dead ends already tried**. It is current state, not a diary; history lives in git. `do_not` binds the next role: replace it with your own list when you hand on.
 
-### Docs for the scribe
+### Docs to update
 
-Before an item goes to `in-review`, the builder writes one line, every time (`Docs for the scribe: none, behavior unchanged.` or `Docs for the scribe: <docs and changelog line>`), in the format `write-handoff` gives: at the end of **Current state** for a full item, or in the light item's `## Docs for the scribe` section. The reviewer routes on it when it approves, as its charter says: a `none` that the diff supports skips the scribe, anything else keeps the default owner, the scribe. The tools do not read the line: a missing line costs one scribe session, never a skipped doc. Nobody rewrites another role's line.
+Before an item goes to `in-review`, the builder writes one line, every time (`Docs to update: none, behavior unchanged.` or `Docs to update: <docs and changelog line>`), in the format `write-handoff` gives: at the end of **Current state** for a full item, or in the light item's `## Docs to update` section. The reviewer checks it against the diff when it approves and says in `--next` what it found; the orchestrator, the default owner after `verified`, acts on it: a `none` that the diff supports means nothing to update, anything else means docs and a changelog line. The tools do not read the line: a missing line costs the orchestrator a look at the diff, never a skipped doc. Nobody rewrites another role's line.
 
 ## Who writes what
 
@@ -79,7 +79,7 @@ Need a file you do not own changed? If it belongs to the same work, name the own
 
 ## Light items
 
-A task under about an hour can be a single file, `work/items/<id>.md`, with the same front matter and a short body. It skips `review.md` but not the evidence rule. Create one with `python3 tools/new_item.py <slug> --light`. The builder writes the `Docs for the scribe:` line in its `## Docs for the scribe` section; the reviewer routes on it and writes the verdict in `## Review`.
+A task under about an hour can be a single file, `work/items/<id>.md`, with the same front matter and a short body. It skips `review.md` but not the evidence rule. Create one with `python3 tools/new_item.py <slug> --light`. The builder writes the `Docs to update:` line in its `## Docs to update` section; the reviewer checks it and writes the verdict in `## Review`.
 
 ## Starting a session
 

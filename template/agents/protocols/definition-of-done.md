@@ -3,7 +3,7 @@ title: Definition of done
 type: reference
 status: active
 summary: The checklist every work item must satisfy before it can be marked verified or done.
-owner_role: architect
+owner_role: advisor
 ---
 # Definition of done
 
@@ -19,15 +19,15 @@ An item is done only when all of these are true. The tools check the mechanical 
 - [ ] No file was changed outside the role's ownership without the owner's handoff.
 - [ ] No accepted ADR was contradicted. If one had to change, a superseding ADR exists.
 - [ ] Generated files were regenerated, not hand-edited: `python3 tools/sync_indexes.py && python3 tools/sync_agents.py`.
-- [ ] The `Docs for the scribe:` routing is settled: the reviewer checked the builder's line against the diff, or a missing line sent the item to the scribe.
+- [ ] The `Docs to update:` line is settled: the reviewer checked the builder's line against the diff, and the orchestrator acted on it.
 
-The format of the line is in `write-handoff`. A missing line is a builder miss, not a blocked item: the reviewer sends the item to the scribe.
+The format of the line is in `write-handoff`. A missing line is a builder miss, not a blocked item: the orchestrator reads the diff to decide what to update.
 
 ## For items that change behavior, or whose builder listed docs
 
-- [ ] Affected docs are updated (the scribe's job) and `CHANGELOG.md` has a line under `[Unreleased]`.
+- [ ] Affected docs are updated (the orchestrator's job after `verified`) and `CHANGELOG.md` has a line under `[Unreleased]`.
 
-An item whose builder wrote `Docs for the scribe: none, behavior unchanged.` and whose review agreed skips the scribe: it needs no docs and no changelog line, and the orchestrator marks it `done` (`agents/protocols/handoff.md`). A light item's line in its `## Docs for the scribe` section has the same effect.
+An item whose builder wrote `Docs to update: none, behavior unchanged.` and whose review agreed needs no docs and no changelog line: the orchestrator marks it `done` without changing either (`agents/protocols/handoff.md`). A light item's line in its `## Docs to update` section has the same effect.
 
 ## For full items
 

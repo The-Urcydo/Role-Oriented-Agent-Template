@@ -3,7 +3,7 @@ title: Escalation protocol
 type: reference
 status: active
 summary: When an agent must ask the human (always for an ambiguous directive, and for risky decisions), how to ask so they can answer in seconds, what to do while waiting, and what counts as the human's grant.
-owner_role: architect
+owner_role: advisor
 ---
 # Escalation protocol
 

@@ -13,9 +13,9 @@ metadata:
    - **Decisions made**: choices that must not be re-litigated, with a pointer to the ADR if there is one.
    - **Dead ends already tried**: so nobody repeats them.
 2. Set the `do_not` list in the front matter for anything the next role must avoid.
-3. Builder only: write the docs line, every time, because the reviewer routes on it. At the end of **Current state** (a light item: in its `## Docs for the scribe` section):
-   - `Docs for the scribe: none, behavior unchanged.` when you changed no behavior and no doc describes what you touched (for each changed path, `git grep -n -F "<path>" -- docs` finds nothing);
-   - otherwise `Docs for the scribe: <the docs to update, and the CHANGELOG.md line>`.
+3. Builder only: write the docs line, every time, because the reviewer checks it and the orchestrator acts on it. At the end of **Current state** (a light item: in its `## Docs to update` section):
+   - `Docs to update: none, behavior unchanged.` when you changed no behavior and no doc describes what you touched (for each changed path, `git grep -n -F "<path>" -- docs` finds nothing);
+   - otherwise `Docs to update: <the docs to update, and the CHANGELOG.md line>`.
 
    Later roles read the line and never rewrite it.
 4. Move the status with the tool; do not edit `status` by hand:

@@ -6,11 +6,11 @@ metadata:
 ---
 # Plan work
 
-**Role:** planner. A small task with a clear brief needs no plan: the brief and `new-work-item` are enough. The plan is the planning artifact; do not start building.
+**Role:** orchestrator. A small task with a clear brief needs no plan: the brief and `new-work-item` are enough. The plan is the planning artifact; do not start building.
 
 1. Read `brief.md` and its acceptance criteria. If the goal is ambiguous, a criterion is missing or the scope is unbounded, stop and ask (`agents/protocols/escalation.md`) instead of planning around the gap.
 2. Restate the goal and the acceptance criteria in your own words. List the constraints, the decisions already made and what is out of scope.
-3. Check what the repo already says: `docs/INDEX.md`, `docs/decisions/` and `work/ACTIVE.md`. Do not plan a duplicate. If a design decision must come first, hand it to the architect or record it first.
+3. Check what the repo already says: `docs/INDEX.md`, `docs/decisions/` and `work/ACTIVE.md`. Do not plan a duplicate. If a design decision must come first, hand it to the advisor or record it first.
 4. Create the plan and the task list: `python3 tools/item_file.py <id> plan` and `python3 tools/item_file.py <id> tasks`.
 5. In `plan.md`, name the approach and the files, components or interfaces involved. List the risks and unknowns, each with a likelihood and a mitigation, and what would make the plan wrong.
 6. Sequence the work: what must happen first, what can run in parallel, what must wait for a merge.

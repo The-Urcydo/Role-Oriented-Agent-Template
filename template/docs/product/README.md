@@ -2,12 +2,12 @@
 title: Product docs
 type: index
 status: active
-summary: Optional module holding the product vision, requirements and roadmap that planners and architects work from.
-owner_role: planner
+summary: Optional module holding the product vision, requirements and roadmap that the orchestrator and the advisor work from.
+owner_role: orchestrator
 ---
 # docs/product/
 
-Module `product`. The "what and why" of the product, kept separate from how it is built. Planners read it to write briefs; architects read it to judge trade-offs.
+Module `product`. The "what and why" of the product, kept separate from how it is built. The orchestrator reads it to write briefs; the advisor reads it to judge trade-offs.
 
 | Page | Holds |
 |---|---|

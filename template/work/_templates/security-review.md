@@ -1,6 +1,6 @@
 # Security Review: __TITLE__
 
-Item `__ID__`. Written by the security role (`agents/roles/security/ROLE.md`).
+Item `__ID__`. Written by the reviewer applying the security lens (`agents/roles/reviewer/ROLE.md`).
 
 ## Verdict
 

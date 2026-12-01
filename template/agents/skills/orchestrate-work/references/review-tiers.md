@@ -1,13 +1,21 @@
 # Review tiers
 
-A review tier says how much independent review a pull request needs before it can merge. It is not a model tier. Compute it from the diff against the base branch, by hand, until the project has a review-tier tool. If the project has a merge guard, it computes its own floor from the same diff: never post a tier below it.
+A review tier says how much independent review a pull request needs before it can merge. It is not a model tier. Compute it from the diff against the base branch with the project's review-tier tool; if the project has a merge guard, the guard computes its own floor from the same diff, so never post a tier below it.
 
-## Inputs
+## Compute it
 
-- Changed lines: add the added and deleted counts in `git diff --numstat <base>...HEAD`. A binary file shows `-`: treat it as over the limit.
-- File list: `git diff --name-only <base>...HEAD`. Markdown means every file ends in `.md`.
-- Deletions: `git diff --diff-filter=D --name-only <base>...HEAD`. A rename counts as a deletion plus an addition.
-- Sensitive paths: the project's sensitive-path list, if it keeps one. Otherwise treat as sensitive: agent instructions and the agent harness, CI and workflows, the merge policy and its tooling, dependency manifests, project tooling and generator configuration.
+```
+python3 tools/review_tier.py --base <base> [--head <ref>] [--json]
+```
+
+The tool reads `git diff --numstat` and `git diff --name-status` of `<base>...<head>` (default `origin/main` and `HEAD`) and prints the tier and its reasons. It exits 0 with a tier, or 2 when git or its arguments fail. It reads the project's list of sensitive paths from `.github/sensitive-paths.txt` when the repository has one, else from `agents/sensitive-paths.txt`; `--sensitive FILE` names another. In the Role-Oriented-Agent-Template repository itself, run `python3 template/tools/review_tier.py --base origin/main --sensitive .github/sensitive-paths.txt`. A project without the tool computes the same thing by hand from the inputs below.
+
+## What it computes
+
+- Changed lines: added plus deleted, from `git diff --numstat <base>...HEAD`. A binary file shows `-`: it counts as over the limit.
+- File list: `git diff --name-status <base>...HEAD`. Markdown means every changed file ends in `.md`. A renamed or copied file is judged by its old path too, so renaming `x.py` to `x.md` is not Markdown-only.
+- Deletions: a deleted file. A rename counts as a deletion plus an addition, so it is Tier 2.
+- Sensitive paths: the lines of the sensitive-path list; both the old and the new path of a rename are matched. One pattern per line; blank lines and `#` comments are ignored. A name ending in `/` is a directory prefix and a name without `*` is an exact path. `*` matches within one path segment, `**` crosses directories, and a pattern with `*` that ends in `/` is a prefix as well. Other regex characters are literal. The shipped default list covers agent instructions and the harness, CI, the project's tools, `justfile`, the Copier answers file, dependency manifests and lockfiles. Edit it to fit the project: it lives under `agents/`, so a change to it is Tier 2 itself. If a project has no list, treat as sensitive: agent instructions and the agent harness, CI and workflows, the merge policy and its tooling, dependency manifests, project tooling and generator configuration.
 
 ## Tiers
 
@@ -15,7 +23,7 @@ A review tier says how much independent review a pull request needs before it ca
 |---|---|---|---|
 | 0 | About 50 changed lines or fewer, every changed file Markdown, no sensitive path, no deleted file | Builder self-check and CI | The builder |
 | 1 | About 300 changed lines or fewer, no sensitive path, no deleted file. Any short non-Markdown change is at least tier 1 | Independent reviewer, same vendor as the builder, fresh context | The reviewer |
-| 2 | More than 300 changed lines, or any sensitive path, or any deleted file | Reviewer from a different vendor than the builder, plus a security lens | The reviewer |
+| 2 | More than 300 changed lines, or any sensitive path, or any deleted or renamed file | Reviewer from a different vendor than the builder, plus a security lens | The reviewer |
 
 You may raise a tier, for example for a change that is short but risky. You never lower one.
 

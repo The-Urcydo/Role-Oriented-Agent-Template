@@ -10,7 +10,7 @@ By the end you will have created a work item, moved it through every status, bee
 
 You need: Python 3.13+ and a checkout of this repo.
 
-In this tutorial you play every role in turn. In real use each step belongs to the role that `next_action` names: the planner writes the brief, the builder builds, a different role reviews.
+In this tutorial you play every role in turn. In real use each step belongs to the role that `next_action` names: the orchestrator writes the brief, the builder builds, a different role reviews.
 
 ## 1. Confirm the repo is healthy
 
@@ -26,14 +26,14 @@ You should see a line starting with `ok`. If not, fix the reported errors first.
 python3 tools/new_item.py hello-world --title "Say hello"
 ```
 
-The tool prints the path to the new `handoff.md`, for example `work/items/2026-11-01-hello-world/handoff.md`. Use your own item id (the folder name) wherever this tutorial says `<id>`. Look at `work/ACTIVE.md`: the item is listed as `draft`, owned by the planner.
+The tool prints the path to the new `handoff.md`, for example `work/items/2026-11-01-hello-world/handoff.md`. Use your own item id (the folder name) wherever this tutorial says `<id>`. Look at `work/ACTIVE.md`: the item is listed as `draft`, owned by the orchestrator.
 
 ## 3. Plan it
 
 Open `work/items/<id>/brief.md` and replace the placeholders: a goal and at least one acceptance criterion. Then move the item:
 
 ```
-python3 tools/transition.py <id> planned --next "Builder: create the greeting file and verify it exists" --by planner
+python3 tools/transition.py <id> planned --next "Builder: create the greeting file and verify it exists" --by orchestrator
 ```
 
 Every status change requires `--by <role>`: it records who acted and lets the tool block self-review later.
@@ -49,7 +49,7 @@ python3 tools/transition.py <id> in-progress --next "Creating the file" --by bui
 Do the work (for this tutorial, nothing real is needed). This tutorial changes no behavior, so open `work/items/<id>/handoff.md` and end its Current state with:
 
 ```
-Docs for the scribe: none, behavior unchanged.
+Docs to update: none, behavior unchanged.
 ```
 
 Then ask for review:
@@ -76,14 +76,14 @@ Create the review file and fill in a verdict and the evidence per criterion:
 python3 tools/item_file.py <id> review
 ```
 
-Now sign off, as the reviewer. This item has no docs to update, so the reviewer skips the scribe:
+Now sign off, as the reviewer. This item has no docs to update, so the orchestrator will have nothing to change:
 
 ```
-python3 tools/transition.py <id> verified --by reviewer --owner orchestrator --evidence "criterion 1 checked" --next "Orchestrator: mark done; no docs or changelog change"
+python3 tools/transition.py <id> verified --by reviewer --evidence "criterion 1 checked" --next "Orchestrator: mark done; no docs or changelog change"
 python3 tools/transition.py <id> done --by orchestrator
 ```
 
-If the builder's line had listed docs, the default owner would stay the scribe, and the scribe would update docs and the changelog before handing the item on.
+If the builder's line had listed docs, the orchestrator would update the docs and the changelog before marking the item `done`.
 
 ## 7. Archive it
 
