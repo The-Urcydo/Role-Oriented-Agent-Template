@@ -113,11 +113,18 @@ The description is capped at 140 characters. The orchestrator never posts this s
 stale; the reviewer reads the new head and posts a new status. For a blocking finding, the reviewer
 posts `state=failure` or leaves the status absent.
 
-The tier is computed from the diff. The guard computes the same floor from the changed files: a
-sensitive path or a deletion, or more than 300 changed lines, needs Tier 2; a non-Markdown file or
-more than 50 changed lines needs at least Tier 1, so Tier 0 is Markdown-only. It refuses a status
-below that floor. The list of sensitive paths is `.github/sensitive-paths.txt`, read from trusted
-`main`.
+The tier is computed from the diff. Run the review-tier tool to get it and the reasons:
+```
+python3 template/tools/review_tier.py --base origin/main --sensitive .github/sensitive-paths.txt
+```
+The guard computes the same floor from GitHub's changed files: a sensitive path, a deleted or renamed
+file (a rename is a deletion plus an addition, and both paths are matched), or more than 300 changed
+lines needs Tier 2; a non-Markdown file (the old path of a rename or copy counts too) or more than 50
+changed lines needs at least Tier 1, so Tier 0 is Markdown-only. It refuses a status below that floor.
+The list of sensitive paths is `.github/sensitive-paths.txt`, read from trusted `main` by the guard and
+from the working tree by the tool. A parity test in `tests/test_merge_guard.py` feeds both the same
+files and lists, so they agree. The one known difference: a binary file counts as over 300 lines in
+the tool, and GitHub gives the guard no line count for it, so the tool is the stricter.
 
 The orchestrator merges through the guard:
 ```

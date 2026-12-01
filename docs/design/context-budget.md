@@ -30,6 +30,8 @@ Base is `dfe2961a6a8811e827b2d1ef9daea5220cc876ae`. The signed change from the f
 
 The separate generated-root grant pointer is projected to add 154 B, for 13,498 B if other inputs stay fixed. Measure the resulting tree when that change lands.
 
+Four-role roster ([ADR 0018](../decisions/0018-fold-the-harness-into-four-roles.md)): the same probe on the tree that folds the harness into four roles measures **14,604 B**: root `AGENTS.md` 4,827 B, `agents/README.md` 4,370 B, 13 source skill descriptions 3,017 B and the builder charter 2,390 B. The tree before it measured 14,234 B with the same method (13 skills; the table above counts 11), already above the ceiling, so the roster change adds 370 B. Keeping or raising the ceiling is the owner's decision. The roster has four charters now; "all eight charters" above measures the earlier roster.
+
 ### Reproduce
 
 Use Python 3.13 and Copier 9.19.1. Set `source` to a clean checkout of the frozen predecessor at `29fe0f3d9ebe3d8b519b802b1712f3d5dc44650f` or the selected template commit at `HEAD`. Use a fresh destination `probe` outside that checkout. The historical probe passed a different description key, so the template rendered its default placeholder. Pass the effective value explicitly.
