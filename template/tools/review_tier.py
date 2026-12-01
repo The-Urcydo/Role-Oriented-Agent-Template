@@ -104,6 +104,12 @@ def _is_markdown(path: str) -> bool:
 
 
 # --------------------------------------------------------------------- tier
+def _names(names: list[str], limit: int = 6) -> str:
+    """The first few names, then a count: a reason stays one readable line (the full lists are in the JSON)."""
+    shown = ", ".join(names[:limit])
+    return shown + (f" and {len(names) - limit} more" if len(names) > limit else "")
+
+
 def compute_tier(changes: list[Change], patterns: list[str]) -> dict:
     """The minimum tier of a set of changed files, with the facts behind it. Pure: no git, no files."""
     lines = sum(c.added + c.deleted for c in changes if not c.binary)
@@ -120,21 +126,21 @@ def compute_tier(changes: list[Change], patterns: list[str]) -> dict:
     if lines > TIER_TWO_LINES:
         reasons.append(f"{lines} changed lines (Tier 2 above {TIER_TWO_LINES})")
     if binary:
-        reasons.append(f"binary file counted as over the {TIER_TWO_LINES}-line limit: {', '.join(binary)}")
+        reasons.append(f"binary file counted as over the {TIER_TWO_LINES}-line limit: {_names(binary)}")
     if sensitive:
-        reasons.append(f"sensitive path: {', '.join(sensitive)}")
+        reasons.append(f"sensitive path: {_names(sensitive)}")
     if deleted:
-        reasons.append(f"deleted file: {', '.join(deleted)}")
+        reasons.append(f"deleted file: {_names(deleted)}")
     if renamed:
         reasons.append("renamed file (a deletion plus an addition): "
-                       + ", ".join(f"{r['from']} -> {r['to']}" for r in renamed))
+                       + _names([f"{r['from']} -> {r['to']}" for r in renamed]))
     tier = 2 if reasons else 0
     if not tier:
         if lines > TIER_ONE_LINES:
             reasons.append(f"{lines} changed lines (Tier 1 above {TIER_ONE_LINES})")
             tier = 1
         if non_markdown:
-            reasons.append(f"file that is not Markdown: {', '.join(non_markdown)}")
+            reasons.append(f"file that is not Markdown: {_names(non_markdown)}")
             tier = 1
     return {
         "tier": tier, "lines": lines, "files": len(changes), "binary": binary, "sensitive": sensitive,

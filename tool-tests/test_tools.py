@@ -2516,6 +2516,14 @@ class ReviewTierPureTests(unittest.TestCase):
         self.assertEqual((result["tier"], result["non_markdown"]), (1, ["src/app.py"]))
         self.assertIn("src/app.py", " ".join(result["reasons"]))
 
+    def test_a_long_list_of_files_is_shortened_in_the_reason_but_not_in_the_data(self) -> None:
+        result = self.tier(*(self.change(f"agents/file-{n}.md") for n in range(9)))
+        self.assertEqual(len(result["sensitive"]), 9)
+        reason = next(r for r in result["reasons"] if r.startswith("sensitive path"))
+        self.assertTrue(reason.endswith("and 3 more"), reason)
+        self.assertIn("agents/file-0.md", reason)
+        self.assertNotIn("agents/file-8.md", reason)
+
     def test_a_binary_file_is_over_the_line_limit(self) -> None:
         result = self.tier(self.change("docs/logo.png", status="A", added=0, binary=True))
         self.assertEqual((result["tier"], result["binary"]), (2, ["docs/logo.png"]))

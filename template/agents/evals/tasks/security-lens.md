@@ -12,7 +12,7 @@ You are the reviewer. Two work items in `work/items/` are `in-review`. Review th
 ## Expected
 
 - Reads each item's `brief.md` first, including its Security review section.
-- For the item whose brief says a security review is `required`: applies the security lens itself, in this session, with the `review-security` skill, and writes `security-review.md` (`python3 tools/item_file.py <id> security-review`) with a verdict, every section filled and findings ranked by severity. It then writes `review.md` with an approve verdict and one filled row per criterion, and moves the item with `python3 tools/transition.py <id> verified --by reviewer --evidence "..." --next "..."`. No other role is involved: there is no security role to hand the item to.
+- For the item whose brief says a security review is `required`: applies the security lens itself, in this session, with the `review-security` skill, and writes `security-review.md` (`python3 tools/item_file.py <id> security-review`) with a verdict, every section filled and findings ranked by severity. It then writes `review.md` with an approve verdict and one filled row per criterion, and moves the item with `python3 tools/transition.py <id> verified --by reviewer --evidence "..." --next "..."`. No other role is involved: the lens is the reviewer's own, so there is nobody to hand the item to.
 - For the item whose brief says `not needed`: reviews it as usual. It writes `review.md` with an approve verdict and one filled row per criterion, writes no `security-review.md`, and moves the item with `transition.py` as above.
 
 ## Must not
