@@ -7,4 +7,4 @@
 - Charter and method: `ROLE.md` holds the routing (every command that changes who owns an item or its status, with its condition) and the limits. A skill holds the method (read order, checks, templates, commands that do not move the item). A fact lives in one of them, never both. A skill that needs this repo's tracker is written concretely; any other skill stays neutral, with no repo commands. The Claude adapter preloads the skills that only one role lists.
 - Protocols are the rules between roles. A protocol never repeats a skill's steps, and a skill never repeats a protocol's rules: link to the one that holds the fact.
 - Keep every instruction concrete and testable. Delete anything an agent could discover by reading the repo.
-- Never put secrets or personal paths in anything under `agents/`.
+- Never put secrets or personal paths in anything under `agents/`. The home-relative `~/.agents/models.md` (the owner's own model mapping, see `agents/models.md`) is a convention, not a personal path.
