@@ -35,29 +35,38 @@ if sys.version_info < MIN_PYTHON:
 
 TOOLS_DIR = Path(__file__).resolve().parent
 
-# --- work-item state machine (single source of truth; protocol doc mirrors it) ---
-STATUSES = ("draft", "planned", "in-progress", "in-review", "verified", "done", "blocked", "stale", "canceled")
+# --- work-item state machine (single source of truth; agents/protocols/lifecycle.md mirrors it) ---
+STATUSES = ("todo", "doing", "review", "done", "blocked", "canceled")
 TRANSITIONS: dict[str, set[str]] = {
-    "draft": {"planned", "blocked", "canceled"},
-    "planned": {"in-progress", "blocked", "draft", "canceled"},
-    "in-progress": {"in-review", "blocked", "planned", "canceled"},
-    "in-review": {"verified", "in-progress", "blocked", "draft", "canceled"},
-    "verified": {"done", "in-progress", "canceled"},
-    "blocked": {"draft", "planned", "in-progress", "canceled"},
-    "stale": {"draft", "planned", "in-progress", "in-review", "canceled"},
+    "todo": {"doing", "blocked", "canceled"},
+    "doing": {"review", "todo", "blocked", "canceled"},
+    "review": {"done", "doing", "todo", "blocked", "canceled"},
+    "blocked": {"todo", "doing", "canceled"},
     "done": set(),
     "canceled": set(),
 }
-NEEDS_EVIDENCE = {"in-review", "verified", "done"}
-# Who acts next by default after a transition (mirrored in agents/protocols/handoff.md).
+# An item in one of these is still in flight. `done` and `canceled` are final and wait to be archived.
+ACTIVE_STATUSES = ("todo", "doing", "review", "blocked")
+NEEDS_EVIDENCE = {"review", "done"}
+# Who acts next by default after a transition (mirrored in agents/README.md and agents/protocols/lifecycle.md).
 DEFAULT_OWNER = {
-    "draft": "orchestrator", "planned": "builder", "in-progress": "builder", "in-review": "reviewer",
-    "verified": "orchestrator", "done": "orchestrator", "blocked": "orchestrator", "stale": "orchestrator",
-    "canceled": "orchestrator",
+    "todo": "orchestrator", "doing": "builder", "review": "reviewer", "done": "orchestrator",
+    "blocked": "orchestrator", "canceled": "orchestrator",
 }
+# The review tier recorded on `done` (tools/review_tier.py computes the minimum from the diff).
+REVIEW_TIERS = (0, 1, 2)
+# A tier at or above this needs a reviewer who is not the builder.
+INDEPENDENT_TIER = 1
+# Stale is computed, never stored: an active item whose `updated` is older than this gets a note from check.py.
 STALE_DAYS = 14
-STALE_REWARN_DAYS = 30
 DONE_ARCHIVE_DAYS = 7
+# memory/: one fact per file. `type` is one of these (memory/README.md says what each is for).
+MEMORY_TYPES = ("project", "decision", "reference", "feedback")
+MEMORY_DIR = "memory"
+MEMORY_INDEX = "MEMORY.md"
+FACT_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+# What `--agent` records: "<vendor>/<model>", no spaces.
+AGENT_RE = re.compile(r"^[^\s/]+/\S+$")
 
 DOC_TYPES = ("tutorial", "how-to", "reference", "explanation", "decision", "index", "meta")
 DOC_STATUSES = ("placeholder", "draft", "active", "deprecated", "generated")
@@ -688,7 +697,7 @@ ITEM_ID_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$")
 class Item:
     id: str
     path: Path
-    handoff: Path
+    record: Path  # the file whose front matter is the item's record: brief.md in a folder, the item file when light
     light: bool
 
 
@@ -700,9 +709,22 @@ def iter_items(root: Path) -> Iterator[Item]:
         if p.name.startswith((".", "_")) or p.name.lower() == "readme.md":
             continue
         if p.is_dir():
-            yield Item(p.name, p, p / "handoff.md", False)
+            yield Item(p.name, p, p / "brief.md", False)
         elif p.suffix == ".md":
             yield Item(p.stem, p, p, True)
+
+
+def legacy_handoff(item: Item) -> bool:
+    """True for a full item folder that still holds handoff.md, the record file of the earlier lifecycle."""
+    return not item.light and (item.path / "handoff.md").is_file()
+
+
+def legacy_handoff_fix(item: Item) -> str:
+    """The one-line manual fix for an item folder left over from the earlier lifecycle (no automatic migration)."""
+    return (
+        f"{item.id}/handoff.md is the earlier item record: move its front matter (the block between the --- lines) to the "
+        f"top of {item.id}/brief.md, use the statuses {', '.join(STATUSES)}, then delete handoff.md"
+    )
 
 
 def find_item(root: Path, query: str) -> Item:

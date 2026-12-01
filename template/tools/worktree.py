@@ -104,7 +104,7 @@ def _resolve_item(root: Path, query: str) -> tuple[str, Path]:
     """Find an item in the main checkout or, failing that, in a registered worktree."""
     try:
         item = find_item(root, query)
-        return item.id, item.handoff
+        return item.id, item.record
     except LookupError as original:
         prefix = "refs/heads/item/"
         matches: list[tuple[str, Path]] = []
@@ -123,10 +123,10 @@ def _resolve_item(root: Path, query: str) -> tuple[str, Path]:
             raise original
         item_id, wt_path = candidates[0]
         items = wt_path / "work" / "items"
-        handoff = items / item_id / "handoff.md"
-        if not handoff.exists() and (items / f"{item_id}.md").exists():
-            handoff = items / f"{item_id}.md"
-        return item_id, handoff
+        record = items / item_id / "brief.md"
+        if not record.exists() and (items / f"{item_id}.md").exists():
+            record = items / f"{item_id}.md"
+        return item_id, record
 
 
 def create_for_id(root: Path, item_id: str, custom_path: str | None = None) -> Path:
@@ -160,10 +160,10 @@ def discard(root: Path, item_id: str) -> None:
 
 
 def remove(root: Path, query: str, force: bool = False) -> str:
-    item_id, handoff = _resolve_item(root, query)
-    status = str(read_fm(handoff).get("status") or "") if handoff.exists() else ""
-    if not force and status not in ("done", "canceled", "verified"):
-        raise ValueError(f"{item_id} is '{status}'; only verified, done or canceled items should have their worktree removed (pass --force to override)")
+    item_id, record = _resolve_item(root, query)
+    status = str(read_fm(record).get("status") or "") if record.exists() else ""
+    if not force and status not in ("done", "canceled"):
+        raise ValueError(f"{item_id} is '{status}'; only done or canceled items should have their worktree removed (pass --force to override)")
     wt_path = registered_worktree(root, item_id)
     if wt_path is None:
         raise ValueError(f"no registered worktree for branch {branch_name(item_id)}")

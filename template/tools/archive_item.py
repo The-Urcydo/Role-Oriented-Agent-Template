@@ -4,8 +4,10 @@
 Usage:
   python3 tools/archive_item.py <item-id>          archive one item (must be `done` or `canceled`)
   python3 tools/archive_item.py --sweep [--dry-run]
-        - archive every `done` or `canceled` item last updated more than DONE_ARCHIVE_DAYS ago
-        - mark active items not updated for STALE_DAYS as `stale` (owner -> orchestrator)
+        archive every `done` or `canceled` item last updated more than DONE_ARCHIVE_DAYS ago
+
+A sweep never rewrites an item. Idle items are not a status: check.py notes every active item that has not been
+updated for STALE_DAYS.
 
 Archived items move to work/archive/<year>/ (moved, never deleted; git keeps history).
 """
@@ -19,17 +21,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sync_indexes  # noqa: E402
 from _lib import (  # noqa: E402
-    DONE_ARCHIVE_DAYS, STALE_DAYS, FrontMatterError, file_lock, find_item, iter_items, parse_date,
-    parse_front_matter, read_text, repo_root, set_fm_value, today, write_text, yaml_scalar,
+    DONE_ARCHIVE_DAYS, FrontMatterError, file_lock, find_item, iter_items, legacy_handoff, legacy_handoff_fix,
+    parse_date, parse_front_matter, read_text, repo_root, today,
 )
 
-ACTIVE = {"draft", "planned", "in-progress", "in-review", "blocked"}
 ARCHIVABLE = {"done", "canceled"}
 
 
 def _fm(item):
     try:
-        fm, _ = parse_front_matter(read_text(item.handoff)) if item.handoff.exists() else (None, "")
+        fm, _ = parse_front_matter(read_text(item.record)) if item.record.exists() else (None, "")
     except FrontMatterError:
         return {}
     return fm or {}
@@ -46,30 +47,24 @@ def archive(root: Path, item) -> str:
     return f"archived {item.id} -> {dest.relative_to(root).as_posix()}"
 
 
-def mark_stale(item) -> None:
-    text = read_text(item.handoff)
-    old_next = str(_fm(item).get("next_action", "")).strip()
-    text = set_fm_value(text, "status", "stale")
-    text = set_fm_value(text, "owner_role", "orchestrator")
-    text = set_fm_value(text, "next_action", yaml_scalar(f"Re-triage (idle {STALE_DAYS}+ days). Was: {old_next}"))
-    text = set_fm_value(text, "updated", today().isoformat())
-    write_text(item.handoff, text)
+def _refuse_legacy(items) -> None:
+    """An item folder from the earlier lifecycle has its record in handoff.md: say how to move it, never skip it."""
+    problems = [legacy_handoff_fix(i) for i in items if legacy_handoff(i) and not _fm(i)]
+    if problems:
+        raise ValueError("\n".join(problems))
 
 
 def sweep(root: Path, dry: bool) -> list[str]:
     log: list[str] = []
-    for item in list(iter_items(root)):
+    items = list(iter_items(root))
+    _refuse_legacy(items)
+    for item in items:
         fm = _fm(item)
         status, updated = str(fm.get("status", "")), parse_date(fm.get("updated"))
         if updated is None:
             continue
-        age = (today() - updated).days
-        if status in ARCHIVABLE and age > DONE_ARCHIVE_DAYS:
+        if status in ARCHIVABLE and (today() - updated).days > DONE_ARCHIVE_DAYS:
             log.append(f"would archive {item.id}" if dry else archive(root, item))
-        elif status in ACTIVE and age > STALE_DAYS:
-            if not dry:
-                mark_stale(item)
-            log.append(f"{'would mark' if dry else 'marked'} {item.id} stale ({age} days idle)")
     return log
 
 
@@ -86,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
                 log = sweep(root, args.dry_run)
             elif args.item:
                 item = find_item(root, args.item)
+                _refuse_legacy([item])
                 status = _fm(item).get("status")
                 if status not in ARCHIVABLE:
                     print(f"error: {item.id} is '{status}', only done or canceled items can be archived", file=sys.stderr)
@@ -95,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
                 ap.error("give an item id or --sweep")
             if not args.dry_run:
                 sync_indexes.write_outputs(root)
-    except (LookupError, FileExistsError) as exc:
+    except (LookupError, FileExistsError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     print("\n".join(log) if log else "nothing to do")

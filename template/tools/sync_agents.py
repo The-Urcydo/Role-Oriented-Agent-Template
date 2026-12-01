@@ -79,7 +79,7 @@ def _role_description(role: str, fm: dict) -> str:
     when = fm.get("use_when")
     if isinstance(when, str) and when.strip():
         return f"{mission} Use when {' '.join(when.split()).rstrip('. ')}."
-    return f"{mission} Use when a work item's handoff owner_role is {role}."
+    return f"{mission} Use when a work item's owner_role is {role}."
 
 
 def _preloadable_skills(root: Path) -> dict[str, list[str]]:
@@ -146,7 +146,7 @@ def _role_brief(role: str, fm: dict, body: str, owned: list[str]) -> list[str]:
     return [
         f"You are the **{role}** role for this repository.",
         "",
-        f"Before acting, read `AGENTS.md`, your charter `agents/roles/{role}/ROLE.md`, and `agents/protocols/handoff.md`.",
+        f"Before acting, read `AGENTS.md`, your charter `agents/roles/{role}/ROLE.md`, and `agents/protocols/lifecycle.md`.",
         "",
         f"- Reads: {lst('reads')}",
         f"- Folders and files you exclusively own: {folders}",

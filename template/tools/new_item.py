@@ -5,8 +5,9 @@ Usage:
   python3 tools/new_item.py <slug words...> [--title "Human title"] [--light]
                             [--owner ROLE] [--status STATUS] [--worktree]
 
-Full item  -> work/items/<date>-<slug>/{handoff.md, brief.md}   (other files are added by the role that owns them)
-Light item -> work/items/<date>-<slug>.md                        (one file; for tasks under ~an hour)
+Full item  -> work/items/<date>-<slug>/brief.md   (the brief and the item's record; other files are added by the role that owns them)
+Light item -> work/items/<date>-<slug>.md          (one file, brief and record; for tasks under ~an hour)
+The item starts in `todo`, owned by the orchestrator, who writes the brief; the builder picks it up with `doing`.
 """
 from __future__ import annotations
 
@@ -33,11 +34,10 @@ def _prepare(root: Path, slug: str, owner: str | None, status: str, light: bool)
     roles = load_roles(root)
     if roles and owner not in roles:
         raise ValueError(f"unknown role '{owner}'; roles: {', '.join(sorted(roles))}")
-    tpl_dir = root / "work" / "_templates"
-    handoff_tpl = tpl_dir / ("light-item.md" if light else "handoff.md")
-    if not handoff_tpl.exists():
-        raise FileNotFoundError(f"missing template {handoff_tpl.relative_to(root)}")
-    return slug, owner, handoff_tpl
+    tpl = root / "work" / "_templates" / ("light-item.md" if light else "brief.md")
+    if not tpl.exists():
+        raise FileNotFoundError(f"missing template {tpl.relative_to(root)}")
+    return slug, owner, tpl
 
 
 def allocate_id(root: Path, slug: str) -> str:
@@ -56,8 +56,7 @@ def allocate_id(root: Path, slug: str) -> str:
 
 def create(root: Path, slug: str, title: str | None, light: bool, owner: str | None, status: str,
            item_id: str | None = None) -> Path:
-    slug, owner, handoff_tpl = _prepare(root, slug, owner, status, light)
-    tpl_dir = root / "work" / "_templates"
+    slug, owner, tpl = _prepare(root, slug, owner, status, light)
     with file_lock(root, "items"):
         existing = {i.id for i in iter_items(root)}
         if item_id is None:
@@ -77,16 +76,8 @@ def create(root: Path, slug: str, title: str | None, light: bool, owner: str | N
             "__STATUS__": status,
         }
         items = root / "work" / "items"
-        if light:
-            target = items / f"{item_id}.md"
-            write_text(target, apply_tokens(read_text(handoff_tpl), tokens))
-        else:
-            folder = items / item_id
-            target = folder / "handoff.md"
-            write_text(target, apply_tokens(read_text(handoff_tpl), tokens))
-            brief_tpl = tpl_dir / "brief.md"
-            if brief_tpl.exists():
-                write_text(folder / "brief.md", apply_tokens(read_text(brief_tpl), tokens))
+        target = items / f"{item_id}.md" if light else items / item_id / "brief.md"
+        write_text(target, apply_tokens(read_text(tpl), tokens))
         sync_indexes.write_outputs(root)
     return target
 
@@ -97,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--title")
     ap.add_argument("--light", action="store_true", help="single-file item")
     ap.add_argument("--owner", help="role that acts first (default depends on status)")
-    ap.add_argument("--status", default="draft", help="initial status (default: draft)")
+    ap.add_argument("--status", default="todo", help="initial status (default: todo)")
     ap.add_argument("--worktree", action="store_true", help="also create a sibling git worktree on branch item/<id>")
     args = ap.parse_args(argv)
     root = repo_root()
