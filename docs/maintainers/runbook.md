@@ -114,9 +114,10 @@ stale; the reviewer reads the new head and posts a new status. For a blocking fi
 posts `state=failure` or leaves the status absent.
 
 The tier is computed from the diff. The guard computes the same floor from the changed files: a
-sensitive path or a deletion, or more than 300 changed lines, needs Tier 2; more than 50 changed lines
-needs at least Tier 1. It refuses a status below that floor. The list of sensitive paths is
-`.github/sensitive-paths.txt`, read from trusted `main`.
+sensitive path or a deletion, or more than 300 changed lines, needs Tier 2; a non-Markdown file or
+more than 50 changed lines needs at least Tier 1, so Tier 0 is Markdown-only. It refuses a status
+below that floor. The list of sensitive paths is `.github/sensitive-paths.txt`, read from trusted
+`main`.
 
 The orchestrator merges through the guard:
 ```

@@ -24,11 +24,11 @@ scaffold described in [ADR 0004](../decisions/0004-organize-docs-by-audience-and
   of that rule must agree. [Governance tests](../../tests/test_repo_governance.py) detect drift.
 - **Review.** Keep one topic per pull request, branched from `main`. Follow the
   [pull request template](../../.github/pull_request_template.md). Compute the tier from the diff:
-  Tier 0 (at most 50 changed lines, docs or text only, no sensitive path) is the builder's
-  self-check; Tier 1 (at most 300 lines) needs an independent reviewer in a fresh context; Tier 2
-  (more than 300 lines or any sensitive path) needs a reviewer from a different vendor plus a
-  security lens. The orchestrator may raise a tier, never lower it. The reviewer posts `agent-review`
-  on the exact head with the tier and reviewer named. A push makes that status stale.
+  Tier 0 (at most 50 changed lines, Markdown only, no sensitive path) is the builder's self-check;
+  Tier 1 (at most 300 lines, or any short non-Markdown change) needs an independent reviewer in a
+  fresh context; Tier 2 (more than 300 lines or any sensitive path) needs a reviewer from a different
+  vendor plus a security lens. The orchestrator may raise a tier, never lower it. The reviewer posts
+  `agent-review` on the exact head with the tier and reviewer named. A push makes that status stale.
 - **Findings.** Blocking: red CI, a spec mismatch, a security issue, data loss or a broken contract.
   A minor finding is fixed in the same pull request if it takes one round; otherwise it is filed to
   the inbox. Six fix loops, then escalate.
@@ -39,10 +39,14 @@ scaffold described in [ADR 0004](../decisions/0004-organize-docs-by-audience-and
   `Delegated-under: ADR-0017`. If `main` breaks after a merge, an agent may open and merge a revert
   under the same gate. The owner is notified only on failure.
 - **Owner decisions.** The owner keeps GitHub settings and rulesets, organization settings, and
-  security-risk acceptance that depends on those settings. Decision records, `CODEOWNERS`, the harness
-  files and every other tracked file are accepted by merging their pull request through the Tier 2
-  gate. Tags, releases, secrets, billing, visibility, licensing and deletion follow the agent's
-  credentials and the host's rules, not a separate approval.
+  security-risk acceptance that depends on those settings. Irreversible actions need an explicit owner
+  request, quoted with the date, in the pull request or the session: deleting or archiving a
+  repository, changing visibility, force-pushing or deleting a protected branch, deleting tags or
+  releases, publishing a release, creating or rotating secrets or tokens, changing rulesets or
+  organization settings, and deleting data outside git history. An ordinary merge is not irreversible:
+  a merge commit can be reverted, and it stays automated through the Tier 2 gate. Decision records,
+  `CODEOWNERS`, the harness files and every other tracked file are accepted by merging their PR
+  through that gate.
 
 ## Harness
 

@@ -335,7 +335,8 @@ def test_the_policy_record_is_read_from_origin_main(tmp_path):
 def test_the_sensitive_path_config_lists_the_required_prefixes():
     prefixes = {line.split("#", 1)[0].strip() for line in SENSITIVE_PATHS.splitlines()}
     for required in ("AGENTS.md", "CLAUDE.md", "template/AGENTS.md.jinja", "template/agents/",
-                     ".github/", "copier.yml", "template/tools/", "docs/decisions/"):
+                     "template/**/AGENTS.md", ".github/", "copier.yml", "template/tools/",
+                     "docs/decisions/", "tests/", "requirements-dev.txt", "pytest.ini"):
         assert required in prefixes, f"{required} is missing from .github/sensitive-paths.txt"
 
 
@@ -624,7 +625,7 @@ def test_the_at_floor_tier_passes(tmp_path):
     )
     result = run_guard(tmp_path, scenario)
     assert result.code == 0, result.err
-    assert "tier floor: 1 (100 changed lines, 0 sensitive file(s))" in result.out
+    assert "tier floor: 1 (100 changed lines, 0 sensitive file(s), 0 non-markdown file(s))" in result.out
 
 
 def test_the_fifty_line_boundary_stays_tier_zero(tmp_path):
@@ -634,7 +635,28 @@ def test_the_fifty_line_boundary_stays_tier_zero(tmp_path):
     )
     result = run_guard(tmp_path, scenario)
     assert result.code == 0, result.err
-    assert "tier floor: 0 (50 changed lines, 0 sensitive file(s))" in result.out
+    assert "tier floor: 0 (50 changed lines, 0 sensitive file(s), 0 non-markdown file(s))" in result.out
+
+
+def test_a_non_markdown_file_floors_at_tier_one(tmp_path):
+    scenario = build_scenario(
+        files=("tools/check.py",),
+        file_objects=[changed_file(name="tools/check.py")],
+        statuses=[agent_review(description="tier=0 reviewer=anthropic/claude-opus-4.5")],
+    )
+    assert_refused(run_guard(tmp_path, scenario, files=("tools/check.py",)),
+                   "the agent-review tier 0 is below the computed floor 1")
+
+
+def test_a_non_markdown_file_at_tier_one_passes(tmp_path):
+    scenario = build_scenario(
+        files=("tools/check.py",),
+        file_objects=[changed_file(name="tools/check.py")],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    result = run_guard(tmp_path, scenario, files=("tools/check.py",))
+    assert result.code == 0, result.err
+    assert "tier floor: 1 (1 changed lines, 0 sensitive file(s), 1 non-markdown file(s))" in result.out
 
 
 def test_the_three_hundred_line_boundary_stays_tier_one(tmp_path):
@@ -644,7 +666,7 @@ def test_the_three_hundred_line_boundary_stays_tier_one(tmp_path):
     )
     result = run_guard(tmp_path, scenario)
     assert result.code == 0, result.err
-    assert "tier floor: 1 (300 changed lines, 0 sensitive file(s))" in result.out
+    assert "tier floor: 1 (300 changed lines, 0 sensitive file(s), 0 non-markdown file(s))" in result.out
 
 
 def test_more_than_three_hundred_lines_forces_tier_two(tmp_path):
@@ -674,7 +696,17 @@ def test_a_sensitive_path_at_tier_two_passes(tmp_path):
     )
     result = run_guard(tmp_path, scenario, files=("AGENTS.md",))
     assert result.code == 0, result.err
-    assert "tier floor: 2 (1 changed lines, 1 sensitive file(s))" in result.out
+    assert "tier floor: 2 (1 changed lines, 1 sensitive file(s), 0 non-markdown file(s))" in result.out
+
+
+def test_a_nested_template_agents_file_forces_tier_two(tmp_path):
+    scenario = build_scenario(
+        files=("template/docs/AGENTS.md",),
+        file_objects=[changed_file(name="template/docs/AGENTS.md")],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    assert_refused(run_guard(tmp_path, scenario, files=("template/docs/AGENTS.md",)),
+                   "the agent-review tier 1 is below the computed floor 2")
 
 
 def test_a_deleted_file_forces_tier_two(tmp_path):

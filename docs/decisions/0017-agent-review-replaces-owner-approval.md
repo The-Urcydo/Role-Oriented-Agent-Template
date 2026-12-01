@@ -77,9 +77,12 @@ self-check in its own session.
 
 | Tier | When | Review | Who posts `agent-review` |
 |---|---|---|---|
-| 0 | At most 50 changed lines, docs or text only, no sensitive path | Builder self-check and CI; no independent review | The builder, with `tier=0` |
-| 1 | At most 300 changed lines, no sensitive path | Independent reviewer in a fresh context, same vendor as the builder | The reviewer, with `tier=1` |
+| 0 | At most 50 changed lines, Markdown only, no sensitive path | Builder self-check and CI; no independent review | The builder, with `tier=0` |
+| 1 | At most 300 changed lines, no sensitive path, or any short non-Markdown change | Independent reviewer in a fresh context, same vendor as the builder | The reviewer, with `tier=1` |
 | 2 | More than 300 changed lines, or any sensitive path | Reviewer from a different vendor than the builder, plus a security lens | The reviewer, with `tier=2` |
+
+Tier 0 requires every changed file to end in `.md`. A non-Markdown file floors the tier at 1 even
+when the diff is short.
 
 Sensitive paths are listed in [`.github/sensitive-paths.txt`](../../.github/sensitive-paths.txt). The
 guard reads the list from trusted main; the review-tier tool reuses the same file. It covers the
@@ -108,11 +111,17 @@ The owner keeps GitHub settings and rulesets, organization settings, and securit
 that depends on those settings. Agents cannot change them with their repository credentials, so they
 are not an approval gate that a review can satisfy.
 
-There is no other reserved category. Decision records, `.github/CODEOWNERS`, the harness files and
-every other tracked file are accepted by merging their pull request through the Tier 2 gate. Tags,
-releases, secrets, billing, visibility, licensing and deletion are not separate policy exceptions:
-an agent may take such an action only when its credentials and the host's rules allow it, and the
-action still follows the repository's review gate.
+Irreversible actions need an explicit owner request recorded in the pull request or the session,
+quoted with the date. Irreversible actions include at least: deleting or archiving a repository,
+changing repository visibility, force-pushing or deleting a protected branch, deleting tags or
+releases, publishing a release, creating, rotating or deleting secrets or tokens, changing rulesets
+or organization settings, and deleting data outside git history.
+
+Ordinary merges are not irreversible for this rule. A merge commit can be reverted, and an ordinary
+merge stays fully automated through the Tier 2 gate.
+
+Decision records, `.github/CODEOWNERS`, the harness files and every other tracked file are accepted
+by merging their pull request through that gate. They are not separately reserved.
 
 Only the owner can change a ruleset. The guard reads GitHub state; it cannot widen its own authority.
 The owner changes `protect-main` after this record merges: zero required approvals, no Code Owner

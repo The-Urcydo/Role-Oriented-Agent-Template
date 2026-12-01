@@ -17,12 +17,13 @@ The human owner sets direction and policy. Agents implement, review and merge un
 
 ## Hard rules
 1. Never push to `main`, never force-push. An agent merges only through `.github/scripts/merge_guarded.sh`, and only when `ci-gate` and the `agent-review` commit status on the exact head are green, using a merge commit pinned to that head (no squash, no rebase). Only a head branch in this repository is eligible; a fork never is. The policy and its review tiers are [ADR 0017](docs/decisions/0017-agent-review-replaces-owner-approval.md). The owner changes rulesets and other settings; when the guard refuses, leave the merge to the owner.
+   - Irreversible actions need the owner's explicit request, quoted with the date, in the PR or the session. An ordinary merge is not irreversible: a merge commit can be reverted, and the Tier 2 gate covers it.
 2. One topic per PR, branched from `main`, not stacked. The description lists what changed, the evidence (commands and results) and the decisions only the owner can make.
 3. Changes to the agent harness are Tier 2: `template/agents/`, `template/AGENTS.md.jinja`, this file, `CLAUDE.md`, `.github/CODEOWNERS`, `.github/scripts/merge_guarded.sh`, `.github/workflows/` (all workflows) and `.github/dependabot.yml`.
    - Tier 2 needs a reviewer from a different vendor than the builder, plus a security lens. The reviewer posts `agent-review` on the exact head with the tier and reviewer named; see ADR 0017.
    - `.github/CODEOWNERS` names the accounts, but the repository policy no longer requires an owner approval. The owner changes the ruleset that currently requires Code Owner review.
    - A push after `agent-review` makes it stale: the reviewer posts a new status for the new head before a merge.
-4. Any other PR gets the review its computed tier requires (ADR 0017): Tier 0 is the builder's self-check, Tier 1 an independent reviewer in a fresh context, Tier 2 a reviewer from a different vendor plus a security lens. The reviewer posts the `agent-review` commit status on the exact head. A builder never reviews its own work above Tier 0. The tier comes from the diff; the orchestrator may raise it, never lower it.
+4. Any other PR gets the review its computed tier requires (ADR 0017): Tier 0 is the builder's self-check for Markdown-only changes, Tier 1 an independent reviewer in a fresh context, Tier 2 a reviewer from a different vendor plus a security lens. The reviewer posts the `agent-review` commit status on the exact head. A builder never reviews its own work above Tier 0. The tier comes from the diff; the orchestrator may raise it, never lower it.
 5. Everything under `template/` ships to every generated project: keep this repo's own notes out of it. This repo's ADRs live in `docs/decisions/` and never ship: take the next number from `main` and check open PRs for the same number first.
 6. New workflows set `permissions` and pin actions to commit SHAs.
 
