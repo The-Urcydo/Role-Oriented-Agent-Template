@@ -9,6 +9,7 @@ Lists compared (derived from the files, never hard-coded here):
   protected paths the path lines of CODEOWNERS, AGENTS.md rule 3
   path kinds      a CODEOWNERS line ending in / must name a directory, and one without must name a file
   CI check names  .github/workflows/test.yml and the constants below
+  merge gates     AGENTS.md, the maintainer notes, the policy record and the guard
 
 The ruleset itself lives in GitHub, not in this repo, so it cannot be read here. The constants
 below record the names it requires.
@@ -21,7 +22,6 @@ from __future__ import annotations
 import functools
 import re
 import shutil
-import stat
 from pathlib import Path
 
 import pytest
@@ -32,13 +32,11 @@ ROOT = Path(__file__).resolve().parents[1]
 CODEOWNERS = ".github/CODEOWNERS"
 CI = ".github/workflows/test.yml"
 RULES = "AGENTS.md"
-DECISION_RECORDS = "docs/decisions"
-GUARD_RECORD_NAME = re.compile(r"[0-9]{4}-delegate-merges-under-a-guard\.md")
 DECISIONS = "docs/maintainers/decisions.md"
 RUNBOOK = "docs/maintainers/runbook.md"
+POLICY_RECORD = "docs/decisions/0017-agent-review-replaces-owner-approval.md"
 GUARD_SCRIPT = ".github/scripts/merge_guarded.sh"
-GOVERNANCE_FILES = [CODEOWNERS, CI, RULES, DECISIONS, RUNBOOK, GUARD_SCRIPT]
-END_DATE = "2027-02-17"
+GOVERNANCE_FILES = [CODEOWNERS, CI, RULES, DECISIONS, RUNBOOK, POLICY_RECORD, GUARD_SCRIPT]
 
 # The ruleset `protect-main` requires `ci-gate`; this set must track test.yml. If a check below fails
 # because the job names changed, change the ruleset (GitHub settings) first or together with the workflow.
@@ -68,29 +66,6 @@ def check(fn):
 
 
 # --- readers -----------------------------------------------------------------------------------
-
-def resolve_guard_record(root: Path) -> str:
-    """Relative path of the unique regular file with the guarded-merge record slug."""
-    try:
-        matches = sorted(path for path in (root / DECISION_RECORDS).iterdir()
-                         if GUARD_RECORD_NAME.fullmatch(path.name))
-    except OSError as exc:
-        raise GovernanceError(f"{DECISION_RECORDS} cannot be read: {exc}") from exc
-    if not matches:
-        raise GovernanceError(f"{DECISION_RECORDS} has no guarded-merge decision record")
-    if len(matches) > 1:
-        paths = ", ".join(path.relative_to(root).as_posix() for path in matches)
-        raise GovernanceError(f"multiple guarded-merge decision records: {paths}")
-    (path,) = matches
-    rel = path.relative_to(root).as_posix()
-    try:
-        mode = path.lstat().st_mode
-    except OSError as exc:
-        raise GovernanceError(f"{rel} cannot be inspected: {exc}") from exc
-    if not stat.S_ISREG(mode):
-        raise GovernanceError(f"{rel} is not a regular file")
-    return rel
-
 
 def read(root: Path, rel: str) -> str:
     try:
@@ -277,27 +252,20 @@ def check_ci_job_names_match_the_ruleset(root: Path) -> list[str]:  # e
 
 
 @check
-def check_delegation_end_date(root: Path) -> list[str]:  # f
-    """The delegation has one absolute end date; the ADR, the decisions file, the runbook and the
-    guard's END_DATE constant must all state it, so no stale '90 days' or 'if merged on' can survive."""
-    ends = re.compile(r"\bends\s+(?:on\s+)?(\d{4}-\d{2}-\d{2})|\bend date\s*\(?(\d{4}-\d{2}-\d{2})")
+def check_merge_gates_are_named(root: Path) -> list[str]:  # f
+    """The policy states the same two required gates wherever it is written, and the guard enforces
+    them. A rename in one place must not leave the others describing a gate that no longer exists."""
     problems = []
-    for rel in (resolve_guard_record(root), DECISIONS, RUNBOOK):
-        text = read(root, rel)
-        dates = {m.group(1) or m.group(2) for m in ends.finditer(text)}
-        if END_DATE not in dates:
-            problems.append(f"{rel} does not state the delegation end date {END_DATE} "
-                            f"(found {sorted(dates) or 'none'})")
-        others = sorted(dates - {END_DATE})
-        if others:
-            problems.append(f"{rel} states another end date {others}; the delegation ends on {END_DATE}")
-        for stale in ("if merged on", "90 days", "90-day"):
-            if re.search(re.escape(stale), text, re.IGNORECASE):
-                problems.append(f"{rel} still contains {stale!r}; the end date is absolute ({END_DATE})")
-    script = read(root, GUARD_SCRIPT)
-    constants = set(re.findall(r'^END_DATE="(\d{4}-\d{2}-\d{2})"$', script, re.MULTILINE))
-    if constants != {END_DATE}:
-        problems.append(f"{GUARD_SCRIPT} must pin END_DATE=\"{END_DATE}\", found {sorted(constants) or 'none'}")
+    for rel, text in (
+        (RULES, rule_block(root, 1)),
+        (DECISIONS, read(root, DECISIONS)),
+        (RUNBOOK, read(root, RUNBOOK)),
+        (POLICY_RECORD, read(root, POLICY_RECORD)),
+        (GUARD_SCRIPT, read(root, GUARD_SCRIPT)),
+    ):
+        for gate in ("ci-gate", "agent-review"):
+            if not re.search(rf"(?<![\w-]){re.escape(gate)}(?![\w-])", text):
+                problems.append(f"{rel} does not name the required merge gate {gate}")
     return problems
 
 
@@ -307,7 +275,7 @@ CHECKS = {
     "c_codeowners_path_kinds": check_codeowners_path_kinds,
     "d_rule_1_accounts": check_rule_1_does_not_name_accounts,
     "e_ci_job_names": check_ci_job_names_match_the_ruleset,
-    "f_delegation_end_date": check_delegation_end_date,
+    "f_merge_gates": check_merge_gates_are_named,
 }
 
 
@@ -330,7 +298,7 @@ def test_this_file_in_a_rule_counts_for_the_rules_file():
 # --- the checks catch drift: one mutation per check, applied to a temporary copy ------------------
 
 def copy_governance_files(dest: Path) -> Path:
-    for rel in (*GOVERNANCE_FILES, resolve_guard_record(ROOT)):
+    for rel in GOVERNANCE_FILES:
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / rel, dest / rel)
     return dest
@@ -367,14 +335,6 @@ def unbacktick_a_path_in_rule_3(root: Path) -> None:
     replace_once(root, RULES, first, first.replace(f"`{victim}`", victim, 1))
 
 
-def drop_the_end_date(root: Path, rel: str) -> None:
-    """Remove every end date in `rel`, so the presence branch (not the another-date branch) must fire."""
-    text = (root / rel).read_text(encoding="utf-8")
-    if END_DATE not in text:
-        pytest.fail(f"mutation target {END_DATE!r} not found in {rel}: the file changed, update this mutation")
-    (root / rel).write_text(text.replace(END_DATE, "soon"), encoding="utf-8")
-
-
 def add_a_path_to_rule_3(root: Path) -> None:
     first = rule_list_line(root, 3)
     replace_once(root, RULES, first, first.replace("`template/agents/`", "`template/agents/`, `docs/maintainers/runbook.md`", 1))
@@ -387,9 +347,7 @@ def write_a_file_as_a_directory_in_codeowners(root: Path) -> None:
 def name_an_account_in_rule_1(root: Path) -> None:
     block = rule_block(root, 1)
     handle = sorted(codeowners_owners(root))[0]
-    replace_once(root, RULES, block,
-                 block.replace("An unattended session never approves.",
-                               f"An unattended session never approves; {handle} is exempt.", 1))
+    replace_once(root, RULES, block, block + f"\n   - {handle} is exempt.")
 
 
 MUTATIONS = {
@@ -401,19 +359,8 @@ MUTATIONS = {
     "rule_1_names_an_account": (name_an_account_in_rule_1, "d_rule_1_accounts"),
     "ci_matrix_version_changes": (
         lambda r: replace_once(r, CI, 'python-version: "3.14"', 'python-version: "3.13"'), "e_ci_job_names"),
-    "delegation_end_date_moves": (
-        lambda r: replace_once(r, resolve_guard_record(r), END_DATE, "2027-02-16"), "f_delegation_end_date"),
-    "delegation_end_date_moves_in_decisions": (
-        lambda r: replace_once(r, DECISIONS, END_DATE, "2027-02-16"), "f_delegation_end_date"),
-    "delegation_end_date_removed_from_adr": (
-        lambda r: drop_the_end_date(r, resolve_guard_record(r)), "f_delegation_end_date"),
-    "delegation_end_date_removed_from_decisions": (
-        lambda r: drop_the_end_date(r, DECISIONS), "f_delegation_end_date"),
-    "delegation_end_date_moves_in_script": (
-        lambda r: replace_once(r, GUARD_SCRIPT, f'END_DATE="{END_DATE}"', 'END_DATE="2027-02-16"'),
-        "f_delegation_end_date"),
-    "delegation_end_date_moves_in_runbook": (
-        lambda r: replace_once(r, RUNBOOK, END_DATE, "2027-02-16"), "f_delegation_end_date"),
+    "merge_gate_name_changes": (
+        lambda r: replace_once(r, RULES, "agent-review", "agent-review-renamed"), "f_merge_gates"),
 }
 
 
@@ -435,43 +382,6 @@ def test_each_check_fails_alone_on_its_own_kind_of_drift(tmp_path, mutation):
 
 # --- loud failures: a file that is missing, unreadable or empty must fail, never be skipped ---------
 
-def test_the_end_date_check_reports_a_missing_guard_record(tmp_path):
-    root = copy_governance_files(tmp_path)
-    record = root / resolve_guard_record(root)
-    nested_dir = record.parent / "nested"
-    nested_dir.mkdir()
-    record.rename(nested_dir / record.name)
-    (record.parent / "００１５-delegate-merges-under-a-guard.md").touch()
-    assert check_delegation_end_date(root) == [
-        f"{FILE_PROBLEM}{DECISION_RECORDS} has no guarded-merge decision record"
-    ]
-
-
-def test_the_end_date_check_reports_ambiguous_guard_records(tmp_path):
-    root = copy_governance_files(tmp_path)
-    rel = resolve_guard_record(root)
-    other = f"{DECISION_RECORDS}/9999-delegate-merges-under-a-guard.md"
-    shutil.copyfile(root / rel, root / other)
-    paths = ", ".join(sorted((rel, other)))
-    assert check_delegation_end_date(root) == [
-        f"{FILE_PROBLEM}multiple guarded-merge decision records: {paths}"
-    ]
-
-
-@pytest.mark.parametrize("kind", ["directory", "symlink"])
-def test_the_end_date_check_reports_a_nonregular_guard_record(tmp_path, kind):
-    root = copy_governance_files(tmp_path)
-    rel = resolve_guard_record(root)
-    record = root / rel
-    if kind == "directory":
-        record.unlink()
-        record.mkdir()
-    else:
-        target = record.rename(root / "regular-file.md")
-        record.symlink_to(target)
-    assert check_delegation_end_date(root) == [f"{FILE_PROBLEM}{rel} is not a regular file"]
-
-
 def all_problems(root: Path) -> list[str]:
     return [p for fn in CHECKS.values() for p in fn(root)]
 
@@ -481,6 +391,7 @@ def all_problems(root: Path) -> list[str]:
     (CI, None, "cannot be read"),
     (RULES, None, "cannot be read"),
     (RULES, b"\xff\xfe\x00", "cannot be read"),
+    (POLICY_RECORD, None, "cannot be read"),
     (CI, "jobs: [unclosed", "not valid YAML"),
     (CI, "", "is not a YAML mapping"),
     (CODEOWNERS, "# only a comment\n", "no pattern lines"),
@@ -530,27 +441,6 @@ def test_rule_1_must_not_name_an_account(tmp_path):
     root = copy_governance_files(tmp_path)
     name_an_account_in_rule_1(root)
     assert any("names the account(s)" in p for p in check_rule_1_does_not_name_accounts(root))
-
-
-def test_the_end_date_check_uses_the_renumbered_guard_record(tmp_path):
-    root = copy_governance_files(tmp_path)
-    renumbered = f"{DECISION_RECORDS}/0015-delegate-merges-under-a-guard.md"
-    (root / resolve_guard_record(root)).rename(root / renumbered)
-    (root / DECISION_RECORDS / "0011-require-python-3-13.md").write_text(
-        "The unrelated decision ends on 2027-02-16.\n", encoding="utf-8"
-    )
-    assert resolve_guard_record(root) == renumbered
-    assert check_delegation_end_date(root) == []
-
-
-@pytest.mark.parametrize("source", ["guard record", "maintainer decisions"])
-@pytest.mark.parametrize("stale", ["if merged on", "90 days", "90-day"])
-def test_the_end_date_check_refuses_stale_relative_wording(tmp_path, source, stale):
-    root = copy_governance_files(tmp_path)
-    rel = resolve_guard_record(root) if source == "guard record" else DECISIONS
-    with (root / rel).open("a", encoding="utf-8") as fh:
-        fh.write(f"\nThe delegation lasts {stale}.\n")
-    assert any(stale in p for p in check_delegation_end_date(root))
 
 
 def test_the_merge_guard_is_a_protected_path():

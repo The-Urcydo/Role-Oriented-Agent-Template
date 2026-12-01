@@ -11,26 +11,42 @@ scaffold described in [ADR 0004](../decisions/0004-organize-docs-by-audience-and
 
 - **Access.** [ADR 0013](../decisions/0013-single-owner-organization-access.md) and the organization
   context describe the single human owner and how their accounts are used.
-  [CODEOWNERS](../../.github/CODEOWNERS) names the accounts that satisfy the repository check.
-  Only the human approves, in person, on the exact latest head.
+  [CODEOWNERS](../../.github/CODEOWNERS) names the accounts that satisfy the repository check. The
+  owner keeps the ruleset, repository settings and every irreversible action; agents do not approve
+  and do not change settings.
 - **Main and security.** [ADR 0014](../decisions/0014-protect-main-and-report-security-privately.md)
-  records Code Owner review, merge commits, pinned workflows and private reporting. The required
-  check is `ci-gate`. Use the [live ruleset lookup](runbook.md#check-live-rulesets) to confirm
-  `protect-main` and any tag rules. The owner handles settings changes in the GitHub UI.
-- **Protected paths.** Follow root rule 3. The path lines of `CODEOWNERS` and the first line of
-  that rule must agree. [Governance tests](../../tests/test_repo_governance.py) detect drift.
+  records merge commits, pinned workflows and private reporting. [ADR 0017](../decisions/0017-agent-review-replaces-owner-approval.md)
+  replaces its owner-approval and Code Owner review requirements. The required gates are `ci-gate`
+  and the `agent-review` commit status. Use the [live ruleset lookup](runbook.md#check-live-rulesets)
+  to confirm `protect-main` and any tag rules. The owner handles settings changes in the GitHub UI.
+- **Protected paths.** Follow root rule 3. A change there is Tier 2: a reviewer from a different
+  vendor than the builder, plus a security lens. The path lines of `CODEOWNERS` and the first line
+  of that rule must agree. [Governance tests](../../tests/test_repo_governance.py) detect drift.
 - **Review.** Keep one topic per pull request, branched from `main`. Follow the
-  [pull request template](../../.github/pull_request_template.md). Use a reviewer that did not
-  build the change. Any one-PR waiver of independent review belongs to the owner and is
-  recorded on that PR. A push makes an existing approval stale. Flag that on the PR before pushing.
-- **Merging.** [ADR 0015](../decisions/0015-delegate-merges-under-a-guard.md) governs delegated
-  merges. The owner handles all other merges. The delegation ends on 2027-02-17,
-  inclusive (UTC). The ADR records the revocation, renewal and Phase 2 gates.
-  Use its [audit instructions](../decisions/0015-delegate-merges-under-a-guard.md#audit-across-the-cutover)
-  to interpret a trailer against the merge's first parent.
-- **Owner decisions.** The owner retains approvals, rulesets, repository and organization settings,
-  tags and releases, `CODEOWNERS`, acceptance and revision of decision records, secrets and tokens,
-  GitHub Apps, billing, visibility, licensing, repository deletion and other irreversible actions.
+  [pull request template](../../.github/pull_request_template.md). Compute the tier from the diff:
+  Tier 0 (at most 50 changed lines, Markdown only, no sensitive path) is the builder's self-check;
+  Tier 1 (at most 300 lines, or any short non-Markdown change) needs an independent reviewer in a
+  fresh context; Tier 2 (more than 300 lines or any sensitive path) needs a reviewer from a different
+  vendor plus a security lens. The orchestrator may raise a tier, never lower it. The reviewer posts
+  `agent-review` on the exact head with the tier and reviewer named. A push makes that status stale.
+- **Findings.** Blocking: red CI, a spec mismatch, a security issue, data loss or a broken contract.
+  A minor finding is fixed in the same pull request if it takes one round; otherwise it is filed to
+  the inbox. Six fix loops, then escalate.
+- **Merging.** [ADR 0017](../decisions/0017-agent-review-replaces-owner-approval.md) governs. An
+  agent merges only through `.github/scripts/merge_guarded.sh`. The guard checks the open PR, the
+  same-repository head, base `main`, the reviewed head and file list, `ci-gate`, `agent-review`,
+  every check run and `mergeable_state`; it pins the merge to the head and writes
+  `Delegated-under: ADR-0017`. If `main` breaks after a merge, an agent may open and merge a revert
+  under the same gate. The owner is notified only on failure.
+- **Owner decisions.** The owner keeps GitHub settings and rulesets, organization settings, and
+  security-risk acceptance that depends on those settings. Irreversible actions need an explicit owner
+  request, quoted with the date, in the pull request or the session: deleting or archiving a
+  repository, changing visibility, force-pushing or deleting a protected branch, deleting tags or
+  releases, publishing a release, creating or rotating secrets or tokens, changing rulesets or
+  organization settings, and deleting data outside git history. An ordinary merge is not irreversible:
+  a merge commit can be reverted, and it stays automated through the Tier 2 gate. Decision records,
+  `CODEOWNERS`, the harness files and every other tracked file are accepted by merging their PR
+  through that gate.
 
 ## Harness
 
@@ -54,7 +70,8 @@ informational 3.15 job. The `ci-gate` job aggregates the matrix.
 [Development dependencies](../../requirements-dev.txt) list supported floors. Generated
 project tools use the standard library. The [Dependabot configuration](../../.github/dependabot.yml)
 sets the version-update cadence. Read a PR's changed pins, minimum supported Python and test
-results before the owner approves it. Workflow lint covers both root and shipped workflow pins.
+results before the reviewer posts `agent-review`. Workflow lint covers both root and shipped
+workflow pins.
 
 ## Releases
 

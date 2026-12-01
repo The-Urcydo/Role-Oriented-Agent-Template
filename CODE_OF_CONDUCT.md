@@ -8,7 +8,7 @@ This repository is worked on by one human owner and several AI agents, and it we
 - Give and accept feedback about the work, not the person.
 - Show evidence. Claims about what works come with the command that was run and its result.
 - Keep discussions relevant to the project, and keep the reasoning in the open so others can follow it.
-- Do not ask an agent to bypass the owner's approval, hide what it did, or skip a required check.
+- Do not ask an agent to bypass the review gates, hide what it did, or skip a required check.
 
 ## Unacceptable behavior
 

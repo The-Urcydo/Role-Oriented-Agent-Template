@@ -28,20 +28,18 @@ MERGE = "fedcba9876543210fedcba9876543210fedcba98"
 OTHER = "9999999999999999999999999999999999999999"
 TRUSTED_MAIN = "1234567890abcdef1234567890abcdef12345678"
 BRANCH = "chore/example"
-CODEOWNERS = "# owners\n*   @nguyenquocduyloc   @NguyenLoc231\n"
+POLICY_PATH = "docs/decisions/0017-agent-review-replaces-owner-approval.md"
+OLD_POLICY_PATH = "docs/decisions/0015-delegate-merges-under-a-guard.md"
+DECISION_BLOB = "blob 5865815db4d54b1d32cddbab4df4aaa7872ce860"
+POLICY_TREE_ROW = f"100644 {DECISION_BLOB}\t{POLICY_PATH}"
+OLD_POLICY_TREE_ROW = f"100644 {DECISION_BLOB}\t{OLD_POLICY_PATH}"
+SENSITIVE_PATHS = (ROOT / ".github/sensitive-paths.txt").read_text(encoding="utf-8")
 
 GIT_FETCH = ("fetch", "--quiet", "origin", "main")
 GIT_RESOLVE_MAIN = ("rev-parse", "--verify", "refs/remotes/origin/main^{commit}")
 GIT_LIST_DECISIONS = ("ls-tree", "-z", "--full-tree", TRUSTED_MAIN, "--", "docs/decisions/")
-GIT_SHOW_TRUSTED_CODEOWNERS = ("show", f"{TRUSTED_MAIN}:.github/CODEOWNERS")
-GIT_READ_SEQUENCE = (GIT_FETCH, GIT_RESOLVE_MAIN, GIT_LIST_DECISIONS, GIT_SHOW_TRUSTED_CODEOWNERS)
-DECISION_BLOB = "blob 5865815db4d54b1d32cddbab4df4aaa7872ce860"
-LEGACY_GUARD_PATH = "docs/decisions/0011-delegate-merges-under-a-guard.md"
-RENUMBERED_GUARD_PATH = "docs/decisions/0015-delegate-merges-under-a-guard.md"
-LEGACY_GUARD_TREE_ROW = f"100644 {DECISION_BLOB}\t{LEGACY_GUARD_PATH}"
-RENUMBERED_GUARD_TREE_ROW = f"100755 {DECISION_BLOB}\t{RENUMBERED_GUARD_PATH}"
-PYTHON_TREE_ROW = f"100644 {DECISION_BLOB}\tdocs/decisions/0011-require-python-3-13.md"
-STALE_POLICY_FILES = (LEGACY_GUARD_PATH, ".github/CODEOWNERS")
+GIT_SHOW_SENSITIVE = ("show", f"{TRUSTED_MAIN}:.github/sensitive-paths.txt")
+GIT_READ_SEQUENCE = (GIT_FETCH, GIT_RESOLVE_MAIN, GIT_LIST_DECISIONS, GIT_SHOW_SENSITIVE)
 
 FAKE_GH = r'''
 import json
@@ -54,7 +52,7 @@ argv = sys.argv[1:]
 with (scenario_dir / "calls.jsonl").open("a") as log:
     log.write(json.dumps(argv) + "\n")
 
-url = next((a for a in argv if a.startswith("repos/") or a == "user"), "")
+url = next((a for a in argv if a.startswith("repos/")), "")
 scenario = json.loads((scenario_dir / "scenario.json").read_text())
 route = next((r for r in scenario["routes"] if r["match"] in url), None)
 if route is None:
@@ -77,9 +75,6 @@ if isinstance(item, dict) and "__status__" in item:
     sys.exit(item["__status__"])
 if isinstance(item, dict) and "__raw__" in item:
     print(item["__raw__"])
-    sys.exit(0)
-if "--jq" in argv and argv[argv.index("--jq") + 1] == ".login" and isinstance(item, dict):
-    print(item.get("login", ""))
     sys.exit(0)
 if "--paginate" in argv:
     for page in item:
@@ -108,20 +103,6 @@ sys.stdout.buffer.write(route["stdout"].encode("utf-8"))
 if route["error"] is not None:
     print(route["error"], file=sys.stderr)
     sys.exit(1)
-'''
-
-
-FAKE_DATE = r'''
-import json
-import os
-import sys
-from pathlib import Path
-
-scenario_dir = Path(os.environ["FAKE_DATE_DIR"])
-with (scenario_dir / "date-calls.log").open("a") as log:
-    log.write(" ".join(sys.argv[1:]) + "\n")
-scenario = json.loads((scenario_dir / "scenario.json").read_text())
-print(scenario.get("date", "2026-11-19"))
 '''
 
 WRITE_FLAGS = ("-X", "--method", "-f", "-F", "--field", "--raw-field", "--input")
@@ -179,12 +160,6 @@ def pull_request(**over) -> dict:
     return value
 
 
-def review(login: str = "NguyenLoc231", state: str = "APPROVED", sha: str = HEAD,
-           at: str = "2026-11-18T10:00:00Z", review_id: int = 1) -> dict:
-    return {"id": review_id, "user": {"login": login}, "state": state,
-            "commit_id": sha, "submitted_at": at}
-
-
 def check_run(name: str = "ci-gate", status: str = "completed", conclusion: str | None = "success",
               run_id: int = 1, app: int = 15368) -> dict:
     return {"name": name, "status": status, "conclusion": conclusion, "id": run_id, "app": {"id": app}}
@@ -194,19 +169,38 @@ def check_page(checks) -> dict:
     return {"total_count": len(checks), "check_runs": list(checks)}
 
 
-def build_scenario(*, prs=None, files=("README.md",), reviews=None, checks=None, merge=None,
-                   commit=None, main_checks=None, branch_exists=False,
-                   branch_error: str | None = None, codeowners=CODEOWNERS,
-                   user_login: str = "nguyenquocduyloc", user_error: str | None = None,
-                   trusted_tree_rows: tuple[str, ...] = (LEGACY_GUARD_TREE_ROW,),
+def changed_file(name: str = "README.md", additions: int = 1, deletions: int = 0,
+                 status: str = "modified", previous_filename: str | None = None) -> dict:
+    value = {"filename": name, "additions": additions, "deletions": deletions, "status": status}
+    if previous_filename is not None:
+        value["previous_filename"] = previous_filename
+    return value
+
+
+def agent_review(state: str = "success", description: str = "tier=2 reviewer=anthropic/claude-opus-4.5",
+                 status_id: int = 1, context: str = "agent-review") -> dict:
+    return {"id": status_id, "context": context, "state": state, "description": description}
+
+
+def status_page(statuses) -> dict:
+    statuses = list(statuses)
+    return {"state": statuses[-1]["state"] if statuses else "pending", "statuses": statuses}
+
+
+def build_scenario(*, prs=None, files=("README.md",), file_objects=None, checks=None, statuses=None,
+                   merge=None, commit=None, main_checks=None, branch_exists=False,
+                   branch_error: str | None = None,
+                   trusted_tree_rows: tuple[str, ...] = (POLICY_TREE_ROW,),
                    git_failures: dict[tuple[str, ...], str] | None = None) -> dict:
     """Build fake responses. Give native tree rows without NULs and key Git failures by exact argv."""
     prs = list(prs) if prs is not None else [pull_request()]
-    reviews = list(reviews) if reviews is not None else [review()]
     checks = list(checks) if checks is not None else [check_run()]
+    statuses = list(statuses) if statuses is not None else [agent_review()]
     main_checks = list(main_checks) if main_checks is not None else [check_run()]
     merge = merge if merge is not None else {"merged": True, "sha": MERGE}
     commit = commit if commit is not None else {"parents": [{"sha": HEAD}, {"sha": "1" * 40}]}
+    if file_objects is None:
+        file_objects = [changed_file(name=name) for name in files]
     if branch_exists:
         branch = [{}]
     elif branch_error is not None:
@@ -217,7 +211,7 @@ def build_scenario(*, prs=None, files=("README.md",), reviews=None, checks=None,
         GIT_FETCH: "",
         GIT_RESOLVE_MAIN: f"{TRUSTED_MAIN}\n",
         GIT_LIST_DECISIONS: "".join(f"{row}\0" for row in trusted_tree_rows),
-        GIT_SHOW_TRUSTED_CODEOWNERS: codeowners,
+        GIT_SHOW_SENSITIVE: SENSITIVE_PATHS,
     }
     git_errors = git_failures or {}
     return {
@@ -226,13 +220,10 @@ def build_scenario(*, prs=None, files=("README.md",), reviews=None, checks=None,
             for argv, stdout in git_stdout.items()
         ],
         "routes": [
-            {"match": "user", "responses": [{"__fail__": user_error}] if user_error
-                                          else [{"login": user_login}]},
-            {"match": "pulls/7/files",
-             "responses": [[[{"filename": name} for name in files]]]},
-            {"match": "pulls/7/reviews", "responses": [[reviews]]},
+            {"match": "pulls/7/files", "responses": [[file_objects]]},
             {"match": "pulls/7/merge", "responses": [merge]},
             {"match": f"commits/{HEAD}/check-runs", "responses": [[check_page(checks)]]},
+            {"match": f"commits/{HEAD}/status", "responses": [status_page(statuses)]},
             {"match": f"commits/{MERGE}/check-runs", "responses": [[check_page(main_checks)]]},
             {"match": f"commits/{MERGE}", "responses": [commit]},
             {"match": "git/ref/heads/", "responses": branch},
@@ -247,7 +238,7 @@ def route(scenario: dict, match: str) -> dict:
 
 def run_guard(tmp_path: Path, scenario: dict | None = None, *, args=None,
               files=("README.md",), head_sha: str = HEAD, env_overrides: dict | None = None,
-              today: str = "2026-11-19", guard: Path = GUARD) -> Result:
+              guard: Path = GUARD) -> Result:
     scenario = scenario if scenario is not None else build_scenario()
     bin_dir = tmp_path / "bin"
     scenario_dir = tmp_path / "scenario"
@@ -260,11 +251,8 @@ def run_guard(tmp_path: Path, scenario: dict | None = None, *, args=None,
     git = bin_dir / "git"
     git.write_text(f"#!{sys.executable}\n{FAKE_GIT}")
     git.chmod(0o755)
-    date_bin = bin_dir / "date"
-    date_bin.write_text(f"#!{sys.executable}\n{FAKE_DATE}")
-    date_bin.chmod(0o755)
 
-    (scenario_dir / "scenario.json").write_text(json.dumps({**scenario, "date": today}))
+    (scenario_dir / "scenario.json").write_text(json.dumps(scenario))
 
     if args is None:
         reviewed = tmp_path / "reviewed-files.txt"
@@ -282,7 +270,6 @@ def run_guard(tmp_path: Path, scenario: dict | None = None, *, args=None,
         "MAIN_CI_SLEEP": "0",
         "BRANCH_DELETE_POLLS": "2",
         "BRANCH_DELETE_SLEEP": "0",
-        "FAKE_DATE_DIR": str(scenario_dir),
         **(env_overrides or {}),
     }
     proc = subprocess.run([str(guard), *args], cwd=tmp_path, env=env,
@@ -306,12 +293,13 @@ def assert_refused(result: Result, needle: str) -> None:
 
 # ---------------------------------------------------------------- the happy path
 
-def test_a_clean_approved_pr_merges(tmp_path):
+def test_a_reviewed_pr_merges(tmp_path):
     # A nested lookalike and a filename with an embedded row are each irrelevant tree entries.
     tree_rows = (
-        f"100644 {DECISION_BLOB}\tdocs/decisions/nested/{Path(LEGACY_GUARD_PATH).name}",
-        LEGACY_GUARD_TREE_ROW,
-        f"100644 {DECISION_BLOB}\tdocs/decisions/unrelated\n{LEGACY_GUARD_TREE_ROW}",
+        f"100644 {DECISION_BLOB}\tdocs/decisions/nested/{Path(POLICY_PATH).name}",
+        OLD_POLICY_TREE_ROW,
+        POLICY_TREE_ROW,
+        f"100644 {DECISION_BLOB}\tdocs/decisions/unrelated\n{POLICY_TREE_ROW}",
     )
     result = run_guard(tmp_path, build_scenario(trusted_tree_rows=tree_rows))
 
@@ -322,10 +310,11 @@ def test_a_clean_approved_pr_merges(tmp_path):
     assert "merge_method=merge" in call
     assert f"sha={HEAD}" in call
     message = next(a for a in call if a.startswith("commit_message=")).split("=", 1)[1]
-    assert message == "chore: example\n\nDelegated-under: ADR-0011", message
+    assert message == "chore: example\n\nDelegated-under: ADR-0017", message
     assert not message.startswith("Merge pull request"), "GitHub would duplicate the title line"
     title_line = next(a for a in call if a.startswith("commit_title=")).split("=", 1)[1]
     assert title_line == "Merge pull request #7 from The-Urcydo/chore/example"
+    assert f"repos/{REPO}/commits/{HEAD}/status?per_page=100" in result.urls
     assert f"repos/{REPO}/commits/{MERGE}/check-runs" in result.urls
     assert f"repos/{REPO}/git/ref/heads/{BRANCH}" in result.urls
     assert result.git_calls == GIT_READ_SEQUENCE
@@ -337,10 +326,18 @@ def test_the_script_is_executable_and_parses(tmp_path):
     assert parsed.returncode == 0, parsed.stderr
 
 
-def test_the_base_codeowners_is_read_from_origin_main(tmp_path):
+def test_the_policy_record_is_read_from_origin_main(tmp_path):
     result = run_guard(tmp_path, build_scenario())
     assert result.code == 0, result.err
     assert result.git_calls == GIT_READ_SEQUENCE
+
+
+def test_the_sensitive_path_config_lists_the_required_prefixes():
+    prefixes = {line.split("#", 1)[0].strip() for line in SENSITIVE_PATHS.splitlines()}
+    for required in ("AGENTS.md", "CLAUDE.md", "template/AGENTS.md.jinja", "template/agents/",
+                     "template/**/AGENTS.md", ".github/", "copier.yml", "template/tools/",
+                     "docs/decisions/", "tests/", "requirements-dev.txt", "pytest.ini"):
+        assert required in prefixes, f"{required} is missing from .github/sensitive-paths.txt"
 
 
 # ---------------------------------------------------------------- trusted policy snapshot
@@ -350,43 +347,41 @@ def guard_in_stale_checkout(tmp_path):
     script = tmp_path / GUARD.relative_to(ROOT)
     script.parent.mkdir(parents=True)
     shutil.copy2(GUARD, script)
-    local_decision = tmp_path / LEGACY_GUARD_PATH
+    local_decision = tmp_path / OLD_POLICY_PATH
     local_decision.parent.mkdir(parents=True)
     local_decision.write_text("# Stale guarded merge decision\n")
     (tmp_path / ".github/CODEOWNERS").write_text("* @local-owner\n")
     return script
 
 
-def test_the_renumbered_guard_is_selected_from_trusted_main(tmp_path, guard_in_stale_checkout):
-    scenario = build_scenario(trusted_tree_rows=(PYTHON_TREE_ROW, RENUMBERED_GUARD_TREE_ROW),
-                              files=STALE_POLICY_FILES)
-    result = run_guard(tmp_path, scenario, files=STALE_POLICY_FILES, guard=guard_in_stale_checkout)
+def test_the_policy_record_is_selected_from_trusted_main(tmp_path, guard_in_stale_checkout):
+    scenario = build_scenario(trusted_tree_rows=(OLD_POLICY_TREE_ROW, POLICY_TREE_ROW))
+    result = run_guard(tmp_path, scenario, guard=guard_in_stale_checkout)
 
     assert result.code == 0, result.err
     assert "DONE: #7 merged" in result.out
     [call] = result.writes
-    assert call[:4] == ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge"], call
-    assert "merge_method=merge" in call
-    assert f"sha={HEAD}" in call
     message = next(a for a in call if a.startswith("commit_message=")).split("=", 1)[1]
-    assert message == "chore: example\n\nDelegated-under: ADR-0015", message
+    assert message == "chore: example\n\nDelegated-under: ADR-0017", message
     assert result.git_calls == GIT_READ_SEQUENCE
 
 
 @pytest.mark.parametrize(("tree_rows", "diagnostic"), [
-    pytest.param((PYTHON_TREE_ROW,), "found 0", id="python-only"),
+    pytest.param((OLD_POLICY_TREE_ROW,), "found 0", id="old-record-only"),
     pytest.param((), "found 0", id="empty"),
-    pytest.param((LEGACY_GUARD_TREE_ROW, RENUMBERED_GUARD_TREE_ROW), "found 2", id="ambiguous"),
-    pytest.param((f"120000 {DECISION_BLOB}\t{RENUMBERED_GUARD_PATH}",),
+    pytest.param((POLICY_TREE_ROW,
+                  f"100644 {DECISION_BLOB}\tdocs/decisions/0021-agent-review-replaces-owner-approval.md"),
+                 "found 2", id="ambiguous"),
+    pytest.param((f"120000 {DECISION_BLOB}\t{POLICY_PATH}",),
                  "must be a regular file", id="symlink"),
 ])
-def test_trusted_tree_requires_one_regular_guard_record(tmp_path, guard_in_stale_checkout,
-                                                       tree_rows, diagnostic):
-    scenario = build_scenario(trusted_tree_rows=tree_rows, files=STALE_POLICY_FILES)
-    result = run_guard(tmp_path, scenario, files=STALE_POLICY_FILES, guard=guard_in_stale_checkout)
+def test_trusted_tree_requires_one_regular_policy_record(tmp_path, guard_in_stale_checkout,
+                                                         tree_rows, diagnostic):
+    scenario = build_scenario(trusted_tree_rows=tree_rows)
+    result = run_guard(tmp_path, scenario, guard=guard_in_stale_checkout)
 
     assert_refused(result, diagnostic)
-    assert "guarded-merge decision in docs/decisions/ from origin/main" in result.err, result.err
+    assert "agent-review merge-policy decision in docs/decisions/ from origin/main" in result.err, result.err
     assert result.git_calls == GIT_READ_SEQUENCE[:3]
 
 
@@ -394,12 +389,12 @@ def test_trusted_tree_requires_one_regular_guard_record(tmp_path, guard_in_stale
     pytest.param(GIT_FETCH, "cannot fetch origin/main", id="fetch"),
     pytest.param(GIT_RESOLVE_MAIN, "cannot resolve origin/main to a commit", id="resolve"),
     pytest.param(GIT_LIST_DECISIONS, "cannot read docs/decisions/ from origin/main", id="tree"),
-    pytest.param(GIT_SHOW_TRUSTED_CODEOWNERS, "cannot read .github/CODEOWNERS from origin/main",
-                 id="codeowners"),
+    pytest.param(GIT_SHOW_SENSITIVE, "cannot read .github/sensitive-paths.txt from origin/main",
+                 id="sensitive-paths"),
 ])
 def test_a_failed_trusted_policy_read_exits_1(tmp_path, failed_command, diagnostic):
     # A failed read can emit valid-looking stdout, including a complete decision tree row.
-    scenario = build_scenario(trusted_tree_rows=(RENUMBERED_GUARD_TREE_ROW,),
+    scenario = build_scenario(trusted_tree_rows=(POLICY_TREE_ROW,),
                               git_failures={failed_command: "simulated Git read error"})
     result = run_guard(tmp_path, scenario)
 
@@ -471,170 +466,7 @@ def test_a_file_name_with_a_line_break_is_refused(tmp_path, name):
                    "contains a newline")
 
 
-# ---------------------------------------------------------------- approvals
-
-def test_no_approval_is_refused(tmp_path):
-    assert_refused(run_guard(tmp_path, build_scenario(reviews=[])),
-                   "no CODEOWNERS login has approved the latest commit")
-
-
-def test_an_approval_of_an_older_commit_is_refused(tmp_path):
-    assert_refused(run_guard(tmp_path, build_scenario(reviews=[review(sha=OTHER)])),
-                   "no CODEOWNERS login has approved the latest commit")
-
-
-def test_a_non_owner_approval_is_refused(tmp_path):
-    assert_refused(run_guard(tmp_path, build_scenario(reviews=[review(login="visitor")])),
-                   "no CODEOWNERS login has approved the latest commit")
-
-
-def test_a_comment_after_an_approval_does_not_cancel_it(tmp_path):
-    later = review(state="COMMENTED", at="2026-11-18T11:00:00Z")
-    result = run_guard(tmp_path, build_scenario(reviews=[review(), later]))
-    assert result.code == 0, result.err
-
-
-def test_a_change_request_after_an_approval_cancels_it(tmp_path):
-    later = review(state="CHANGES_REQUESTED", at="2026-11-18T11:00:00Z")
-    assert_refused(run_guard(tmp_path, build_scenario(reviews=[review(), later])),
-                   "a CODEOWNERS login has a current change request")
-
-
-def test_a_dismissal_after_an_approval_cancels_it(tmp_path):
-    later = review(state="DISMISSED", at="2026-11-18T11:00:00Z")
-    assert_refused(run_guard(tmp_path, build_scenario(reviews=[review(), later])),
-                   "no CODEOWNERS login has approved the latest commit")
-
-
-def test_one_owner_blocking_another_owners_approval_cancels_it(tmp_path):
-    blocking = review(login="nguyenquocduyloc", state="CHANGES_REQUESTED", at="2026-11-18T11:00:00Z")
-    assert_refused(run_guard(tmp_path, build_scenario(reviews=[review(), blocking])),
-                   "a CODEOWNERS login has a current change request")
-
-
-def test_a_change_request_before_another_owners_approval_still_cancels_it(tmp_path):
-    blocking = review(login="nguyenquocduyloc", state="CHANGES_REQUESTED", at="2026-11-18T10:00:00Z")
-    approving = review(login="NguyenLoc231", state="APPROVED", at="2026-11-18T11:00:00Z")
-    assert_refused(run_guard(tmp_path, build_scenario(reviews=[blocking, approving])),
-                   "a CODEOWNERS login has a current change request")
-
-
-def test_a_change_request_on_an_older_commit_still_blocks(tmp_path):
-    # GitHub's merge box blocks a current change request whatever commit it names; so does the guard.
-    older = review(login="nguyenquocduyloc", state="CHANGES_REQUESTED", sha=OTHER,
-                   at="2026-11-18T11:00:00Z")
-    assert_refused(run_guard(tmp_path, build_scenario(reviews=[review(), older])),
-                   "a CODEOWNERS login has a current change request")
-
-
-def test_equal_review_timestamps_use_the_later_review_id(tmp_path):
-    at = "2026-11-18T10:00:00Z"
-    approved = review(state="APPROVED", at=at, review_id=1)
-    changes = review(state="CHANGES_REQUESTED", at=at, review_id=2)
-    # Input order puts the change request first; its higher review id says it is later anyway.
-    assert_refused(run_guard(tmp_path, build_scenario(reviews=[changes, approved])),
-                   "a CODEOWNERS login has a current change request")
-
-
-def test_a_non_owner_change_request_does_not_cancel_an_owner_approval(tmp_path):
-    # GitHub's own mergeability blocks a change request from anyone; the guard only judges owners and
-    # leaves that part to mergeable_state (which a real blocked PR reports as "blocked").
-    other = review(login="visitor", state="CHANGES_REQUESTED", at="2026-11-18T11:00:00Z")
-    result = run_guard(tmp_path, build_scenario(reviews=[review(), other]))
-    assert result.code == 0, result.err
-
-
-def test_logins_match_without_case(tmp_path):
-    result = run_guard(tmp_path, build_scenario(reviews=[review(login="nguyenloc231")]))
-    assert result.code == 0, result.err
-
-
-def test_codeowners_comments_blanks_duplicates_and_case_are_handled(tmp_path):
-    text = "# owners\n\n* @NguyenQuocDuyLoc @nguyenquocduyloc @NguyenLoc231\n/AGENTS.md @NguyenLoc231\n"
-    result = run_guard(tmp_path, build_scenario(codeowners=text,
-                                               reviews=[review(login="nguyenloc231")]))
-    assert result.code == 0, result.err
-
-
-def test_codeowners_without_an_owner_is_refused(tmp_path):
-    assert_refused(run_guard(tmp_path, build_scenario(codeowners="# nobody\n*")),
-                   "CODEOWNERS names no owners")
-
-
-# ---------------------------------------------------------------- self-approval
-
-@pytest.mark.parametrize("runner", ["NguyenLoc231", "nguyenloc231", "NGUYENLOC231"])
-def test_an_approval_by_the_running_credential_is_refused(tmp_path, runner):
-    # The approver is NguyenLoc231; any case spelling of that login as the runner is self-approval.
-    result = run_guard(tmp_path, build_scenario(user_login=runner))
-    assert_refused(result, "self-approval is not allowed")
-    assert f"running credential {runner.lower()} approved" in result.err
-
-
-def test_the_other_owner_may_run_the_guard(tmp_path):
-    result = run_guard(tmp_path, build_scenario(user_login="NguyenLoc231",
-                                                reviews=[review(login="nguyenquocduyloc")]))
-    assert result.code == 0, result.err
-    assert "running login: nguyenloc231 (not an approver)" in result.out
-
-
-@pytest.mark.parametrize("error", ["gh: Resource not accessible by integration (HTTP 403)",
-                                   "gh: resource not accessible by integration"])
-def test_an_app_token_is_allowed(tmp_path, error):
-    result = run_guard(tmp_path, build_scenario(user_error=error))
-    assert result.code == 0, result.err
-    assert "running credential: app token" in result.out
-    assert len(result.merge_calls) == 1
-
-
-def test_any_other_user_read_error_refuses(tmp_path):
-    result = run_guard(tmp_path, build_scenario(user_error="gh: Server Error (HTTP 500)"))
-    assert result.code == 1, (result.code, result.err)
-    assert "cannot read the running login" in result.err
-    assert "HTTP 500" in result.err
-    assert result.writes == []
-
-
-def test_an_empty_running_login_refuses(tmp_path):
-    result = run_guard(tmp_path, build_scenario(user_login=""))
-    assert_refused(result, "the running credential has no login")
-
-
-def test_a_dismissed_self_approval_does_not_count(tmp_path):
-    # Only decisive reviews count: a self-approval that was dismissed cannot authorize the merge.
-    reviews = [review(login="NguyenLoc231", state="APPROVED", review_id=1),
-               review(login="NguyenLoc231", state="DISMISSED", at="2026-11-18T11:00:00Z", review_id=2),
-               review(login="nguyenquocduyloc", state="APPROVED", at="2026-11-18T12:00:00Z", review_id=3)]
-    result = run_guard(tmp_path, build_scenario(user_login="NguyenLoc231", reviews=reviews))
-    assert result.code == 0, result.err
-
-
-def test_the_running_login_is_read_before_merging(tmp_path):
-    result = run_guard(tmp_path, build_scenario())
-    assert ["api", "user", "--jq", ".login"] in result.calls, result.calls
-
-
-# ---------------------------------------------------------------- mergeability
-
-def test_mergeable_state_is_polled_until_clean(tmp_path):
-    prs = [pull_request(mergeable_state="unknown"), pull_request(mergeable_state="clean")]
-    result = run_guard(tmp_path, build_scenario(prs=prs))
-    assert result.code == 0, result.err
-    reads = [u for u in result.urls if u == f"repos/{REPO}/pulls/7"]
-    assert len(reads) == 2, result.urls
-
-
-def test_mergeable_state_that_stays_unknown_is_refused(tmp_path):
-    assert_refused(run_guard(tmp_path, build_scenario(prs=[pull_request(mergeable_state="unknown")])),
-                   "mergeable_state is unknown, not clean")
-
-
-def test_a_dirty_mergeable_state_is_refused(tmp_path):
-    assert_refused(run_guard(tmp_path, build_scenario(prs=[pull_request(mergeable_state="dirty")])),
-                   "mergeable_state is dirty, not clean")
-
-
-# ---------------------------------------------------------------- checks
+# ---------------------------------------------------------------- check runs
 
 def test_a_pending_check_is_refused(tmp_path):
     checks = [check_run(status="in_progress", conclusion=None)]
@@ -672,25 +504,22 @@ def test_a_newer_failed_rerun_of_a_green_check_is_refused(tmp_path):
                    "the latest run of a check is not completed green")
 
 
-def test_paginated_files_are_all_read(tmp_path):
-    scenario = build_scenario(files=("README.md", "AGENTS.md"))
-    route(scenario, "pulls/7/files")["responses"] = [[
-        [{"filename": "README.md"}], [{"filename": "AGENTS.md"}],
-    ]]
-    result = run_guard(tmp_path, scenario, files=("README.md", "AGENTS.md"))
-    assert result.code == 0, result.err
-    files_calls = [c for c in result.calls if any("pulls/7/files" in a for a in c)]
-    assert files_calls and "--paginate" in files_calls[0]
+def test_a_missing_ci_gate_is_refused(tmp_path):
+    checks = [check_run(name="template (3.14)")]
+    assert_refused(run_guard(tmp_path, build_scenario(checks=checks)),
+                   "ci-gate on the head is none")
 
 
-def test_paginated_reviews_are_all_read(tmp_path):
-    # The approval on page 1 is not enough: page 2 carries a later change request on the head.
-    scenario = build_scenario()
-    route(scenario, "pulls/7/reviews")["responses"] = [[
-        [review()], [review(state="CHANGES_REQUESTED", at="2026-11-18T11:00:00Z")],
-    ]]
-    assert_refused(run_guard(tmp_path, scenario),
-                   "a CODEOWNERS login has a current change request")
+def test_ci_gate_from_another_app_is_refused(tmp_path):
+    checks = [check_run(app=999)]
+    assert_refused(run_guard(tmp_path, build_scenario(checks=checks)),
+                   "ci-gate on the head is none")
+
+
+def test_a_neutral_ci_gate_is_refused(tmp_path):
+    checks = [check_run(conclusion="neutral")]
+    assert_refused(run_guard(tmp_path, build_scenario(checks=checks)),
+                   "ci-gate on the head is completed neutral")
 
 
 def test_paginated_checks_are_all_read(tmp_path):
@@ -704,35 +533,220 @@ def test_paginated_checks_are_all_read(tmp_path):
                    "the latest run of a check is not completed green")
 
 
-# ---------------------------------------------------------------- end date
+# ---------------------------------------------------------------- agent-review status
 
-@pytest.mark.parametrize("day", ["2027-02-18", "2027-02-19", "2028-01-01"])
-def test_the_guard_refuses_after_the_end_date(tmp_path, day):
-    result = run_guard(tmp_path, build_scenario(), today=day)
-    assert_refused(result, "the delegation ended 2027-02-17")
+def test_a_missing_agent_review_status_is_refused(tmp_path):
+    assert_refused(run_guard(tmp_path, build_scenario(statuses=[])),
+                   "the agent-review status on the head is missing, not success")
 
 
-@pytest.mark.parametrize("day", ["2026-11-19", "2027-02-16", "2027-02-17"])
-def test_the_guard_merges_on_or_before_the_end_date(tmp_path, day):
-    result = run_guard(tmp_path, build_scenario(), today=day)
+def test_a_failed_agent_review_status_is_refused(tmp_path):
+    assert_refused(run_guard(tmp_path, build_scenario(statuses=[agent_review(state="failure")])),
+                   "the agent-review status on the head is failure, not success")
+
+
+def test_a_pending_agent_review_status_is_refused(tmp_path):
+    assert_refused(run_guard(tmp_path, build_scenario(statuses=[agent_review(state="pending")])),
+                   "the agent-review status on the head is pending, not success")
+
+
+def test_another_context_does_not_count_as_agent_review(tmp_path):
+    assert_refused(run_guard(tmp_path, build_scenario(
+        statuses=[agent_review(context="agent-review-copy")])),
+        "the agent-review status on the head is missing, not success")
+
+
+def test_an_empty_agent_review_description_is_refused(tmp_path):
+    assert_refused(run_guard(tmp_path, build_scenario(statuses=[agent_review(description="")])),
+                   "the agent-review status has no description")
+
+
+def test_an_agent_review_description_without_a_tier_is_refused(tmp_path):
+    assert_refused(run_guard(tmp_path, build_scenario(
+        statuses=[agent_review(description="reviewer=anthropic/claude-opus-4.5")])),
+        "does not name tier=0, tier=1 or tier=2")
+
+
+@pytest.mark.parametrize("description", ["tier=10 reviewer=a/b", "tier=3 reviewer=a/b"])
+def test_an_agent_review_description_with_an_unknown_tier_is_refused(tmp_path, description):
+    assert_refused(run_guard(tmp_path, build_scenario(statuses=[agent_review(description=description)])),
+                   "does not name tier=0, tier=1 or tier=2")
+
+
+def test_an_agent_review_description_without_a_reviewer_is_refused(tmp_path):
+    assert_refused(run_guard(tmp_path, build_scenario(
+        statuses=[agent_review(description="tier=1")])),
+        "does not name reviewer=<vendor>/<model>")
+
+
+def test_the_newest_agent_review_status_wins(tmp_path):
+    statuses = [agent_review(state="success", status_id=1),
+                agent_review(state="failure", status_id=2)]
+    assert_refused(run_guard(tmp_path, build_scenario(statuses=statuses)),
+                   "the agent-review status on the head is failure, not success")
+
+
+def test_a_later_green_agent_review_status_wins(tmp_path):
+    statuses = [agent_review(state="failure", status_id=1),
+                agent_review(state="success", status_id=2)]
+    result = run_guard(tmp_path, build_scenario(statuses=statuses))
     assert result.code == 0, result.err
-    assert len(result.merge_calls) == 1
 
 
-def test_a_malformed_date_refuses(tmp_path):
-    result = run_guard(tmp_path, build_scenario(), today="not-a-date")
-    assert result.code == 1, (result.code, result.err)
-    assert "cannot read today's date" in result.err
-    assert result.writes == []
+def test_the_agent_review_description_is_echoed(tmp_path):
+    description = "tier=2 reviewer=anthropic/claude-opus-4.5"
+    result = run_guard(tmp_path, build_scenario(statuses=[agent_review(description=description)]))
+    assert result.code == 0, result.err
+    assert f"agent-review: {description}" in result.out
 
 
-def test_an_exported_today_does_not_change_the_date(tmp_path):
-    # The clock is only what `date` on PATH says; TODAY is no longer read by the guard.
-    result = run_guard(tmp_path, build_scenario(), today="2027-02-18",
-                       env_overrides={"TODAY": "2020-01-01"})
-    assert_refused(result, "the delegation ended 2027-02-17")
-    date_calls = (tmp_path / "scenario" / "date-calls.log").read_text()
-    assert "-u +%F" in date_calls, date_calls
+def test_the_agent_review_is_read_on_the_exact_head(tmp_path):
+    result = run_guard(tmp_path, build_scenario())
+    assert result.code == 0, result.err
+    assert f"repos/{REPO}/commits/{HEAD}/status?per_page=100" in result.urls
+    assert f"repos/{REPO}/commits/{OTHER}/status" not in result.urls
+
+
+# ---------------------------------------------------------------- review tier floor
+
+def test_a_tier_below_the_floor_is_refused(tmp_path):
+    scenario = build_scenario(
+        file_objects=[changed_file(additions=100)],
+        statuses=[agent_review(description="tier=0 reviewer=anthropic/claude-opus-4.5")],
+    )
+    assert_refused(run_guard(tmp_path, scenario),
+                   "the agent-review tier 0 is below the computed floor 1")
+
+
+def test_the_at_floor_tier_passes(tmp_path):
+    scenario = build_scenario(
+        file_objects=[changed_file(additions=100)],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    result = run_guard(tmp_path, scenario)
+    assert result.code == 0, result.err
+    assert "tier floor: 1 (100 changed lines, 0 sensitive file(s), 0 non-markdown file(s))" in result.out
+
+
+def test_the_fifty_line_boundary_stays_tier_zero(tmp_path):
+    scenario = build_scenario(
+        file_objects=[changed_file(additions=50)],
+        statuses=[agent_review(description="tier=0 reviewer=anthropic/claude-opus-4.5")],
+    )
+    result = run_guard(tmp_path, scenario)
+    assert result.code == 0, result.err
+    assert "tier floor: 0 (50 changed lines, 0 sensitive file(s), 0 non-markdown file(s))" in result.out
+
+
+def test_a_non_markdown_file_floors_at_tier_one(tmp_path):
+    scenario = build_scenario(
+        files=("tools/check.py",),
+        file_objects=[changed_file(name="tools/check.py")],
+        statuses=[agent_review(description="tier=0 reviewer=anthropic/claude-opus-4.5")],
+    )
+    assert_refused(run_guard(tmp_path, scenario, files=("tools/check.py",)),
+                   "the agent-review tier 0 is below the computed floor 1")
+
+
+def test_a_non_markdown_file_at_tier_one_passes(tmp_path):
+    scenario = build_scenario(
+        files=("tools/check.py",),
+        file_objects=[changed_file(name="tools/check.py")],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    result = run_guard(tmp_path, scenario, files=("tools/check.py",))
+    assert result.code == 0, result.err
+    assert "tier floor: 1 (1 changed lines, 0 sensitive file(s), 1 non-markdown file(s))" in result.out
+
+
+def test_the_three_hundred_line_boundary_stays_tier_one(tmp_path):
+    scenario = build_scenario(
+        file_objects=[changed_file(additions=300)],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    result = run_guard(tmp_path, scenario)
+    assert result.code == 0, result.err
+    assert "tier floor: 1 (300 changed lines, 0 sensitive file(s), 0 non-markdown file(s))" in result.out
+
+
+def test_more_than_three_hundred_lines_forces_tier_two(tmp_path):
+    scenario = build_scenario(
+        file_objects=[changed_file(additions=301)],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    assert_refused(run_guard(tmp_path, scenario),
+                   "the agent-review tier 1 is below the computed floor 2")
+
+
+def test_a_sensitive_path_forces_tier_two(tmp_path):
+    scenario = build_scenario(
+        files=("AGENTS.md",),
+        file_objects=[changed_file(name="AGENTS.md")],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    assert_refused(run_guard(tmp_path, scenario, files=("AGENTS.md",)),
+                   "the agent-review tier 1 is below the computed floor 2")
+
+
+def test_a_sensitive_path_at_tier_two_passes(tmp_path):
+    scenario = build_scenario(
+        files=("AGENTS.md",),
+        file_objects=[changed_file(name="AGENTS.md")],
+        statuses=[agent_review(description="tier=2 reviewer=anthropic/claude-opus-4.5")],
+    )
+    result = run_guard(tmp_path, scenario, files=("AGENTS.md",))
+    assert result.code == 0, result.err
+    assert "tier floor: 2 (1 changed lines, 1 sensitive file(s), 0 non-markdown file(s))" in result.out
+
+
+def test_a_nested_template_agents_file_forces_tier_two(tmp_path):
+    scenario = build_scenario(
+        files=("template/docs/AGENTS.md",),
+        file_objects=[changed_file(name="template/docs/AGENTS.md")],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    assert_refused(run_guard(tmp_path, scenario, files=("template/docs/AGENTS.md",)),
+                   "the agent-review tier 1 is below the computed floor 2")
+
+
+def test_a_deleted_file_forces_tier_two(tmp_path):
+    scenario = build_scenario(
+        files=("README.md",),
+        file_objects=[changed_file(status="removed", additions=0, deletions=10)],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    assert_refused(run_guard(tmp_path, scenario),
+                   "the agent-review tier 1 is below the computed floor 2")
+
+
+def test_a_rename_from_a_sensitive_path_forces_tier_two(tmp_path):
+    scenario = build_scenario(
+        files=("README.md",),
+        file_objects=[changed_file(previous_filename="AGENTS.md")],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    assert_refused(run_guard(tmp_path, scenario),
+                   "the agent-review tier 1 is below the computed floor 2")
+
+
+# ---------------------------------------------------------------- mergeability
+
+def test_mergeable_state_is_polled_until_clean(tmp_path):
+    prs = [pull_request(mergeable_state="unknown"), pull_request(mergeable_state="clean")]
+    result = run_guard(tmp_path, build_scenario(prs=prs))
+    assert result.code == 0, result.err
+    reads = [u for u in result.urls if u == f"repos/{REPO}/pulls/7"]
+    assert len(reads) == 2, result.urls
+
+
+def test_mergeable_state_that_stays_unknown_is_refused(tmp_path):
+    assert_refused(run_guard(tmp_path, build_scenario(prs=[pull_request(mergeable_state="unknown")])),
+                   "mergeable_state is unknown, not clean")
+
+
+def test_a_dirty_mergeable_state_is_refused(tmp_path):
+    assert_refused(run_guard(tmp_path, build_scenario(prs=[pull_request(mergeable_state="dirty")])),
+                   "mergeable_state is dirty, not clean")
 
 
 # ---------------------------------------------------------------- the merge call and after it
@@ -925,21 +939,21 @@ def test_a_failed_file_read_exits_1(tmp_path):
     assert result.writes == []
 
 
-def test_a_failed_review_read_exits_1(tmp_path):
-    scenario = build_scenario()
-    route(scenario, "pulls/7/reviews")["responses"] = [{"__fail__": "HTTP 502"}]
-    result = run_guard(tmp_path, scenario)
-    assert result.code == 1, (result.code, result.err)
-    assert "ERROR: cannot read the reviews" in result.err
-    assert result.writes == []
-
-
 def test_a_failed_check_read_exits_1(tmp_path):
     scenario = build_scenario()
     route(scenario, f"commits/{HEAD}/check-runs")["responses"] = [{"__fail__": "HTTP 502"}]
     result = run_guard(tmp_path, scenario)
     assert result.code == 1, (result.code, result.err)
     assert "ERROR: cannot read the check runs" in result.err
+    assert result.writes == []
+
+
+def test_a_failed_status_read_exits_1(tmp_path):
+    scenario = build_scenario()
+    route(scenario, f"commits/{HEAD}/status")["responses"] = [{"__fail__": "HTTP 502"}]
+    result = run_guard(tmp_path, scenario)
+    assert result.code == 1, (result.code, result.err)
+    assert "ERROR: cannot read the commit statuses" in result.err
     assert result.writes == []
 
 

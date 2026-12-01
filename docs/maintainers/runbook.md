@@ -36,11 +36,11 @@ For a lean probe, use `--data profile=lean` and run the health and sync checks.
 - **Do not trust a check that ends in a counting pipe** (`grep -c`, `wc -l`): if the first command fails it still
   prints 0. Use a command with an exit code (`git diff --quiet ... && echo ok`).
 - **CI goes stale when `main` moves.** The `pull_request` run tests the merge with the `main` of that moment. For
-  an approved PR, test the merged result in a throwaway worktree (merge `origin/main`, then the PR head, by full
-  commit hash) instead of pushing: a push dismisses the approval.
+  a PR with a green `agent-review`, test the merged result in a throwaway worktree (merge `origin/main`, then the PR head, by full
+  commit hash) instead of pushing: a push makes the review status stale.
 - **`mergeable_state` reads `unknown` or null for a while** after `main` moves, and is null in the list endpoint.
   Read the single PR (`pulls/<N>`) and poll every 10 seconds, up to about 2 minutes.
-- **A push dismisses an approval.** Say so on the PR first; a PR comment or a description edit does not dismiss it.
+- **A push makes `agent-review` stale.** Say so on the PR first; a PR comment or a description edit does not make it current again.
 - **Reading Dependabot PR failures:** `gh api repos/The-Urcydo/Role-Oriented-Agent-Template/actions/jobs/<job id>/logs` shows
   the log of a failed job. A floor above the Python floor shows up as a `pip install` failure.
 
@@ -61,7 +61,8 @@ Adding or removing a harness path is a two-place edit in one PR, because the gov
    and no separate line for a file inside it);
 2. the first line of `AGENTS.md` rule 3 (keep the list on that one line; do not wrap it).
 
-The PR is a harness PR: an owner must approve its latest commit before it merges.
+The PR is Tier 2: a reviewer from a different vendor than the builder, plus a security lens, posts
+`agent-review` on its latest head.
 
 ## Review a PR
 Use a separate worktree, not your working folder.
@@ -74,7 +75,8 @@ Use a separate worktree, not your working folder.
    template repository (maintainer changelog entries, release headings, internal notes) may land in a fresh project.
    A root test pins the generated `CHANGELOG.md` to its pristine entry. Inspect the rest of the generated diff.
 4. Confirm no protected path changed outside the plan, and that the description's numbers match (recount them).
-5. Report what passed, what is missing and the decisions only the owner can make. Do not approve or merge.
+5. Report what passed, what is missing and the decisions only the owner can make. Do not post `agent-review`
+   unless you are the assigned reviewer, and do not merge.
 
 ## Review habits
 Each of these found a real defect in an earlier PR.
@@ -96,55 +98,71 @@ Each of these found a real defect in an earlier PR.
 - **Charter text has exceptions:** re-read `never`, `done_when` and `escalate_when` against the steps.
 
 ## Merge
-The owner approves the latest head in person on GitHub. Follow [ADR 0015](../decisions/0015-delegate-merges-under-a-guard.md)
-for delegated merges. The owner handles merges outside the guard. The guard reads the live PR, reviews and checks itself:
+Follow [ADR 0017](../decisions/0017-agent-review-replaces-owner-approval.md). A merge needs a successful
+`ci-gate` and a successful `agent-review` commit status on the exact head; required approvals are zero.
+Only a head branch in this repository is eligible.
+
+The reviewer posts the status after the review its tier requires, naming the tier and the reviewer:
+```
+head=$(gh api repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N> --jq .head.sha)
+gh api -X POST "repos/The-Urcydo/Role-Oriented-Agent-Template/statuses/$head" \
+  -f state=success -f context=agent-review \
+  -f description="tier=<0|1|2> reviewer=<vendor>/<model>"
+```
+The description is capped at 140 characters. The orchestrator never posts this status. A push makes it
+stale; the reviewer reads the new head and posts a new status. For a blocking finding, the reviewer
+posts `state=failure` or leaves the status absent.
+
+The tier is computed from the diff. The guard computes the same floor from the changed files: a
+sensitive path or a deletion, or more than 300 changed lines, needs Tier 2; a non-Markdown file or
+more than 50 changed lines needs at least Tier 1, so Tier 0 is Markdown-only. It refuses a status
+below that floor. The list of sensitive paths is `.github/sensitive-paths.txt`, read from trusted
+`main`.
+
+The orchestrator merges through the guard:
 ```
 gh api --paginate repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N>/files --jq '.[].filename' | sort > /tmp/reviewed-files.txt
 .github/scripts/merge_guarded.sh <N> <reviewed head sha> /tmp/reviewed-files.txt
 ```
 Run the guard from a verified checkout with the canonical remote and normal `origin/main` tracking. It
-fetches main and reads `.github/CODEOWNERS` and the unique canonical guard record from the same resolved
-commit, keeping PR files and stale local policy out of the selection. The
-files file must list exactly the changed files the reviewer saw; the guard refuses a file name containing a newline
-or carriage return, which a line-per-file list cannot represent. Exit codes:
+fetches main and reads the unique agent-review merge-policy record from the resolved commit, so a stale
+local policy cannot change the trailer. The files file must list exactly the changed files the reviewer
+saw; the guard refuses a file name containing a newline or carriage return, which a line-per-file list
+cannot represent. Exit codes:
 - **0:** merged and verified: two parents, branch deleted, `ci-gate` green on `main`.
 - **2:** refused; the `REFUSE:` line says why. Nothing was merged: the guard either refused before calling merge,
-  or GitHub declined the merge. Fix the cause, get a new approval if the head moved, or leave it to the owner.
+  or GitHub declined the merge. Fix the cause and retry, or leave it to the owner.
 - **1:** a GitHub read or call failed. Read the PR before retrying; a failed merge call may or may not have merged.
 - **3:** merged, but a post-merge check failed. Do not retry or force anything: check the branch and `main` CI by
   hand and tell the owner.
 
 The guard checks, in order: the PR is open, not a draft and on a branch of this repository; base `main`; head equals
 the reviewed commit; the changed-file list equals the reviewed list (fewer than 3000 entries, no name containing a
-newline or carriage return); an owner's latest decisive review is APPROVED on that head and no owner has a current
-change request; it also refuses when the approving login is the credential running the guard
-(case-insensitively), while an App token whose user lookup returns `Resource not accessible by
-integration` is allowed because it has no user login; `mergeable_state` is clean; and the latest run of
-every check is completed success, neutral or skipped. Then it merges with `merge_method=merge`, pins
-`sha=<head>`, appends `Delegated-under: ADR-0015` when that record is current on trusted main, and
-verifies the result. Delegation ends on 2027-02-17, inclusive (UTC). Read
-[the audit instructions in ADR 0015](../decisions/0015-delegate-merges-under-a-guard.md#audit-across-the-cutover)
-when interpreting trailers across the record renumbering.
+newline or carriage return); exactly one regular agent-review merge-policy record and a non-empty sensitive-path list on
+trusted main; the latest run of every check is completed success, neutral or skipped and `ci-gate` is completed success;
+the `agent-review` commit status on the head is success, names a tier and a reviewer, and is not below the tier floor
+computed from the changed files; and `mergeable_state` is clean. Then it merges with
+`merge_method=merge`, pins `sha=<head>`, appends `Delegated-under: ADR-0017`, and verifies the result.
 
 Without the guard, the owner merges in the UI. For the manual API path, right before merging re-read the live PR:
 ```
 gh api repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N> --jq '{state,base:.base.ref,head:.head.sha,mergeable_state}'
-gh api --paginate repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N>/reviews \
-  --jq '.[] | {login:.user.login,state,sha:.commit_id,at:.submitted_at}'
 gh api --paginate repos/The-Urcydo/Role-Oriented-Agent-Template/commits/<head>/check-runs --jq '.check_runs[] | [.name,.conclusion] | @tsv'
+gh api repos/The-Urcydo/Role-Oriented-Agent-Template/commits/<head>/status \
+  --jq '{state,statuses:[.statuses[]|{context,state,description}]}'
 ```
 Merge only if all of this holds: the PR is open on `main`; its head is the one you reviewed and the file list is
-unchanged; an owner's latest decisive review is APPROVED on that head and no owner has a current change request;
-`mergeable_state` is `clean`; the latest run of every check is completed green, neutral or skipped. Then merge with a
-merge commit pinned to the head, so the call fails if anything was pushed after the approval:
+unchanged; `ci-gate` and `agent-review` are green on that head; every other check is completed green, neutral or
+skipped; `mergeable_state` is `clean`. Then merge with a merge commit pinned to the head, so the call fails if
+anything was pushed after the review:
 ```
 gh api -X PUT repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N>/merge -f merge_method=merge -f sha=<head>
 ```
-To record the owner's decisions, add `-F commit_message=@<file>`. Afterwards check that the branch was deleted
+To record the review, add `-F commit_message=@<file>`. Afterwards check that the branch was deleted
 (`git ls-remote --exit-code --heads origin <branch>` exits 2) and that the `test` workflow on `main` succeeded.
 
 ## Dependabot PRs
-Read the PR before approving. Check the changed file, `template (3.13)` and the package's `Requires-Python`
+Read the PR before posting `agent-review`. Check the changed file, `template (3.13)` and the package's `Requires-Python`
 against the floor. To close one the owner does not want: comment why (and that `@dependabot reopen` brings it
 back), then `gh api -X PATCH repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N> -f state=closed`.
 
