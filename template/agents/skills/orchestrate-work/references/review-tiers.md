@@ -1,6 +1,6 @@
 # Review tiers
 
-A review tier says how much independent review a pull request needs before it can merge. It is not a model tier. Compute it from the diff against the base branch, by hand, until the project has a review-tier tool. The merge guard computes its own floor from the same diff: never post a tier below it.
+A review tier says how much independent review a pull request needs before it can merge. It is not a model tier. Compute it from the diff against the base branch, by hand, until the project has a review-tier tool. If the project has a merge guard, it computes its own floor from the same diff: never post a tier below it.
 
 ## Inputs
 

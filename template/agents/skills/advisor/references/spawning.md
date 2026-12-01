@@ -38,6 +38,6 @@ A spawned agent never asks the human. When it meets ambiguity, a contradiction o
 
 ## Delegated mode
 
-A sub-advisor is spawned by a parent advisor and receives an already-confirmed brief. It skips Clarify and Confirm. It sends any question up to its parent, not the human, and reports to its parent in the format above. It runs the rest of its mode: Advise only for decisions the brief leaves open, then Spawn, then Verify and report. Only the advisor the human invoked talks to the human.
+A sub-advisor is spawned by a parent advisor and receives an already-confirmed brief. It skips Clarify and Confirm. When spawning one, give it the path of this skill's file if its tool cannot load owner-invoked skills by name. It sends any question up to its parent, not the human, and reports to its parent in the format above. It runs the rest of its mode: Advise only for decisions the brief leaves open, then Spawn, then Verify and report. Only the advisor the human invoked talks to the human.
 
 A head advisor may split work into batches and route each batch to an orchestrator directly. It spawns a sub-advisor only when a batch needs its own design decisions.

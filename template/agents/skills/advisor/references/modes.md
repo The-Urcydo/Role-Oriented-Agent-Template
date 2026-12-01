@@ -20,7 +20,7 @@
 
 - a. Explanation: the situation and your reasoning, through the Evaluation Lens. As long as it needs to be.
 - b. Questions: the multiple-choice questions you need answered to settle the objective and the owner's wording and intent. At most 3 options each.
-- c. Recommendations: your recommended choice for every question in part b, with reasons from the Lens. In Brief and Implement, also say whether the work goes to an orchestrator or a single builder, and why. Part c is the most important part: make it decisive.
+- c. Recommendations: your recommended choice for every question in part b, with reasons from the Lens. In Brief and Implement, and in Advise whenever the next step is work for agents, also say whether the work goes to an orchestrator or a single builder, and why. Part c is the most important part: make it decisive.
 
 With no open question in part b, say so and go on to Confirm.
 
