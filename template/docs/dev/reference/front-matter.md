@@ -7,7 +7,7 @@ related_code: [tools/_lib.py, tools/check.py, tools/sync_agents.py]
 ---
 # Front matter schema
 
-Front matter is a small YAML subset at the top of a Markdown file between `---` lines. Use single-line `key: value` scalars, inline lists `[a, b]` or block lists (`- a`). Quote values that contain `: ` or ` #`. The only supported nested structure is the one-level skill `metadata` map below.
+Front matter is a small YAML subset at the top of a Markdown file between `---` lines. Use single-line `key: value` scalars (a line break or another control character inside a line is an error), inline lists `[a, b]` or block lists (`- a`). Quote values that contain `: ` or ` #`. The only supported nested structure is the one-level skill `metadata` map below.
 
 ## Docs (`docs/**`, except folders starting with `_`)
 

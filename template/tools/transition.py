@@ -103,7 +103,7 @@ def _check_flags(target: str | None, agent: str | None, tier: int | None) -> Non
         if target != "done":
             raise ValueError("--tier applies only to done: it records the review tier")
     if agent is not None:
-        if not AGENT_RE.match(agent):
+        if not AGENT_RE.fullmatch(agent):
             raise ValueError(
                 f"--agent '{agent}' must look like <vendor>/<model>, with no spaces, for example anthropic/claude-opus-4.5"
             )

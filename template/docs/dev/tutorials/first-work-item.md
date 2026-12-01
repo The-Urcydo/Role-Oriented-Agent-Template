@@ -48,7 +48,7 @@ python3 tools/transition.py <id> doing --next "Creating the file" --by builder
 
 Open the front matter again: it now says `built_by: builder`. Add `--agent <vendor>/<model>` to a move to record which agent made it.
 
-Do the work (for this tutorial, nothing real is needed). This tutorial changes no behavior, so in real use the builder would write this line in the pull request description; here put it in the `## Docs to update` section of the brief:
+Do the work (for this tutorial, nothing real is needed). This tutorial changes no behavior. In real use the builder writes its `Docs to update:` line in the pull request description; this tutorial has no pull request, so, for the tutorial only, put it in the `## Docs to update` section of the brief:
 
 ```
 Docs to update: none, behavior unchanged.

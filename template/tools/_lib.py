@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
@@ -68,7 +69,7 @@ MEMORY_DIR = "memory"
 MEMORY_INDEX = "MEMORY.md"
 FACT_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 # What `--agent` records: "<vendor>/<model>", no spaces.
-AGENT_RE = re.compile(r"^[^\s/]+/\S+$")
+AGENT_RE = re.compile(r"[^\s/]+/\S+")  # use fullmatch: `$` would let a trailing newline through
 
 DOC_TYPES = ("tutorial", "how-to", "reference", "explanation", "decision", "index", "meta")
 DOC_STATUSES = ("placeholder", "draft", "active", "deprecated", "generated")
@@ -173,6 +174,18 @@ class FrontMatterError(ValueError):
     pass
 
 
+def has_control_chars(text: str) -> bool:
+    """True when text holds a line break or another control character (a tab is allowed). Such a character in a value
+    would start a new line in a file that is read line by line, and let one tool argument write a key of its own."""
+    return any(unicodedata.category(c) in ("Zl", "Zp") or (unicodedata.category(c) == "Cc" and c != "\t") for c in text)
+
+
+def require_one_line(text: str, what: str) -> None:
+    """Refuse a value that is not one line of plain characters (see has_control_chars)."""
+    if has_control_chars(text):
+        raise ValueError(f"{what} must be one line without control characters or line breaks, got {text[:40]!r}")
+
+
 def _strip_comment(s: str) -> str:
     """Drop a trailing ' # comment'. A quote only opens a quoted scalar at the start of a
     value or right after '[' or ',' (YAML rules), so an apostrophe inside a word is literal."""
@@ -269,6 +282,8 @@ def parse_front_matter(text: str, map_keys: tuple[str, ...] = ()) -> tuple[dict[
     data: dict[str, Any] = {}
     key: str | None = None
     for offset, raw in enumerate(m.group(1).split("\n"), start=2):
+        if has_control_chars(raw):  # a lone CR, NEL or U+2028 is a line break to other YAML readers, not to this one
+            raise FrontMatterError(f"line {offset}: control character or line break inside a line")
         if not raw.strip() or raw.lstrip().startswith("#"):
             continue
         stripped = raw.strip()
@@ -339,6 +354,7 @@ def yaml_scalar(value: Any) -> str:
     if isinstance(value, int):
         return str(value)
     s = str(value)
+    require_one_line(s, "a front matter value")
     needs_quote = (
         s == ""
         or s != s.strip()
@@ -358,6 +374,7 @@ def yaml_list(items: list[Any]) -> str:
 
 def set_fm_value(text: str, key: str, value: str) -> str:
     """Set a top-level key to an already-formatted YAML value. Inserts it if missing."""
+    require_one_line(value, f"the front matter value of '{key}'")
     m = FM_RE.match(text)
     if not m:
         raise FrontMatterError("file has no front matter")

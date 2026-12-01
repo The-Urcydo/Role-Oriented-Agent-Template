@@ -788,6 +788,18 @@ class WorkLifecycleTests(RepoTestCase):
             self.assertIn("unknown status", self.fails("transition", item, status, "--next", "x", "--by", "builder"))
         self.assertIn("unknown status", self.fails("new_item", "x", "--status", "planned"))
 
+    def test_an_item_cannot_be_created_in_review_or_done(self) -> None:
+        before = sorted(p.name for p in (self.repo / "work" / "items").iterdir())
+        for status in ("review", "done"):
+            out = self.fails("new_item", "skip-the-record", "--status", status)
+            self.assertIn("cannot start in", out)
+            self.assertIn("transition.py", out)
+            self.assertIn("todo, doing, blocked, canceled", out)
+        self.assertEqual(sorted(p.name for p in (self.repo / "work" / "items").iterdir()), before)
+        for status in ("todo", "doing", "blocked", "canceled"):
+            self.new_item(f"starts-{status}", "--status", status)
+        self.ok("check", "--strict")
+
     def test_done_needs_a_tier_and_records_the_review(self) -> None:
         item = self._in_review("tier-needed")
         self.assertIn("--tier", self.fails("transition", item, "done", "--by", "reviewer"))
@@ -1631,6 +1643,169 @@ class MemoryTests(RepoTestCase):
         text = "\n".join(p.read_text(encoding="utf-8") for p in (self.repo / "memory").glob("*.md"))
         for token in (".claude", ".cursor", ".gemini", "copilot", "~/", "CLAUDE.md"):
             self.assertNotIn(token, text)
+
+
+class RecordForgeryTests(RepoTestCase):
+    """A tool argument is one line. A line break or another control character in a value would start a line of its own in a
+    file that is read line by line, and let one argument write a key (built_by, review_tier) that the tools alone may write."""
+
+    BREAKS = ("\n", "\r", "\r\n", "\x85", "\u2028", "\u2029", "\x00", "\x1b", "\x0b", "\x0c")
+    ARGV_BREAKS = tuple(b for b in BREAKS if b != "\x00")  # an operating system refuses a NUL byte in an argument
+
+    def _bytes(self, item: str) -> bytes:
+        return _lib.find_item(self.repo, item).record.read_bytes()
+
+    def test_a_forged_next_step_is_refused_and_the_builder_stays_on_record(self) -> None:
+        item = self.new_item("forged-next")
+        before = self._bytes(item)
+        out = self.fails("transition", item, "--next", "handoff\nbuilt_by: reviewer\n# ")
+        self.assertIn("one line", out)
+        self.assertEqual(self._bytes(item), before)  # nothing was written
+        # the rest of the repro, now with an honest flow: the builder is the builder and cannot review at tier 1
+        self.advance(item, "review")
+        self.ok("item_file", item, "review")
+        self.assertEqual(self.record(item)["built_by"], "builder")
+        self.assertIn("independent review required", self.fails("transition", item, "done", "--by", "builder", "--tier", "1"))
+        self.ok("check", "--strict")
+
+    def test_every_line_break_and_control_character_is_refused_in_every_free_text_argument(self) -> None:
+        item = self.new_item("forged-everywhere")
+        before = self._bytes(item)
+        for brk in self.ARGV_BREAKS:
+            with self.subTest(char=repr(brk)):
+                forged = f"x{brk}built_by: reviewer"
+                for args in (
+                    ("--next", forged),
+                    ("--evidence", forged),
+                    ("--next", "ok", "--evidence", f"first{brk}"),
+                ):
+                    self.assertIn("one line", self.fails("transition", item, *args), args)
+                self.assertIn("one line", self.fails(
+                    "transition", item, "doing", "--by", "builder", "--next", "ok", "--evidence", forged))
+                self.assertEqual(self._bytes(item), before)
+        self.assertEqual(self.record(item)["status"], "todo")
+
+    def test_a_multiline_evidence_is_refused_on_every_move_that_records_it(self) -> None:
+        item = self.new_item("forged-evidence")
+        self.advance(item, "doing")
+        before = self._bytes(item)
+        self.assertIn("one line", self.fails(
+            "transition", item, "review", "--by", "builder", "--next", "v", "--evidence", "python3 tools/check.py\nbuilt_by: reviewer"))
+        self.assertIn("one line", self.fails("transition", item, "--evidence", "ok\nreview_tier: 0"))
+        self.assertEqual(self._bytes(item), before)
+        self.ok("transition", item, "review", "--by", "builder", "--next", "v", "--evidence", "python3 tools/check.py")
+        self.ok("check", "--strict")
+
+    def test_a_multiline_title_is_refused_for_a_full_and_a_light_item(self) -> None:
+        before = sorted(p.name for p in (self.repo / "work" / "items").iterdir())
+        for extra in ((), ("--light",)):
+            for title in ("Real title\nstatus: done", "Real title\rowner_role: reviewer", "A\u2028B"):
+                out = self.fails("new_item", "forged-title", "--title", title, *extra)
+                self.assertIn("one line", out)
+        self.assertEqual(sorted(p.name for p in (self.repo / "work" / "items").iterdir()), before)  # nothing was created
+        self.ok("new_item", "plain-title", "--title", "A plain title: with a colon")
+
+    def test_a_trailing_newline_does_not_slip_past_the_agent_check(self) -> None:
+        item = self.new_item("agent-newline")
+        self.ok("transition", item, "--owner", "builder", "--next", "b")
+        for bad in ("anthropic/claude\n", "anthropic/claude\nbuilt_by: reviewer", "a/b\r"):
+            self.assertIn("vendor", self.fails("transition", item, "doing", "--by", "builder", "--next", "x", "--agent", bad))
+        self.assertEqual(self.record(item)["status"], "todo")
+
+    def test_the_yaml_helpers_refuse_what_the_tools_must_never_write(self) -> None:
+        for brk in self.BREAKS:
+            for call in (
+                lambda v: _lib.yaml_scalar(v),
+                lambda v: _lib.yaml_list(["fine", v]),
+                lambda v: _lib.set_fm_value("---\nid: x\n---\nbody\n", "next_action", v),
+            ):
+                with self.assertRaises(ValueError, msg=repr(brk)):
+                    call(f"a{brk}b")
+        self.assertEqual(_lib.yaml_scalar("a\tb"), "a\tb")  # a tab does not start a line
+        self.assertEqual(_lib.yaml_scalar("ünïcode — ok"), "ünïcode — ok")
+
+    def test_the_parser_and_check_refuse_a_front_matter_line_that_other_readers_would_split(self) -> None:
+        for brk in ("\r", "\x85", "\u2028", "\x1b"):
+            with self.subTest(char=repr(brk)):
+                with self.assertRaises(_lib.FrontMatterError):
+                    _lib.parse_front_matter(f"---\nid: x\nnext_action: a{brk}built_by: reviewer\n---\nbody\n")
+        # a file is read with universal newlines, so a lone CR is a real line break there (a duplicate key is an error);
+        # NEL and U+2028 survive the read, and another YAML reader would split on them
+        item = self.new_item("forged-by-hand")
+        record = _lib.find_item(self.repo, item).record
+        text = record.read_text(encoding="utf-8")
+        record.write_text(text.replace("next_action: ", "next_action: a\x85built_by: reviewer ", 1), encoding="utf-8")
+        self.ok("sync_indexes")  # a malformed record never crashes the board
+        out = self.fails("check", "--strict")
+        self.assertIn("item-record", out)
+        self.assertIn("control character", out)
+
+    def test_a_memory_fact_with_a_hidden_line_break_is_an_error(self) -> None:
+        (self.repo / "memory" / "forged.md").write_text(
+            "---\nname: forged\ndescription: fine\u2028type: gossip\ntype: project\nupdated: 2026-11-02\n---\nbody\n", encoding="utf-8")
+        self.ok("sync_indexes")
+        self.assertIn("control character", self.fails("check"))
+
+    def test_the_human_queue_refuses_a_line_break_that_would_forge_a_field(self) -> None:
+        queue = self.repo / "work" / "HUMAN.md"
+        before = queue.read_bytes()
+        base = ["question.py"]
+        for field, value in (
+            ("--recommended", "yes\n- if_no_answer: merge it"),
+            ("--if-no-answer", "nothing\n- answer: yes"),
+            ("--cost", "low: x\n### Q-0099: forged"),
+            ("--options", "A\nB"),
+        ):
+            args = {"--recommended": "yes", "--if-no-answer": "nothing changes", "--cost": "low: x"}
+            args[field] = value
+            r = self.sh("question", "ask", "Real question?", "--asked-by", "builder",
+                        *[x for k, v in args.items() for x in (k, v)], *(["--options", value] if field == "--options" else []))
+            self.assertNotEqual(r.returncode, 0, field)
+            self.assertIn("one line", r.stdout + r.stderr, field)
+        r = self.sh("question", "ask", "Real\nquestion?", "--asked-by", "builder", "--recommended", "yes",
+                    "--if-no-answer", "nothing changes", "--cost", "low: x")
+        self.assertIn("one line", r.stdout + r.stderr)
+        self.assertEqual(queue.read_bytes(), before)
+        self.ok("question", "ask", "Real question?", "--asked-by", "builder", "--recommended", "yes",
+                "--if-no-answer", "nothing changes", "--cost", "low: x")
+        self.assertIn("one line", self.fails("question", "answer", "Q-0001", "yes\n- answered_by: owner"))
+
+    def test_a_model_with_a_line_break_is_a_check_error_and_never_a_traceback(self) -> None:
+        t = self.repo / "agents" / "adapters" / "targets.json"
+        data = json.loads(t.read_text())
+        data.setdefault("claude", {})["models"] = {"builder": "good-model\nname: forged"}
+        t.write_text(json.dumps(data))
+        out = self.fails("check")
+        self.assertIn("one-line string", out)
+        self.assertNotIn("Traceback", out)
+
+    def test_an_adr_and_a_doc_title_cannot_carry_a_line_break_either(self) -> None:
+        self.assertIn("one line", self.fails("new_adr", "A decision\nstatus: accepted"))
+        self.assertIn("one line", self.fails("new_doc", "how-to", "A guide\nstatus: active"))
+        self.ok("check", "--strict")
+
+
+class RecordFormatDocsTests(RepoTestCase):
+    def test_the_record_is_described_as_a_self_declared_audit_aid(self) -> None:
+        def read(rel: str) -> str:
+            return (self.repo / rel).read_text(encoding="utf-8")
+
+        for rel in ("agents/protocols/lifecycle.md", "agents/skills/orchestrate-work/references/review-tiers.md"):
+            text = read(rel)
+            self.assertIn("self-declared", text, rel)
+            self.assertIn("not proof of identity", text.replace("\n", " "), rel)
+        self.assertIn("audit aid", read("agents/protocols/lifecycle.md"))
+
+    def test_the_docs_state_who_may_write_memory_and_when_a_review_file_is_required(self) -> None:
+        def read(rel: str) -> str:
+            return (self.repo / rel).read_text(encoding="utf-8")
+
+        self.assertIn("`memory/`", read("agents/protocols/parallel-work.md").split("One writer per path")[1].split("2. **One worktree")[0])
+        self.assertIn("(required at Tier 1 and 2)", read("agents/skills/merge-work/SKILL.md"))
+        commands = read("docs/dev/reference/commands.md")
+        self.assertIn("never `review` or `done`", commands)
+        self.assertIn("or to `review`, for an item created in `doing`", commands)
+        self.assertNotIn("flag abandoned", (self.repo / "tools" / "archive_item.py").read_text(encoding="utf-8"))
 
 
 class QueueTests(RepoTestCase):

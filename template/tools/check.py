@@ -33,7 +33,7 @@ from _lib import (  # noqa: E402
     doc_type_dir, folder_owners, git_last_change, iter_docs, iter_items, iter_markdown, legacy_handoff,
     legacy_handoff_fix, load_catalog, load_modules, load_roles, load_targets, md_links, module_of, module_present,
     parse_date, parse_front_matter, parse_queue, read_fm, read_text, repo_root, resolve_link, skill_folders,
-    check_task_role, today,
+    check_task_role, has_control_chars, today,
 )
 
 ROOT_AGENTS_MAX_LINES = 100
@@ -601,7 +601,7 @@ def _check_record(item, fm: dict, status: str, roles: set[str], r: str, rep: Rep
         if roles and value and value not in roles:
             rep.error("item-record", r, f"{key} '{value}' is not a role")
     for key, value in (("built_agent", built_agent), ("reviewed_agent", reviewed_agent)):
-        if value and not AGENT_RE.match(value):
+        if value and not AGENT_RE.fullmatch(value):
             rep.error("item-record", r, f"{key} '{value}' must look like <vendor>/<model>")
     if status in ("review", "done") and not built_by:
         rep.error("item-record", r, f"status {status} needs built_by; move the item through doing with transition.py --by <builder>")
@@ -744,8 +744,8 @@ def _check_claude_extras(root: Path, claude: dict, rep: Report) -> bool:
     ok = True
     models = claude.get("models", {})
     if not isinstance(models, dict) or any(
-            not isinstance(v, str) or not v.strip() for v in models.values()):
-        rep.error("adapters", where, "claude.models must map a role name to a model alias or id (a non-empty string)")
+            not isinstance(v, str) or not v.strip() or has_control_chars(v) for v in models.values()):
+        rep.error("adapters", where, "claude.models must map a role name to a model alias or id (a non-empty one-line string)")
         ok = False
     else:
         roles = load_roles(root)

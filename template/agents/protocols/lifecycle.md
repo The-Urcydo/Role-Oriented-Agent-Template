@@ -45,6 +45,8 @@ Idle is not a state. `python3 tools/check.py` prints a note for every active ite
 
 `done` comes only from `review`, and needs `--tier` and evidence. At Tier 1 and 2 `reviewed_by` must differ from `built_by` and a full item needs `review.md`. When both agents are recorded, Tier 1 refuses the same agent and Tier 2 the same vendor (the part of `<vendor>/<model>` before the first `/`, compared without regard to case). Tier 0 is the builder's self-check: the builder may mark its own item `done`, and no `review.md` is required.
 
+The record is an audit aid, like the `agent-review` status: `--by` and `--agent` are self-declared, so it shows who claimed to build and review at which tier, not proof of identity. Compare it with the sessions' own records when it matters.
+
 ## Front matter
 
 ```yaml

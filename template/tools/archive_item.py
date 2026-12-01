@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Archive finished work items and flag abandoned ones.
+"""Archive finished work items: the done and canceled ones.
 
 Usage:
   python3 tools/archive_item.py <item-id>          archive one item (must be `done` or `canceled`)
