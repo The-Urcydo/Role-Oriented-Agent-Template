@@ -38,8 +38,7 @@ def add_file(root: Path, query: str, kind: str) -> Path:
     tpl_name, out_name = KINDS[kind]
     tpl = root / "work" / "_templates" / tpl_name
     if not tpl.exists():
-        hint = " (is the security module installed?)" if kind == "security-review" else ""
-        raise FileNotFoundError(f"missing template work/_templates/{tpl_name}{hint}")
+        raise FileNotFoundError(f"missing template work/_templates/{tpl_name}")
     target = item.path / out_name
     if target.exists():
         raise FileExistsError(f"{target.relative_to(root).as_posix()} already exists")

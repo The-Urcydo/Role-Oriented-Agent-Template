@@ -24,6 +24,7 @@ Plain `python3 tools/<name>.py`, no installs. Run any tool with `--help`. Comman
 | `install_skills.py` | Copies portable skills from `agents/skills/` into `.claude/skills/`, `.opencode/skills/` or the shared `.agents/skills/` folder used by Codex |
 | `new_skill.py` | Scaffolds `agents/skills/NAME/SKILL.md` with valid front matter and fill-in steps |
 | `question.py` | Adds to or answers the human decision queue |
+| `review_tier.py` | Prints the minimum review tier of a diff (lines, file types, deletions, renames, sensitive paths) and why; reads `agents/sensitive-paths.txt` |
 | `template_status.py` | Says whether a newer release of the template this repo came from exists (`--check` exits 1 when behind); the optional `github` module ships a weekly workflow that uses it |
 | `remove_module.py` | Cuts an optional module out cleanly |
 {% if 'evals' in enabled_modules %}| `eval_harness.py` | Seeds throwaway sandboxes for golden tasks in `agents/evals/tasks/`, runs reference or agent commands, and grades post-conditions |{% endif %}

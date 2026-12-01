@@ -30,7 +30,7 @@ from _lib import (  # noqa: E402
     SKILL_MAP_KEYS, SKILL_METADATA, SKILLS_DIR, FrontMatterError, TargetsError, doc_type_dir, folder_owners,
     git_last_change, iter_docs, iter_items, iter_markdown, load_catalog, load_modules, load_roles, load_targets,
     md_links, module_of, module_present, parse_date, parse_front_matter, parse_queue, read_fm, read_text,
-    repo_root, resolve_link, skill_folders, task_role_available, today,
+    repo_root, resolve_link, skill_folders, check_task_role, today,
 )
 
 ROOT_AGENTS_MAX_LINES = 100
@@ -657,7 +657,7 @@ def check_eval_tasks(root: Path, rep: Report) -> None:
             rep.error("eval-task-front-matter", where, f"malformed front matter: {exc}")
             continue
         try:
-            task_role_available(root, (fm or {}).get("needs_role"), where)
+            check_task_role(root, (fm or {}).get("needs_role"), where)
         except ValueError as exc:
             rep.error("eval-task-role", where, str(exc))
 

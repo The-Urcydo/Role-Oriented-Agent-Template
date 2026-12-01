@@ -130,9 +130,9 @@ def transition(root: Path, query: str, target: str | None, next_action: str | No
             ):
                 raise ValueError(
                     f"{item.id} cannot be verified: its brief requires a security review and "
-                    f"{item.id}/security-review.md is missing. Hand it to security first "
-                    "(python3 tools/transition.py <id> --owner security); if the role is not installed, "
-                    "ask the human and block the item."
+                    f"{item.id}/security-review.md is missing. The reviewer applies the security lens itself: "
+                    "follow the review-security skill and create it with "
+                    "python3 tools/item_file.py <id> security-review."
                 )
         if not by_role:
             raise ValueError(f"--by <role> is required for status changes ({current} -> {target})")
