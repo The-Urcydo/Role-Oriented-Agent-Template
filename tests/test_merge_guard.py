@@ -829,14 +829,51 @@ def test_regex_metacharacters_in_a_pattern_are_literal(tmp_path):
 # ---------------------------------------------------------------- the review-tier tool agrees with the guard
 
 def _load_review_tier():
-    """Import template/tools/review_tier.py by path: the template's tools are not on this suite's import path."""
+    """Import template/tools/review_tier.py by path: the template's tools are not on this suite's import path.
+
+    The tool puts its own folder on `sys.path` and imports `_lib`. The template tree must stay free of bytecode
+    (`test_template_has_no_stray_artifacts` runs in parallel with this suite), so nothing is written while it loads,
+    and the path entry and the `_lib` module are removed again afterwards.
+    """
     name = "review_tier_under_test"
     if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, REVIEW_TIER_TOOL)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module  # a dataclass looks its own module up while the class is built
-        spec.loader.exec_module(module)
+        path_before = list(sys.path)
+        had_lib = "_lib" in sys.modules
+        write_bytecode = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec = importlib.util.spec_from_file_location(name, REVIEW_TIER_TOOL)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[name] = module  # a dataclass looks its own module up while the class is built
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(name, None)
+            raise
+        finally:
+            sys.dont_write_bytecode = write_bytecode
+            sys.path[:] = path_before
+            if not had_lib:
+                sys.modules.pop("_lib", None)
     return sys.modules[name]
+
+
+def test_loading_the_review_tier_tool_leaves_no_bytecode_behind(tmp_path):
+    # Run in a fresh interpreter that writes bytecode by default, so the check does not depend on this process's flags.
+    template_tools = ROOT / "template" / "tools"
+    probe = (
+        "import sys, importlib.util\n"
+        f"sys.path.insert(0, {str(Path(__file__).parent)!r})\n"
+        "import test_merge_guard\n"
+        "test_merge_guard._load_review_tier()\n"
+        "assert '_lib' not in sys.modules, 'the tool left _lib imported'\n"
+        f"assert {str(template_tools)!r} not in sys.path, 'the tool left its folder on sys.path'\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"}
+    before = sorted(template_tools.rglob("*.pyc")) + sorted(template_tools.rglob("__pycache__"))
+    result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, env=env, cwd=tmp_path)
+    after = sorted(template_tools.rglob("*.pyc")) + sorted(template_tools.rglob("__pycache__"))
+    assert result.returncode == 0, result.stderr
+    assert after == before, f"loading the tool wrote bytecode into the template tree: {sorted(set(after) - set(before))}"
 
 
 # GitHub's file status -> the letter git prints. The guard reads GitHub's list, the tool reads git's.
