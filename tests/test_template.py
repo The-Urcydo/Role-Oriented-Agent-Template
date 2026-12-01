@@ -160,12 +160,46 @@ def test_custom_profile_picks_exactly_the_chosen_modules(tmp_path, modules):
     assert r.returncode == 0, r.stderr
     for module, path in MODULE_PATHS.items():
         assert (dest / path).exists() == (module in modules), module
-    # the security bundle is the role folder plus its flat skill: cutting the module removes both
-    assert (dest / "agents" / "roles" / "security").exists() == ("security" in modules)
-    assert (dest / "agents" / "skills" / "review-security").exists() == ("security" in modules)
-    assert (dest / ".claude" / "agents" / "security.md").exists() == ("security" in modules)
-    assert (dest / ".claude" / "skills" / "review-security").exists() == ("security" in modules)
+    # the reviewer's security lens ships with every project: the module is only the threat model and the policy
+    assert not (dest / "agents" / "roles" / "security").exists()
+    assert (dest / "agents" / "skills" / "review-security" / "SKILL.md").is_file()
+    assert (dest / "work" / "_templates" / "security-review.md").is_file()
+    assert (dest / ".claude" / "skills" / "review-security").is_dir()
+    assert not (dest / ".claude" / "agents" / "security.md").exists()
+    assert (dest / "SECURITY.md").exists() == ("security" in modules)
     assert py(dest, "tools/check.py", "--strict").returncode == 0
+
+
+@pytest.mark.parametrize("profile", ["lean", "full"])
+def test_four_roles_ship_in_every_profile(tmp_path, profile):
+    p = generate(tmp_path / "p", profile=profile)
+    roles = sorted(b.name for b in (p / "agents" / "roles").iterdir() if b.is_dir())
+    assert roles == ["advisor", "builder", "orchestrator", "reviewer"]
+    assert sorted(a.stem for a in (p / ".claude" / "agents").glob("*.md")) == roles
+    # the review-tier tool and its default sensitive-path list ship with the harness, whatever the modules
+    assert (p / "tools" / "review_tier.py").is_file()
+    assert (p / "agents" / "sensitive-paths.txt").is_file()
+    assert py(p, "tools/review_tier.py", "--help").returncode == 0
+
+
+_REMOVED_ROLE_NAMES = re.compile(r"\b(?:planners?|scribes?|researchers?|architects?)\b|security role|roles/security", re.I)
+
+
+def test_nothing_that_ships_names_a_role_that_no_longer_exists():
+    """The roster is advisor, orchestrator, builder and reviewer. A shipped file that still routes work to a removed role
+    sends an agent to a charter that is not there."""
+    hits = []
+    for path in sorted((TEMPLATE / "template").rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if _REMOVED_ROLE_NAMES.search(line):
+                hits.append(f"{path.relative_to(TEMPLATE).as_posix()}:{number}: {line.strip()[:80]}")
+    assert not hits, "\n".join(hits)
 
 
 def test_every_role_is_a_charter_without_a_skills_folder(full):
@@ -372,10 +406,11 @@ def test_template_name_is_consistent():
 
 def test_root_only_copier_excludes_are_anchored():
     text = (TEMPLATE / "copier.yml").read_text(encoding="utf-8")
-    for path in ("docs/product", "docs/operations", "docs/security", "SECURITY.md",
-                 "agents/roles/security", "agents/skills/review-security", "work/_templates/security-review.md", "docs/release",
+    for path in ("docs/product", "docs/operations", "docs/security", "SECURITY.md", "docs/release",
                  "infra", "agents/evals", ".github", "apps", "packages"):
         assert f'/{path}' in text, path
+    for path in ("agents/roles/security", "agents/skills/review-security", "work/_templates/security-review.md"):
+        assert f'/{path}' not in text, f"{path} ships with every project: the reviewer's security lens is not optional"
 
 
 def test_workflows_pin_actions_and_declare_permissions():
@@ -503,14 +538,14 @@ def test_tutorial_runs_end_to_end(full):
     path = run("tools/new_item.py", "hello-world", "--title", "Say hello")
     item = Path(path).parent.name
     assert "draft" in (full / "work/ACTIVE.md").read_text()
-    run("tools/transition.py", item, "planned", "--next", "Builder: create the greeting file and verify it exists", "--by", "planner")
+    run("tools/transition.py", item, "planned", "--next", "Builder: create the greeting file and verify it exists", "--by", "orchestrator")
     run("tools/transition.py", item, "in-progress", "--next", "Creating the file", "--by", "builder")
     run("tools/transition.py", item, "in-review", "--next", "Reviewer: verify criterion 1", "--evidence", "python3 tools/check.py", "--by", "builder")
     refuses("tools/transition.py", item, "done")
     refuses("tools/transition.py", item, "verified", "--next", "x")  # no review.md yet
     run("tools/item_file.py", item, "review")
-    run("tools/transition.py", item, "verified", "--next", "Scribe: update docs and changelog", "--evidence", "criterion 1 checked", "--by", "reviewer")
-    run("tools/transition.py", item, "done", "--by", "scribe")
+    run("tools/transition.py", item, "verified", "--next", "Orchestrator: update docs and changelog", "--evidence", "criterion 1 checked", "--by", "reviewer")
+    run("tools/transition.py", item, "done", "--by", "orchestrator")
     run("tools/archive_item.py", item)
     assert run("tools/check.py").startswith("ok")
 
@@ -1112,7 +1147,7 @@ def test_other_license_records_the_name_without_shipping_a_file(tmp_path):
 # headings live in this repository's release notes, not in every new project (PR #95 regression).
 PRISTINE_CHANGELOG = """# Changelog
 
-All notable changes to this project are recorded here, newest first. The scribe role owns this file.
+All notable changes to this project are recorded here, newest first. The orchestrator owns this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: decide in an ADR when you first release.
 
 ## [Unreleased]
