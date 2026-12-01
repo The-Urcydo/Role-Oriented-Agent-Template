@@ -16,8 +16,9 @@ Rules (see agents/protocols/lifecycle.md):
     and is never overwritten; --agent records built_agent beside it (and is ignored, with a note, once built_by is set)
   * done (only from review) needs --tier 0, 1 or 2 and records reviewed_by (from --by), reviewed_agent
     (from --agent, optional) and review_tier
-  * tier 1 and 2: --by must differ from built_by, the agents must differ when both are recorded, and a full item
-    needs review.md. Tier 0 is the builder's self-check: neither rule applies
+  * tier 1 and 2: --by must differ from built_by and a full item needs review.md. When both agents are recorded, tier 1
+    refuses the same agent and tier 2 the same vendor (the part of <vendor>/<model> before the first "/", compared
+    case-insensitively). Tier 0 is the builder's self-check: none of these rules applies
   * done is refused when the brief's Security review section says required and security-review.md is missing
   * the next owner defaults to the role in DEFAULT_OWNER; override with --owner
 """
@@ -32,8 +33,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sync_indexes  # noqa: E402
 from _lib import (  # noqa: E402
     AGENT_RE, DEFAULT_OWNER, INDEPENDENT_TIER, NEEDS_EVIDENCE, REVIEW_TIERS, STATUSES, TRANSITIONS, FrontMatterError,
-    file_lock, find_item, legacy_handoff, legacy_handoff_fix, load_roles, parse_front_matter, read_text, repo_root,
-    set_fm_value, today, write_text, yaml_list, yaml_scalar,
+    agent_independence_problem, file_lock, find_item, legacy_handoff, legacy_handoff_fix, load_roles,
+    parse_front_matter, read_text, repo_root, set_fm_value, today, write_text, yaml_list, yaml_scalar,
 )
 
 
@@ -86,11 +87,9 @@ def _apply_record(text: str, fm: dict, target: str, by_role: str, agent: str | N
                 f"independent review required: role '{by_role}' built this item and cannot mark it done at tier {tier} "
                 "(tier 0 is the builder's self-check)"
             )
-        built_agent = str(fm.get("built_agent") or "").strip()
-        if agent and built_agent and agent.strip().lower() == built_agent.lower():
-            raise ValueError(
-                f"independent review required: agent '{agent}' built this item and cannot review it at tier {tier}"
-            )
+        problem = agent_independence_problem(str(fm.get("built_agent") or "").strip(), (agent or "").strip(), tier)
+        if problem:
+            raise ValueError(f"independent review required: {problem}")
     text = set_fm_value(text, "reviewed_by", yaml_scalar(by_role))
     if agent:
         text = set_fm_value(text, "reviewed_agent", yaml_scalar(agent))

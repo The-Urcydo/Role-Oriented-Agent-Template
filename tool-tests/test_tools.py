@@ -834,6 +834,68 @@ class WorkLifecycleTests(RepoTestCase):
         self.advance(item, "review", agent="example/model-a")
         self.ok("transition", item, "done", "--by", "builder", "--tier", "0", "--agent", "example/model-a")
 
+    def test_tier_two_needs_a_reviewer_from_a_different_vendor(self) -> None:
+        item = self.new_item("tier-two-vendor")
+        self.advance(item, "review", agent="Example/model-a")
+        self.ok("item_file", item, "review")
+        for agent in ("example/model-b", "EXAMPLE/MODEL-A", "example/model-c"):
+            out = self.fails("transition", item, "done", "--by", "reviewer", "--tier", "2", "--agent", agent)
+            self.assertIn("independent review required", out, agent)
+            self.assertIn("different vendor", out, agent)
+        self.assertEqual(self.record(item)["status"], "review")
+        self.ok("transition", item, "done", "--by", "reviewer", "--tier", "2", "--agent", "other/model-b")
+        fm = self.record(item)
+        self.assertEqual((fm["built_agent"], fm["reviewed_agent"], fm["review_tier"]), ("Example/model-a", "other/model-b", 2))
+        self.ok("check", "--strict")
+
+    def test_tier_one_allows_the_same_vendor_and_tier_two_compares_only_recorded_agents(self) -> None:
+        same_vendor = self.new_item("tier-one-same-vendor")
+        self.advance(same_vendor, "review", agent="example/model-a")
+        self.ok("item_file", same_vendor, "review")
+        self.ok("transition", same_vendor, "done", "--by", "reviewer", "--tier", "1", "--agent", "example/model-b")
+        self.ok("check", "--strict")
+        only_reviewer = self.new_item("tier-two-reviewer-agent-only")
+        self.advance(only_reviewer, "review")  # the builder named no agent
+        self.ok("item_file", only_reviewer, "review")
+        self.ok("transition", only_reviewer, "done", "--by", "reviewer", "--tier", "2", "--agent", "example/model-b")
+        only_builder = self.new_item("tier-two-builder-agent-only")
+        self.advance(only_builder, "review", agent="example/model-a")
+        self.ok("item_file", only_builder, "review")
+        self.ok("transition", only_builder, "done", "--by", "reviewer", "--tier", "2")  # the reviewer named no agent
+        tier_zero = self.new_item("tier-zero-same-vendor")
+        self.advance(tier_zero, "review", agent="example/model-a")
+        self.ok("transition", tier_zero, "done", "--by", "builder", "--tier", "0", "--agent", "example/model-b")
+        self.ok("check", "--strict")
+
+    def test_check_applies_the_vendor_rule_at_tier_two_to_a_hand_edited_record(self) -> None:
+        item = self.new_item("vendor-hand-edit")
+        self.advance(item, "review", agent="example/model-a")
+        self.ok("item_file", item, "review")
+        self.ok("transition", item, "done", "--by", "reviewer", "--tier", "2", "--agent", "other/model-b")
+        h = _lib.find_item(self.repo, item).record
+        good = h.read_text(encoding="utf-8")
+        h.write_text(good.replace("reviewed_agent: other/model-b", "reviewed_agent: Example/model-z", 1), encoding="utf-8")
+        out = self.fails("check", "--strict")
+        self.assertIn("self-review", out)
+        self.assertIn("different vendor", out)
+        h.write_text(good.replace("review_tier: 2", "review_tier: 1", 1).replace(
+            "reviewed_agent: other/model-b", "reviewed_agent: example/model-z", 1), encoding="utf-8")
+        self.ok("check", "--strict")  # the same vendor is fine at tier 1
+        h.write_text(good.replace("review_tier: 2", "review_tier: 1", 1).replace(
+            "reviewed_agent: other/model-b", "reviewed_agent: EXAMPLE/MODEL-A", 1), encoding="utf-8")
+        self.assertIn("cannot review it at tier 1", self.fails("check", "--strict"))
+
+    def test_the_vendor_is_the_part_before_the_first_slash(self) -> None:
+        self.assertEqual(_lib.agent_vendor("Anthropic/claude-opus-4.5"), "anthropic")
+        self.assertEqual(_lib.agent_vendor("openrouter/deepseek/deepseek-chat"), "openrouter")
+        self.assertIsNone(_lib.agent_independence_problem("a/x", "a/y", 0))
+        self.assertIsNone(_lib.agent_independence_problem("a/x", "a/y", 1))
+        self.assertIsNone(_lib.agent_independence_problem("", "a/y", 2))
+        self.assertIsNone(_lib.agent_independence_problem("a/x", "", 2))
+        self.assertIsNotNone(_lib.agent_independence_problem("a/x", "A/y", 2))
+        self.assertIsNotNone(_lib.agent_independence_problem("a/x", "A/X", 1))
+        self.assertIsNone(_lib.agent_independence_problem("a/x", "b/x", 2))
+
     def test_agent_must_be_vendor_slash_model(self) -> None:
         item = self.new_item("agent-format")
         self.ok("transition", item, "--owner", "builder", "--next", "build")
@@ -1338,37 +1400,37 @@ class WorktreeTests(RepoTestCase):
         self.assertIn("1 other git repo,", res.stderr)
 
 
-class DocsAfterDoneTests(RepoTestCase):
-    """After `done` the orchestrator owns the docs and the changelog. No tool decides whether docs change: the `Docs to
-    update:` line, the reviewer's check of it and the orchestrator's charter carry the rule."""
+class DocsBeforeReviewTests(RepoTestCase):
+    """Docs change on the branch before `review`, so code and docs are reviewed and merged together. No tool decides whether
+    docs change: the `Docs to update:` line, the reviewer's check of it and the orchestrator's charter carry the rule."""
 
     def _in_review(self, slug: str, *extra: str) -> str:
         item = self.new_item(slug, *extra)
         self.advance(item, "review")
         return item
 
-    def test_a_docs_free_item_goes_from_review_to_archive_through_the_orchestrator(self) -> None:
+    def test_a_docs_free_item_goes_from_review_to_archive_with_no_docs_step_after_done(self) -> None:
         item = self._in_review("rename-variable")
         self.ok("item_file", item, "review")
         out = self.ok(
             "transition", item, "done", "--by", "reviewer", "--tier", "1",
-            "--evidence", "python3 tools/check.py", "--next", "Orchestrator: archive; no docs or changelog change",
+            "--evidence", "python3 tools/check.py", "--next", "Orchestrator: merge as the policy allows, then archive",
         )
         self.assertIn("owner: orchestrator", out)
         self.ok("check")
         self.ok("archive_item", item)
         self.ok("check")
 
-    def test_the_default_owners_are_the_orchestrator_for_the_brief_and_for_the_docs(self) -> None:
+    def test_the_default_owners_are_the_orchestrator_for_the_brief_and_after_review(self) -> None:
         self.assertEqual(_lib.DEFAULT_OWNER["todo"], "orchestrator")
         self.assertEqual(_lib.DEFAULT_OWNER["done"], "orchestrator")
         self.assertEqual(_lib.DEFAULT_OWNER["review"], "reviewer")
         item = self._in_review("add-json-flag")
         self.ok("item_file", item, "review")
         out = self.ok("transition", item, "done", "--by", "reviewer", "--tier", "1", "--evidence", "python3 tools/check.py",
-                      "--next", "Orchestrator: update docs and changelog, then archive")
+                      "--next", "Orchestrator: merge as the policy allows, then archive")
         self.assertIn("owner: orchestrator", out)
-        self.assertEqual(self.record(item)["next_action"], "Orchestrator: update docs and changelog, then archive")
+        self.assertEqual(self.record(item)["next_action"], "Orchestrator: merge as the policy allows, then archive")
 
     def test_a_light_item_carries_the_docs_line_in_its_own_section(self) -> None:
         item = self.new_item("quick-rename", "--light")
@@ -1384,7 +1446,7 @@ class DocsAfterDoneTests(RepoTestCase):
         self.advance(item, "review")
         out = self.ok(
             "transition", item, "done", "--by", "reviewer", "--tier", "1",
-            "--evidence", "python3 tools/check.py", "--next", "Orchestrator: archive; no docs or changelog change",
+            "--evidence", "python3 tools/check.py", "--next", "Orchestrator: merge as the policy allows, then archive",
         )
         self.assertIn("owner: orchestrator", out)
         self.ok("check")
@@ -1394,6 +1456,7 @@ class DocsAfterDoneTests(RepoTestCase):
         text = (self.repo / "work" / "items" / item / "brief.md").read_text(encoding="utf-8")
         self.assertIn("## Docs to update", text)
         self.assertIn("Docs to update: _none, behavior unchanged, or the docs to update and the CHANGELOG.md line._", text)
+        self.assertIn("before `review`", text)
 
     def test_charters_and_protocols_agree_on_the_docs_line(self) -> None:
         def read(rel: str) -> str:
@@ -1407,9 +1470,12 @@ class DocsAfterDoneTests(RepoTestCase):
             "docs/dev/tutorials/first-work-item.md",
         ):
             self.assertIn(line, read(rel), rel)
-        # the reviewer checks the line and words the next step; the default owner after `done` is the orchestrator
+        # the reviewer checks the line and the docs on the branch before it approves; the default owner after `done` is the
+        # orchestrator, who merges and archives
         charter = read("agents/roles/reviewer/ROLE.md")
         self.assertIn("done --by reviewer", charter)
+        self.assertIn("docs and the changelog line it names, against the diff", charter)
+        self.assertIn("`changes requested`", charter)
         self.assertNotIn("--owner security", charter)
         self.assertNotIn("--owner orchestrator", charter)
         # its skill is the method only: no command that moves the item, so nothing is said twice, and it says where
@@ -1418,16 +1484,29 @@ class DocsAfterDoneTests(RepoTestCase):
         self.assertNotIn("transition.py", skill)
         self.assertIn("ROLE.md", skill)
         self.assertIn("review-work", charter)
-        # the orchestrator owns the docs: it acts on the line after `done`, archives and changes nothing for a none
+        # the orchestrator owns the docs: it updates them on the branch while the item is `doing`, changes nothing for a none,
+        # and only merges and archives once the item is `done`
         orchestrator = read("agents/roles/orchestrator/ROLE.md")
-        self.assertIn("archive the item with", orchestrator)
+        self.assertIn("A `doing` item gets its docs before it goes to `review`", orchestrator)
         self.assertIn("none, behavior unchanged.", orchestrator)
         self.assertIn("change nothing", orchestrator)
-        row = next(r for r in read("agents/README.md").splitlines() if r.startswith("| `done`"))
+        self.assertIn("A `done` item you own: merge", orchestrator)
+        self.assertNotIn("after `done`", orchestrator)
+        self.assertIn("The docs it names go on the branch first", read("agents/roles/builder/ROLE.md"))
+        table = read("agents/README.md")
+        doing = next(r for r in table.splitlines() if r.startswith("| `doing`"))
+        self.assertIn("Docs to update", doing)
+        self.assertIn("on the branch", doing)
+        review = next(r for r in table.splitlines() if r.startswith("| `review`"))
+        self.assertIn("Docs to update", review)
+        row = next(r for r in table.splitlines() if r.startswith("| `done`"))
         self.assertIn("| orchestrator |", row)
-        self.assertIn("Docs to update", row)
+        self.assertNotIn("Docs to update", row)  # there is no docs step after `done`
         self.assertNotIn("docs updated", read("agents/protocols/review.md"))
-        self.assertIn("the orchestrator acts on it after this review", read("work/_templates/review.md"))
+        self.assertIn("are on the branch", read("work/_templates/review.md"))
+        lifecycle = read("agents/protocols/lifecycle.md")
+        self.assertIn("There is no docs step after `done`", lifecycle)
+        self.assertNotIn("after `done`", lifecycle.replace("There is no docs step after `done`", ""))
         # a light item carries the line too, and the roles know it
         self.assertIn("## Docs to update", read("work/_templates/light-item.md"))
         for rel in (

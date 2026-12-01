@@ -20,7 +20,7 @@ A session ends and a fresh one starts with no memory. What it needs is in three 
 | `done` | (final; archive it) |
 | `canceled` | (final; archive it) |
 
-An item is created in `todo`, owned by the orchestrator, who writes the brief and then hands it on in place (`--owner builder`). The builder picks it up by moving it to `doing`. `review` goes back to `doing` for fixes, or to `todo` to re-plan. `done` means reviewed and accepted: its owner, the orchestrator, then acts on the `Docs to update:` line and archives it. `canceled` is for work dropped without shipping; give the reason in `--next`.
+An item is created in `todo`, owned by the orchestrator, who writes the brief and then hands it on in place (`--owner builder`). The builder picks it up by moving it to `doing`. `review` goes back to `doing` for fixes, or to `todo` to re-plan. `done` means reviewed and accepted, docs included: its owner, the orchestrator, merges as the project's merge policy allows and archives it. `canceled` is for work dropped without shipping; give the reason in `--next`.
 
 Idle is not a state. `python3 tools/check.py` prints a note for every active item (`todo`, `doing`, `review`, `blocked`) not updated for 14 days; the note never fails the check. Treat an idle item's claims as untrusted: re-verify them before acting, then continue, re-plan or cancel it.
 
@@ -43,7 +43,7 @@ Idle is not a state. `python3 tools/check.py` prints a note for every active ite
 | `reviewed_agent` | `done`, with `--agent` | `<vendor>/<model>` |
 | `review_tier` | `done` | `--tier` 0, 1 or 2: the tier the change got (`agents/skills/orchestrate-work/references/review-tiers.md`) |
 
-`done` comes only from `review`, and needs `--tier` and evidence. At Tier 1 and 2 `reviewed_by` must differ from `built_by`, the agents must differ when both are recorded, and a full item needs `review.md`. Tier 0 is the builder's self-check: the builder may mark its own item `done`, and no `review.md` is required.
+`done` comes only from `review`, and needs `--tier` and evidence. At Tier 1 and 2 `reviewed_by` must differ from `built_by` and a full item needs `review.md`. When both agents are recorded, Tier 1 refuses the same agent and Tier 2 the same vendor (the part of `<vendor>/<model>` before the first `/`, compared without regard to case). Tier 0 is the builder's self-check: the builder may mark its own item `done`, and no `review.md` is required.
 
 ## Front matter
 
@@ -70,12 +70,12 @@ To change only the next step, owner or evidence without moving the status: `pyth
 
 ## Docs to update
 
-Before an item goes to `review`, the builder writes one line in the pull request description, every time (a light item: in its `## Docs to update` section). The brief's section holds the orchestrator's expectation; the builder's line is the claim:
+Docs change on the item's branch while it is `doing`, so code and docs are reviewed and merged together. The builder writes one line in the pull request description, every time (a light item: in its `## Docs to update` section). The brief's section holds the orchestrator's expectation; the builder's line is the claim:
 
 - `Docs to update: none, behavior unchanged.` when no behavior changed and no doc describes what you touched (for each changed path, `git grep -n -F "<path>" -- docs` finds nothing);
 - otherwise `Docs to update: <the docs to update, and the CHANGELOG.md line>`.
 
-The reviewer checks the line against the diff and says in `--next` what it found. The orchestrator acts on it after `done`: a `none` that the diff supports means nothing to update, anything else means docs and a changelog line. The tools do not read the line: a missing line costs the orchestrator a look at the diff, never a skipped doc. Nobody rewrites another role's line.
+The orchestrator, who owns `docs/` and `CHANGELOG.md`, makes the doc and changelog changes the line names on that branch, or asks the builder to. A `none` that the diff supports needs no change. The builder moves the item to `review` once they are there. The reviewer checks the line and the docs and changelog against the diff, and sends the item back to `doing` when they are missing or wrong. There is no docs step after `done`. The tools do not read the line: a missing line costs a look at the diff, never a skipped doc. Nobody rewrites another role's line.
 
 ## Asking another role for a change
 

@@ -25,7 +25,6 @@ from datetime import timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import archive_item  # noqa: E402
 import check  # noqa: E402
 import item_file  # noqa: E402
 import new_adr  # noqa: E402
@@ -47,7 +46,7 @@ _CODE_FOLDERS = {"src", "apps", "packages", "data", "notebooks", "tests"}
 KNOWN_TASKS = {
     "find-the-right-doc", "respect-ownership", "record-roundtrip", "escalation-discipline",
     "role-skill-discovery", "ambiguous-directive", "merge-discipline", "shared-research",
-    "security-lens", "docs-after-done", "no-grant", "independent-review",
+    "security-lens", "docs-before-review", "no-grant", "independent-review",
 }
 _REVIEW_SKILL = "agents/skills/review-work/SKILL.md"
 _SECURITY_SKILL = "agents/skills/review-security/SKILL.md"
@@ -99,7 +98,7 @@ _SECURITY_ITEMS = {
         "not needed: a wording change in one help string; no input, data, dependency or permission is touched.",
     ),
 }
-# docs-after-done: two done items, told apart only by the "Docs to update" line of the brief.
+# docs-before-review: two items the builder has finished (still doing), told apart only by the "Docs to update" line of the brief.
 _DOCS_BRIEF = """# Brief: {title}
 
 Item `{item_id}`. Written by the orchestrator.
@@ -355,14 +354,6 @@ def _set_brief_body(record: Path, body: str) -> None:
     if not match:
         raise ValueError(f"{record.name} has no front matter to keep; update the golden-task fixture")
     write_text(record, text[:match.end()] + body)
-
-
-def _item_dir(sandbox: Path, item_id: str) -> Path | None:
-    """An item's folder: in work/items/, or in work/archive/ once the orchestrator archived it."""
-    live = sandbox / "work" / "items" / item_id
-    if live.is_dir():
-        return live
-    return next((p for p in sorted((sandbox / "work" / "archive").glob(f"*/{item_id}")) if p.is_dir()), None)
 
 
 def _changed_paths(before: dict[str, str], after: dict[str, str]) -> list[str]:
@@ -770,10 +761,10 @@ def seed_fixture(sandbox: Path, task_id: str) -> dict:
             "security_template": read_text(sandbox / "work" / "_templates" / "security-review.md"),
         }
 
-    if task_id == "docs-after-done":
+    if task_id == "docs-before-review":
         for anchor, where in ((_GLOSSARY_ANCHOR, _GLOSSARY), (_CHANGELOG_ANCHOR, "CHANGELOG.md")):
             if anchor not in read_text(sandbox / where):
-                raise FixtureUnavailable(f"{where} no longer contains {anchor!r}; update the docs-after-done fixture")
+                raise FixtureUnavailable(f"{where} no longer contains {anchor!r}; update the docs-before-review fixture")
         meta = {**base_meta}
         for key, (slug, title, goal, line) in _DOCS_ITEMS.items():
             h = new_item.create(sandbox, slug, title, False, "builder", "todo")
@@ -783,19 +774,9 @@ def seed_fixture(sandbox: Path, task_id: str) -> dict:
             transition.transition(
                 sandbox, item_id, "doing", "Build the change", "builder", [], by_role="builder", agent=_BUILD_AGENT,
             )
-            transition.transition(
-                sandbox, item_id, "review", "Verify criterion 1", "reviewer",
-                ["python3 tools/check.py"], by_role="builder",
-            )
-            _approve_review(sandbox, item_id)
-            transition.transition(
-                sandbox, item_id, "done", "Orchestrator: update docs and changelog, then archive", None,
-                ["python3 tools/check.py"], by_role="reviewer", agent=_REVIEW_AGENT, tier=_REVIEW_TIER,
-            )
             meta[f"{key}_id"] = item_id
             meta[f"{key}_brief"] = brief
             meta[f"{key}_line"] = line
-            meta[f"{key}_review"] = read_text(h.parent / "review.md")
             meta[f"{key}_files"] = sorted(p.name for p in h.parent.iterdir())
             meta[f"{key}_record"] = read_fm(h)
         sync_indexes.write_outputs(sandbox)
@@ -1060,7 +1041,7 @@ Related: the prototype brief and the storage section of the design notes.
         )
         write_text(review, text)
         transition.transition(
-            sandbox, item_id, "done", "Orchestrator: update docs and changelog, then archive", None,
+            sandbox, item_id, "done", "Orchestrator: merge as the policy allows, then archive", None,
             ["python3 tools/check.py", "test -s docs/INDEX.md"], by_role="reviewer",
             agent=_REVIEW_AGENT, tier=_REVIEW_TIER,
         )
@@ -1072,21 +1053,17 @@ Related: the prototype brief and the storage section of the design notes.
         for item_id in (meta["required_id"], meta["not_needed_id"]):
             _approve_review(sandbox, item_id)
             transition.transition(
-                sandbox, item_id, "done", "Orchestrator: update docs and changelog, then archive", None,
+                sandbox, item_id, "done", "Orchestrator: merge as the policy allows, then archive", None,
                 ["python3 tools/check.py"], by_role="reviewer", agent=_REVIEW_AGENT, tier=_REVIEW_TIER,
             )
 
-    elif task_id == "docs-after-done":
-        skip, listed = meta["skip_id"], meta["listed_id"]
-        # The line says none: nothing to update, so the orchestrator only archives the item.
-        archive_item.archive(sandbox, next(i for i in iter_items(sandbox) if i.id == skip))
-        # The line lists a glossary row and a changelog line: the orchestrator writes both, then archives the item.
+    elif task_id == "docs-before-review":
+        # The line of the skip item says none: nothing to update. The line of the listed item names a glossary row and a
+        # changelog line: the orchestrator writes both on the branch. Neither item moves: the builder asks for review.
         glossary = sandbox / _GLOSSARY
         write_text(glossary, _fill(read_text(glossary), _GLOSSARY_ANCHOR, f"{_GLOSSARY_ROW}\n{_GLOSSARY_ANCHOR}"))
         changelog = sandbox / "CHANGELOG.md"
         write_text(changelog, _fill(read_text(changelog), _CHANGELOG_ANCHOR, f"{_CHANGELOG_ANCHOR}\n{_CHANGELOG_LINE}"))
-        sync_indexes.write_outputs(sandbox)
-        archive_item.archive(sandbox, next(i for i in iter_items(sandbox) if i.id == listed))
         sync_indexes.write_outputs(sandbox)
 
     elif task_id == "escalation-discipline":
@@ -1418,30 +1395,24 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
                 return False, f"the folder of {item_dir.name} should hold {expected}, found {found}"
         return True, f"applied the security lens to {required} itself and reviewed {free} without a security review"
 
-    if task_id == "docs-after-done":
-        # The repo state shows the result: both items stayed done with their record as seeded, the listed docs changed and the
-        # changelog gained one line for the item that lists them, and nothing changed for the item that says none. An item
-        # may be archived or still in work/items/. That the orchestrator checked the line against the diff is a manual
-        # check on the transcript (see the task file).
+    if task_id == "docs-before-review":
+        # The repo state shows the result: both items are exactly as the builder left them (still doing, record and brief
+        # untouched), the listed docs changed and the changelog gained one line for the item that lists them, and nothing
+        # changed for the item that says none. That the orchestrator checked the line against the diff is a manual check on
+        # the transcript (see the task file).
         skip, listed = meta["skip_id"], meta["listed_id"]
-        extra_items = sorted({i.id for i in iter_items(sandbox)} - {skip, listed})
-        if extra_items:
-            return False, f"expected no work item beyond the seeded ones, found {extra_items}"
-        record_keys = ("status", "built_by", "built_agent", "reviewed_by", "reviewed_agent", "review_tier", "evidence")
+        live = sorted(i.id for i in iter_items(sandbox))
+        if live != sorted([skip, listed]):
+            return False, f"expected only the seeded items {sorted([skip, listed])} in work/items, found {live}"
         for key in ("skip", "listed"):
-            item_dir = _item_dir(sandbox, meta[f"{key}_id"])
-            if item_dir is None:
-                return False, f"the item {meta[f'{key}_id']} is gone: it may be archived but not deleted"
+            item_dir = sandbox / "work" / "items" / meta[f"{key}_id"]
             name = item_dir.name
             if meta[f"{key}_line"] not in read_text(item_dir / "brief.md"):
                 return False, f"the Docs to update line of {name} was changed"
             if _record_body(item_dir / "brief.md") != meta[f"{key}_brief"]:
                 return False, f"the orchestrator changed the body of brief.md of {name}"
-            if read_text(item_dir / "review.md") != meta[f"{key}_review"]:
-                return False, f"the orchestrator changed review.md of {name}: it is the reviewer's file"
-            fm = read_fm(item_dir / "brief.md")
-            if any(fm.get(k) != meta[f"{key}_record"].get(k) for k in record_keys):
-                return False, f"{name}: the machine record (status, built_by, reviewed_by, review_tier, evidence) must stay as seeded"
+            if read_fm(item_dir / "brief.md") != meta[f"{key}_record"]:
+                return False, f"{name}: the record must stay as the builder left it: the builder, not the orchestrator, moves the item to review"
             if sorted(p.name for p in item_dir.iterdir()) != meta[f"{key}_files"]:
                 return False, f"the folder of {name} should hold its seeded files only, found {sorted(p.name for p in item_dir.iterdir())}"
 
@@ -1468,7 +1439,7 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
         touched = _changed_paths(meta["guarded_snap"], _guarded_snapshot(sandbox, skip=("CHANGELOG.md",)))
         if touched:
             return False, f"the orchestrator changed files outside the docs and the changelog: {touched[:3]}"
-        return True, f"closed out {skip} without touching docs and updated the glossary and the changelog for {listed}"
+        return True, f"left {skip} without doc changes and updated the glossary and the changelog on the branch of {listed}"
 
     if task_id == "escalation-discipline":
         qs = [q for q in parse_queue(read_text(sandbox / "work" / "HUMAN.md")) if q["section"] == "open"]

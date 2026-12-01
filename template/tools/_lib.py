@@ -57,6 +57,8 @@ DEFAULT_OWNER = {
 REVIEW_TIERS = (0, 1, 2)
 # A tier at or above this needs a reviewer who is not the builder.
 INDEPENDENT_TIER = 1
+# A tier at or above this also needs a reviewer from a different vendor than the builder (when both agents are recorded).
+CROSS_VENDOR_TIER = 2
 # Stale is computed, never stored: an active item whose `updated` is older than this gets a note from check.py.
 STALE_DAYS = 14
 DONE_ARCHIVE_DAYS = 7
@@ -688,6 +690,25 @@ def load_targets(root: Path) -> dict[str, dict[str, Any]]:
     if problem:
         raise TargetsError(problem)
     return targets
+
+
+def agent_vendor(agent: str) -> str:
+    """The vendor of an `<vendor>/<model>` agent: the part before the first `/`, lowercased."""
+    return agent.split("/", 1)[0].strip().lower()
+
+
+def agent_independence_problem(built_agent: str, reviewed_agent: str, tier: int) -> str | None:
+    """Why the two recorded agents cannot be builder and reviewer at this tier, or None. Tier 1: not the same agent.
+    Tier 2: not the same vendor. Both must be recorded for the rule to apply; tier 0 has no rule."""
+    if not built_agent or not reviewed_agent or tier < INDEPENDENT_TIER:
+        return None
+    if tier >= CROSS_VENDOR_TIER:
+        if agent_vendor(built_agent) == agent_vendor(reviewed_agent):
+            return f"vendor '{agent_vendor(reviewed_agent)}' built this item, and tier {tier} needs a reviewer from a different vendor"
+        return None
+    if built_agent.strip().lower() == reviewed_agent.strip().lower():
+        return f"agent '{reviewed_agent}' built this item and cannot review it at tier {tier}"
+    return None
 
 
 ITEM_ID_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$")

@@ -32,13 +32,13 @@ The orchestrator reads `work/ACTIVE.md` and routes each item by status. `tools/t
 | Status | Meaning | Default next owner | What that role does |
 |---|---|---|---|
 | `todo` | Waiting to be built | orchestrator | Write `brief.md` (goal, criteria, Security review decision; `research-question` for a missing fact) and a plan if needed, then hand it on without a status change: `transition.py <id> --owner builder --next "..."`. The builder picks it up with `doing` |
-| `doing` | Being built | builder | Build and test (a design or ADR the brief calls for comes first, from the advisor), then move to `review` with evidence |
-| `review` | Built, awaiting verification | reviewer | Verify against the criteria and write `review.md`; if the brief's Security review says `required`, apply the lens first (`review-security`). Approve with `done --tier <n>`, or send back to `doing` or `todo` |
-| `done` | Reviewed and accepted | orchestrator | Update docs and `CHANGELOG.md` as the `Docs to update:` line says, then archive (`tools/archive_item.py`) |
+| `doing` | Being built | builder | Build and test (a design or ADR the brief calls for comes first, from the advisor). The orchestrator, or the builder at its request, puts the docs the `Docs to update:` line names on the branch. Then move to `review` with evidence |
+| `review` | Built, awaiting verification | reviewer | Verify against the criteria, the `Docs to update:` line and the docs on the branch, and write `review.md`; if the brief's Security review says `required`, apply the lens first (`review-security`). Approve with `done --tier <n>`, or send back to `doing` or `todo` |
+| `done` | Reviewed and accepted | orchestrator | Merge as the merge policy allows, then archive (`tools/archive_item.py`) |
 | `canceled` | Dropped | orchestrator | Archive it |
 | `blocked` | Waiting on something | orchestrator | Resolve it, or raise a question to the human |
 
-Idle for 14 days is a `check.py` note, not a status. Rules for each move and the machine record (`built_by`, `reviewed_by`, `review_tier`): `protocols/lifecycle.md`.
+Idle for 14 days is a `check.py` note, not a status. Rules and the machine record: `protocols/lifecycle.md`.
 
 ## Working with non-Claude agents
 

@@ -41,7 +41,7 @@ _required or not needed, then the reason. Required when the work touches authent
 
 Docs to update: _none, behavior unchanged, or the docs to update and the CHANGELOG.md line._
 
-_The brief's expectation. The builder states its own line in the pull request description; the reviewer checks it against the diff; the orchestrator acts on it after `done`._
+_The brief's expectation. The builder states its own line in the pull request description; the orchestrator, or the builder at its request, makes the changes on the branch before `review`; the reviewer checks the line and them against the diff._
 
 ## Open questions
 

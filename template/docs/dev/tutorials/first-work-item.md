@@ -78,13 +78,13 @@ Create the review file and fill in a verdict and the evidence per criterion:
 python3 tools/item_file.py <id> review
 ```
 
-The builder still cannot sign off its own work at Tier 1: `done --by builder --tier 1` is refused. Sign off as the reviewer. This item has no docs to update, so the orchestrator will have nothing to change:
+The builder still cannot sign off its own work at Tier 1: `done --by builder --tier 1` is refused. Sign off as the reviewer. This item has no docs to update, so nothing had to change on the branch:
 
 ```
-python3 tools/transition.py <id> done --by reviewer --tier 1 --evidence "criterion 1 checked" --next "Orchestrator: archive; no docs or changelog change"
+python3 tools/transition.py <id> done --by reviewer --tier 1 --evidence "criterion 1 checked" --next "Orchestrator: merge as the policy allows, then archive"
 ```
 
-The front matter now holds `reviewed_by: reviewer` and `review_tier: 1`. At Tier 0 (a short Markdown-only change) the builder may mark its own item `done` after its own check, with `--tier 0`. If the builder's line had listed docs, the orchestrator would update the docs and the changelog before archiving the item.
+The front matter now holds `reviewed_by: reviewer` and `review_tier: 1`. At Tier 0 (a short Markdown-only change) the builder may mark its own item `done` after its own check, with `--tier 0`. If the builder's line had listed docs, the orchestrator would have updated the docs and the changelog on the branch before the item went to `review`.
 
 ## 7. Archive it
 

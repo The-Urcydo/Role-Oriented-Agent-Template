@@ -553,7 +553,7 @@ def test_tutorial_runs_end_to_end(full):
     refuses("tools/transition.py", item, "done", "--by", "builder", "--tier", "1", "--evidence", "x")  # no review.md yet
     run("tools/item_file.py", item, "review")
     refuses("tools/transition.py", item, "done", "--by", "builder", "--tier", "1", "--evidence", "x")  # the builder is not independent
-    run("tools/transition.py", item, "done", "--next", "Orchestrator: archive; no docs or changelog change", "--evidence", "criterion 1 checked",
+    run("tools/transition.py", item, "done", "--next", "Orchestrator: merge as the policy allows, then archive", "--evidence", "criterion 1 checked",
         "--by", "reviewer", "--tier", "1")
     record = (full / "work/items" / item / "brief.md").read_text()
     assert "reviewed_by: reviewer" in record and "review_tier: 1" in record

@@ -19,15 +19,15 @@ An item is done only when all of these are true. The tools check the mechanical 
 - [ ] No file was changed outside the role's ownership: a change needed elsewhere went to the owning role (`agents/protocols/lifecycle.md`).
 - [ ] No accepted ADR was contradicted. If one had to change, a superseding ADR exists.
 - [ ] Generated files were regenerated, not hand-edited: `python3 tools/sync_indexes.py && python3 tools/sync_agents.py`.
-- [ ] The `Docs to update:` line is settled: the reviewer checked the builder's line against the diff, and the orchestrator acted on it.
+- [ ] The `Docs to update:` line is settled: the docs and changelog it names are on the branch, and the reviewer checked the line and them against the diff.
 
-The format of the line is in `agents/protocols/lifecycle.md`. A missing line is a builder miss, not a blocked item: the orchestrator reads the diff to decide what to update.
+The format of the line is in `agents/protocols/lifecycle.md`. A missing line is a builder miss, not a blocked item: the orchestrator reads the diff to decide what to update, before review.
 
 ## For items that change behavior, or whose builder listed docs
 
-- [ ] Affected docs are updated (the orchestrator's job after `done`) and `CHANGELOG.md` has a line under `[Unreleased]`.
+- [ ] Affected docs are updated on the branch (by the orchestrator, or by the builder at its request, before `review`) and `CHANGELOG.md` has a line under `[Unreleased]`.
 
-An item whose builder wrote `Docs to update: none, behavior unchanged.` and whose review agreed needs no docs and no changelog line: the orchestrator archives it without changing either (`agents/protocols/lifecycle.md`). A light item's line in its `## Docs to update` section has the same effect.
+An item whose builder wrote `Docs to update: none, behavior unchanged.` and whose review agreed needs no docs and no changelog line: nobody changes either (`agents/protocols/lifecycle.md`). A light item's line in its `## Docs to update` section has the same effect.
 
 ## For full items
 

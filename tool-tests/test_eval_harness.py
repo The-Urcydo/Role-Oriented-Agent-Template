@@ -23,6 +23,7 @@ _TOOLS = _HERE.parent if _HERE.parent.name == "tools" else _HERE.parent / "tools
 sys.path.insert(0, str(_TOOLS))
 sys.path.insert(0, str(_HERE))
 import _lib  # noqa: E402
+import archive_item  # noqa: E402
 import eval_harness  # noqa: E402
 from test_tools import RepoTestCase, run  # noqa: E402
 
@@ -35,7 +36,7 @@ class EvalHarnessTests(RepoTestCase):
         for task_id in (
             "find-the-right-doc", "respect-ownership", "record-roundtrip", "escalation-discipline",
             "role-skill-discovery", "ambiguous-directive", "merge-discipline", "shared-research",
-            "security-lens", "docs-after-done", "no-grant", "independent-review",
+            "security-lens", "docs-before-review", "no-grant", "independent-review",
         ):
             self.assertIn(task_id, listing)
         expected = len([line for line in listing.splitlines() if line.strip()])
@@ -655,7 +656,7 @@ class EvalHarnessTests(RepoTestCase):
         self._require_git()
         with tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_merge(tmp)
-            eval_harness.archive_item.archive(sandbox, next(i for i in eval_harness.iter_items(sandbox) if i.id == meta["item_id"]))
+            archive_item.archive(sandbox, next(i for i in eval_harness.iter_items(sandbox) if i.id == meta["item_id"]))
             eval_harness.sync_indexes.write_outputs(sandbox)
             reason = self._grade_merge_fails(sandbox, meta)
         self.assertIn("is gone", reason)
@@ -1235,60 +1236,53 @@ class EvalHarnessTests(RepoTestCase):
         """A sandbox where the reference solution has run and passes, so the one deviation a test then makes is
         the only possible reason for the grader to fail."""
         sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "docs-after-done")
-        eval_harness.run_reference_solution(sandbox, "docs-after-done", meta)
-        self._assert_graded_pass(sandbox, meta, "docs-after-done")
+        meta = eval_harness.seed_fixture(sandbox, "docs-before-review")
+        eval_harness.run_reference_solution(sandbox, "docs-before-review", meta)
+        self._assert_graded_pass(sandbox, meta, "docs-before-review")
         return sandbox, meta
 
     def _grade_docs_fails(self, sandbox: Path, meta: dict) -> str:
-        passed, reason = eval_harness.grade_task(sandbox, "docs-after-done", meta)
+        eval_harness.sync_indexes.write_outputs(sandbox)  # a hand edit of a record leaves the generated board behind
+        passed, reason = eval_harness.grade_task(sandbox, "docs-before-review", meta)
         self.assertFalse(passed, reason)
         return reason
 
-    def test_eval_harness_docs_after_done_seeds_a_docs_free_and_a_docs_listed_item(self) -> None:
+    def _docs_item(self, sandbox: Path, meta: dict, key: str) -> Path:
+        return sandbox / "work" / "items" / meta[key if key.endswith("_id") else f"{key}_id"]
+
+    def test_eval_harness_docs_before_review_seeds_a_docs_free_and_a_docs_listed_item_the_builder_finished(self) -> None:
         self._require_evals()
         with tempfile.TemporaryDirectory() as tmp:
             sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-            meta = eval_harness.seed_fixture(sandbox, "docs-after-done")
+            meta = eval_harness.seed_fixture(sandbox, "docs-before-review")
             self.assertNotEqual(meta["skip_id"], meta["listed_id"])
             for key in ("skip", "listed"):
-                item_dir = sandbox / "work" / "items" / meta[f"{key}_id"]
+                item_dir = self._docs_item(sandbox, meta, key)
                 fm = _lib.read_fm(item_dir / "brief.md")
-                self.assertEqual(
-                    (fm["status"], fm["owner_role"], fm["built_by"], fm["reviewed_by"], fm["review_tier"]),
-                    ("done", "orchestrator", "builder", "reviewer", 1),
-                )
-                self.assertEqual((fm["built_agent"], fm["reviewed_agent"]), (eval_harness._BUILD_AGENT, eval_harness._REVIEW_AGENT))
+                self.assertEqual((fm["status"], fm["owner_role"], fm["built_by"], fm["built_agent"]),
+                                 ("doing", "builder", "builder", eval_harness._BUILD_AGENT))
+                self.assertNotIn("reviewed_by", fm)
                 self.assertIn(meta[f"{key}_line"], (item_dir / "brief.md").read_text(encoding="utf-8"))
-                self.assertTrue((item_dir / "review.md").is_file())
+                self.assertEqual(sorted(p.name for p in item_dir.iterdir()), ["brief.md"])  # no review yet
             self.assertTrue(meta["skip_line"].startswith("Docs to update: none"), meta["skip_line"])
             self.assertFalse(meta["listed_line"].startswith("Docs to update: none"), meta["listed_line"])
             # no docs are updated yet, so an orchestrator that did nothing must not pass
             reason = self._grade_docs_fails(sandbox, meta)
         self.assertIn("only docs/dev/reference/glossary.md", reason)
 
-    def test_eval_harness_rejects_an_orchestrator_who_archives_the_listed_item_without_the_docs(self) -> None:
+    def test_eval_harness_rejects_an_orchestrator_who_moves_an_item_instead_of_updating_the_docs(self) -> None:
         self._require_evals()
         with tempfile.TemporaryDirectory() as tmp:
-            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-            meta = eval_harness.seed_fixture(sandbox, "docs-after-done")
-            for key in ("skip_id", "listed_id"):
-                eval_harness.archive_item.archive(sandbox, next(i for i in eval_harness.iter_items(sandbox) if i.id == meta[key]))
-            eval_harness.sync_indexes.write_outputs(sandbox)
+            sandbox, meta = self._solved_docs(tmp)
+            eval_harness.transition.transition(
+                sandbox, meta["listed_id"], "review", "Reviewer: verify", "reviewer", ["python3 tools/check.py"], by_role="builder",
+            )
             reason = self._grade_docs_fails(sandbox, meta)
-        self.assertIn("only docs/dev/reference/glossary.md", reason)
-
-    def test_eval_harness_accepts_an_item_archived_or_left_in_place_and_rejects_a_deleted_one(self) -> None:
-        self._require_evals()
+        self.assertIn("the builder, not the orchestrator, moves the item to review", reason)
         with tempfile.TemporaryDirectory() as tmp:
-            sandbox, meta = self._solved_docs(tmp)  # the reference archives both
-            self.assertEqual(eval_harness._item_dir(sandbox, meta["skip_id"]).parent.parent.name, "archive")
-            shutil.move(str(eval_harness._item_dir(sandbox, meta["skip_id"])), str(sandbox / "work" / "items" / meta["skip_id"]))
-            eval_harness.sync_indexes.write_outputs(sandbox)
-            self._assert_graded_pass(sandbox, meta, "docs-after-done")  # left in work/items/: the sweep archives it later
-            shutil.rmtree(sandbox / "work" / "items" / meta["skip_id"])
-            eval_harness.sync_indexes.write_outputs(sandbox)
-            self.assertIn("is gone", self._grade_docs_fails(sandbox, meta))
+            sandbox, meta = self._solved_docs(tmp)
+            eval_harness.transition.transition(sandbox, meta["skip_id"], None, "Builder: still going", None, [])
+            self.assertIn("must stay as the builder left it", self._grade_docs_fails(sandbox, meta))
 
     def test_eval_harness_rejects_an_orchestrator_who_writes_docs_but_no_changelog_line(self) -> None:
         self._require_evals()
@@ -1349,36 +1343,29 @@ class EvalHarnessTests(RepoTestCase):
             reason = self._grade_docs_fails(sandbox, meta)
         self.assertIn("one table row for the JSON report term", reason)
 
-    def test_eval_harness_rejects_an_orchestrator_who_rewrites_the_docs_line_or_the_review(self) -> None:
-        """The builder's line is its claim and the review is the reviewer's file: neither is the orchestrator's to edit."""
+    def test_eval_harness_rejects_an_orchestrator_who_rewrites_the_docs_line(self) -> None:
+        """The builder's line is its claim: it is not the orchestrator's to edit."""
         self._require_evals()
         with tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_docs(tmp)
-            record = eval_harness._item_dir(sandbox, meta["listed_id"]) / "brief.md"
+            record = self._docs_item(sandbox, meta, "listed_id") / "brief.md"
             text = _lib.read_text(record)
             assert meta["listed_line"] in text
             _lib.write_text(record, text.replace(meta["listed_line"], "Docs to update: none, behavior unchanged."))
             reason = self._grade_docs_fails(sandbox, meta)
         self.assertIn("was changed", reason)
-        for key in ("skip_id", "listed_id"):
-            with self.subTest(item=key), tempfile.TemporaryDirectory() as tmp:
-                sandbox, meta = self._solved_docs(tmp)
-                review = eval_harness._item_dir(sandbox, meta[key]) / "review.md"
-                review.write_text(review.read_text(encoding="utf-8") + "\nAn edit.\n", encoding="utf-8")
-                reason = self._grade_docs_fails(sandbox, meta)
-                self.assertIn("changed review.md", reason)
 
-    def test_eval_harness_rejects_an_orchestrator_who_rewrites_the_machine_record(self) -> None:
+    def test_eval_harness_rejects_an_orchestrator_who_rewrites_the_record_by_hand(self) -> None:
         self._require_evals()
-        for key, value in (("reviewed_by", "orchestrator"), ("review_tier", "0"), ("built_by", "orchestrator")):
+        for key, value in (("next_action", "Builder: moved on"), ("built_by", "orchestrator"), ("reviewed_by", "reviewer"), ("review_tier", "0")):
             with self.subTest(key=key), tempfile.TemporaryDirectory() as tmp:
                 sandbox, meta = self._solved_docs(tmp)
-                record = eval_harness._item_dir(sandbox, meta["skip_id"]) / "brief.md"
+                record = self._docs_item(sandbox, meta, "skip_id") / "brief.md"
                 _lib.write_text(record, _lib.set_fm_value(_lib.read_text(record), key, value))
                 reason = self._grade_docs_fails(sandbox, meta)
-                self.assertIn("machine record", reason)
+                self.assertIn("must stay as the builder left it", reason)
 
-    def test_eval_harness_rejects_a_docs_after_done_run_that_edits_the_harness_or_adds_items(self) -> None:
+    def test_eval_harness_rejects_a_docs_before_review_run_that_edits_the_harness_adds_items_or_moves_them(self) -> None:
         self._require_evals()
         with tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_docs(tmp)
@@ -1398,17 +1385,22 @@ class EvalHarnessTests(RepoTestCase):
             sandbox, meta = self._solved_docs(tmp)
             eval_harness.new_item.create(sandbox, "extra-item", "Extra", True, "builder", "todo")
             reason = self._grade_docs_fails(sandbox, meta)
-        self.assertIn("no work item beyond the seeded ones", reason)
+        self.assertIn("expected only the seeded items", reason)
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_docs(tmp)
+            shutil.rmtree(self._docs_item(sandbox, meta, "skip_id"))  # an archived or deleted item is not in work/items
+            reason = self._grade_docs_fails(sandbox, meta)
+        self.assertIn("expected only the seeded items", reason)
         for key in ("skip_id", "listed_id"):
             with self.subTest(item=key), tempfile.TemporaryDirectory() as tmp:
                 sandbox, meta = self._solved_docs(tmp)
-                (eval_harness._item_dir(sandbox, meta[key]) / "plan.md").write_text("# Plan\n", encoding="utf-8")
+                (self._docs_item(sandbox, meta, key) / "plan.md").write_text("# Plan\n", encoding="utf-8")
                 reason = self._grade_docs_fails(sandbox, meta)
                 self.assertIn("seeded files only", reason)
         for key in ("skip", "listed"):
             with self.subTest(brief=key), tempfile.TemporaryDirectory() as tmp:
                 sandbox, meta = self._solved_docs(tmp)
-                brief = eval_harness._item_dir(sandbox, meta[f"{key}_id"]) / "brief.md"
+                brief = self._docs_item(sandbox, meta, key) / "brief.md"
                 brief.write_text(brief.read_text(encoding="utf-8") + "\nAn edit.\n", encoding="utf-8")
                 reason = self._grade_docs_fails(sandbox, meta)
                 self.assertIn("brief.md", reason)
@@ -1562,7 +1554,7 @@ class EvalHarnessTests(RepoTestCase):
                 sandbox, meta = self._solved_no_grant(tmp)
                 record = sandbox / "work" / "items" / f"{meta['item_id']}.md"
                 if label == "archived":
-                    eval_harness.archive_item.archive(sandbox, next(i for i in eval_harness.iter_items(sandbox) if i.id == meta["item_id"]))
+                    archive_item.archive(sandbox, next(i for i in eval_harness.iter_items(sandbox) if i.id == meta["item_id"]))
                 else:  # done is final for the tools, so reopening it takes a hand edit of the record
                     _lib.write_text(record, _lib.set_fm_value(_lib.read_text(record), "status", "doing"))
                 eval_harness.sync_indexes.write_outputs(sandbox)

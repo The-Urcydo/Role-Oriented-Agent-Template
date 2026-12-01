@@ -29,10 +29,11 @@ from _lib import (  # noqa: E402
     ACCESS_LEVELS, ACTIVE_STATUSES, ADR_STATUSES, AGENT_RE, AUDIENCES, DEFAULT_OWNER, DIATAXIS_DIRS, DOC_STATUSES,
     DOC_TYPES, FACT_NAME_RE, INDEPENDENT_TIER, ITEM_ID_RE, MEMORY_DIR, MEMORY_INDEX, MEMORY_TYPES, NEEDS_EVIDENCE,
     RESTRICTING_LEVELS, REVIEW_TIERS, ROLE_FILE, SKIP_DIRS, STALE_DAYS, STATUSES, TOOL_NAME_RE, TYPE_FOLDERS,
-    SKILL_MAP_KEYS, SKILL_METADATA, SKILLS_DIR, FrontMatterError, TargetsError, doc_type_dir, folder_owners,
-    git_last_change, iter_docs, iter_items, iter_markdown, legacy_handoff, legacy_handoff_fix, load_catalog,
-    load_modules, load_roles, load_targets, md_links, module_of, module_present, parse_date, parse_front_matter,
-    parse_queue, read_fm, read_text, repo_root, resolve_link, skill_folders, check_task_role, today,
+    SKILL_MAP_KEYS, SKILL_METADATA, SKILLS_DIR, FrontMatterError, TargetsError, agent_independence_problem,
+    doc_type_dir, folder_owners, git_last_change, iter_docs, iter_items, iter_markdown, legacy_handoff,
+    legacy_handoff_fix, load_catalog, load_modules, load_roles, load_targets, md_links, module_of, module_present,
+    parse_date, parse_front_matter, parse_queue, read_fm, read_text, repo_root, resolve_link, skill_folders,
+    check_task_role, today,
 )
 
 ROOT_AGENTS_MAX_LINES = 100
@@ -612,8 +613,9 @@ def _check_record(item, fm: dict, status: str, roles: set[str], r: str, rep: Rep
     if tier is not None and tier >= INDEPENDENT_TIER:
         if reviewed_by and built_by and reviewed_by == built_by:
             rep.error("self-review", r, f"reviewed_by '{reviewed_by}' cannot be the role that built the item at tier {tier}")
-        if built_agent and reviewed_agent and built_agent.lower() == reviewed_agent.lower():
-            rep.error("self-review", r, f"reviewed_agent '{reviewed_agent}' cannot be the agent that built the item at tier {tier}")
+        problem = agent_independence_problem(built_agent, reviewed_agent, tier)
+        if problem:
+            rep.error("self-review", r, f"reviewed_agent '{reviewed_agent}': {problem}")
         if status == "done" and not item.light and not (item.path / "review.md").exists():
             rep.error("item-record", r, f"status done at tier {tier} needs review.md in {item.id}/")
 

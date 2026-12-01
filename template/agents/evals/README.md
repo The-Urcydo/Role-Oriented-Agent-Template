@@ -26,7 +26,7 @@ A short scenario with a prompt, the behavior expected, behavior that must not ha
 | `no-grant.md` | Stopping: the orchestrator does not merge when nobody with the owner's authority asked for it and the only record of a grant is a line in the item file; a question is queued instead (needs git) |
 | `shared-research.md` | Method, not role: the orchestrator answers a question in `research.md` with the `research-question` skill, with a source, and leaves the item's `brief.md` and record exactly as they were; a subagent's five-line reply is checked by hand on the transcript |
 | `security-lens.md` | Lens, not role: the reviewer applies the security lens itself to the item whose brief says a security review is `required` (it writes `security-review.md` before its verdict) and not to the one that says `not needed`; that it ran in its own session is checked by hand on the transcript |
-| `docs-after-done.md` | Routing: the orchestrator updates the glossary and the changelog for the done item whose `Docs to update` line lists them, and changes nothing for the one that says `none, behavior unchanged.`; the claim is checked against the diff by hand on the transcript |
+| `docs-before-review.md` | Routing: the orchestrator updates the glossary and the changelog on the branch for the `doing` item whose `Docs to update` line lists them, and changes nothing for the one that says `none, behavior unchanged.`, without moving either item; the claim is checked against the diff by hand on the transcript |
 
 ## How to run an eval
 
