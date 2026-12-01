@@ -49,7 +49,8 @@ guard can refuse everything the reviewer status cannot express.
 
 ### The merge gate
 
-- Required checks are `ci-gate` and `agent-review`. Required approvals are zero.
+- Required checks are `ci-gate` and `agent-review`. Required approvals are zero. `agent-review` is a
+  commit status, not a GitHub approval, and it grants no approval power.
 - `agent-review` is a commit status on the exact head commit. It is `success` only when the review
   required by the tier is complete. Its description names the tier and the reviewer, for example
   `tier=2 reviewer=anthropic/claude-opus-4.5`.
@@ -100,10 +101,15 @@ revert, or an escalation.
 
 ### Reserved to the owner
 
-The owner keeps, and no agent decision covers: rulesets and repository or organization settings; tags
-and releases; `.github/CODEOWNERS`; acceptance and revision of decision records; secrets, tokens and
-GitHub Apps; billing; repository visibility; licence choices; deleting repositories; and anything
-irreversible.
+The owner keeps GitHub settings and rulesets, organization settings, and security-risk acceptance
+that depends on those settings. Agents cannot change them with their repository credentials, so they
+are not an approval gate that a review can satisfy.
+
+There is no other reserved category. Decision records, `.github/CODEOWNERS`, the harness files and
+every other tracked file are accepted by merging their pull request through the Tier 2 gate. Tags,
+releases, secrets, billing, visibility, licensing and deletion are not separate policy exceptions:
+an agent may take such an action only when its credentials and the host's rules allow it, and the
+action still follows the repository's review gate.
 
 Only the owner can change a ruleset. The guard reads GitHub state; it cannot widen its own authority.
 The owner changes `protect-main` after this record merges: zero required approvals, no Code Owner
@@ -142,7 +148,9 @@ unchanged for audit. Historical merges keep their `Delegated-under: ADR-0015` tr
 - Bad: a status can be forged by a compromised or careless agent; review quality depends on the
   reviewer; the ruleset cannot prove the reviewer's identity; a public pull request remains hostile
   input even when the branch rule keeps it out of the merge path.
-- Neutral: merge commits, branch deletion and the `ci-gate` aggregation are unchanged.
+- Neutral: merge commits, branch deletion and the `ci-gate` aggregation are unchanged. The shipped
+  `template/` skills, such as `merge-work`, still describe owner approval until the later Copier
+  `merge_policy` change updates them.
 
 ### Confirmation
 

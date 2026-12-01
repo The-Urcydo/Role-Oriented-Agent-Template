@@ -113,6 +113,11 @@ The description is capped at 140 characters. The orchestrator never posts this s
 stale; the reviewer reads the new head and posts a new status. For a blocking finding, the reviewer
 posts `state=failure` or leaves the status absent.
 
+The tier is computed from the diff. The guard computes the same floor from the changed files: a
+sensitive path or a deletion, or more than 300 changed lines, needs Tier 2; more than 50 changed lines
+needs at least Tier 1. It refuses a status below that floor. The list of sensitive paths is
+`.github/sensitive-paths.txt`, read from trusted `main`.
+
 The orchestrator merges through the guard:
 ```
 gh api --paginate repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N>/files --jq '.[].filename' | sort > /tmp/reviewed-files.txt
@@ -132,9 +137,10 @@ cannot represent. Exit codes:
 
 The guard checks, in order: the PR is open, not a draft and on a branch of this repository; base `main`; head equals
 the reviewed commit; the changed-file list equals the reviewed list (fewer than 3000 entries, no name containing a
-newline or carriage return); exactly one regular agent-review merge-policy record on trusted main; the latest run of
-every check is completed success, neutral or skipped and `ci-gate` is completed success; the `agent-review` commit
-status on the head is success and names a tier and a reviewer; and `mergeable_state` is clean. Then it merges with
+newline or carriage return); exactly one regular agent-review merge-policy record and a non-empty sensitive-path list on
+trusted main; the latest run of every check is completed success, neutral or skipped and `ci-gate` is completed success;
+the `agent-review` commit status on the head is success, names a tier and a reviewer, and is not below the tier floor
+computed from the changed files; and `mergeable_state` is clean. Then it merges with
 `merge_method=merge`, pins `sha=<head>`, appends `Delegated-under: ADR-0017`, and verifies the result.
 
 Without the guard, the owner merges in the UI. For the manual API path, right before merging re-read the live PR:

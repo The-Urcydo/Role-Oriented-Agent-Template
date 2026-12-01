@@ -38,9 +38,11 @@ scaffold described in [ADR 0004](../decisions/0004-organize-docs-by-audience-and
   every check run and `mergeable_state`; it pins the merge to the head and writes
   `Delegated-under: ADR-0017`. If `main` breaks after a merge, an agent may open and merge a revert
   under the same gate. The owner is notified only on failure.
-- **Owner decisions.** The owner retains rulesets, repository and organization settings, tags and
-  releases, `CODEOWNERS`, acceptance and revision of decision records, secrets and tokens, GitHub
-  Apps, billing, visibility, licensing, repository deletion and other irreversible actions.
+- **Owner decisions.** The owner keeps GitHub settings and rulesets, organization settings, and
+  security-risk acceptance that depends on those settings. Decision records, `CODEOWNERS`, the harness
+  files and every other tracked file are accepted by merging their pull request through the Tier 2
+  gate. Tags, releases, secrets, billing, visibility, licensing and deletion follow the agent's
+  credentials and the host's rules, not a separate approval.
 
 ## Harness
 

@@ -33,11 +33,13 @@ OLD_POLICY_PATH = "docs/decisions/0015-delegate-merges-under-a-guard.md"
 DECISION_BLOB = "blob 5865815db4d54b1d32cddbab4df4aaa7872ce860"
 POLICY_TREE_ROW = f"100644 {DECISION_BLOB}\t{POLICY_PATH}"
 OLD_POLICY_TREE_ROW = f"100644 {DECISION_BLOB}\t{OLD_POLICY_PATH}"
+SENSITIVE_PATHS = (ROOT / ".github/sensitive-paths.txt").read_text(encoding="utf-8")
 
 GIT_FETCH = ("fetch", "--quiet", "origin", "main")
 GIT_RESOLVE_MAIN = ("rev-parse", "--verify", "refs/remotes/origin/main^{commit}")
 GIT_LIST_DECISIONS = ("ls-tree", "-z", "--full-tree", TRUSTED_MAIN, "--", "docs/decisions/")
-GIT_READ_SEQUENCE = (GIT_FETCH, GIT_RESOLVE_MAIN, GIT_LIST_DECISIONS)
+GIT_SHOW_SENSITIVE = ("show", f"{TRUSTED_MAIN}:.github/sensitive-paths.txt")
+GIT_READ_SEQUENCE = (GIT_FETCH, GIT_RESOLVE_MAIN, GIT_LIST_DECISIONS, GIT_SHOW_SENSITIVE)
 
 FAKE_GH = r'''
 import json
@@ -167,6 +169,14 @@ def check_page(checks) -> dict:
     return {"total_count": len(checks), "check_runs": list(checks)}
 
 
+def changed_file(name: str = "README.md", additions: int = 1, deletions: int = 0,
+                 status: str = "modified", previous_filename: str | None = None) -> dict:
+    value = {"filename": name, "additions": additions, "deletions": deletions, "status": status}
+    if previous_filename is not None:
+        value["previous_filename"] = previous_filename
+    return value
+
+
 def agent_review(state: str = "success", description: str = "tier=2 reviewer=anthropic/claude-opus-4.5",
                  status_id: int = 1, context: str = "agent-review") -> dict:
     return {"id": status_id, "context": context, "state": state, "description": description}
@@ -177,8 +187,8 @@ def status_page(statuses) -> dict:
     return {"state": statuses[-1]["state"] if statuses else "pending", "statuses": statuses}
 
 
-def build_scenario(*, prs=None, files=("README.md",), checks=None, statuses=None, merge=None,
-                   commit=None, main_checks=None, branch_exists=False,
+def build_scenario(*, prs=None, files=("README.md",), file_objects=None, checks=None, statuses=None,
+                   merge=None, commit=None, main_checks=None, branch_exists=False,
                    branch_error: str | None = None,
                    trusted_tree_rows: tuple[str, ...] = (POLICY_TREE_ROW,),
                    git_failures: dict[tuple[str, ...], str] | None = None) -> dict:
@@ -189,6 +199,8 @@ def build_scenario(*, prs=None, files=("README.md",), checks=None, statuses=None
     main_checks = list(main_checks) if main_checks is not None else [check_run()]
     merge = merge if merge is not None else {"merged": True, "sha": MERGE}
     commit = commit if commit is not None else {"parents": [{"sha": HEAD}, {"sha": "1" * 40}]}
+    if file_objects is None:
+        file_objects = [changed_file(name=name) for name in files]
     if branch_exists:
         branch = [{}]
     elif branch_error is not None:
@@ -199,6 +211,7 @@ def build_scenario(*, prs=None, files=("README.md",), checks=None, statuses=None
         GIT_FETCH: "",
         GIT_RESOLVE_MAIN: f"{TRUSTED_MAIN}\n",
         GIT_LIST_DECISIONS: "".join(f"{row}\0" for row in trusted_tree_rows),
+        GIT_SHOW_SENSITIVE: SENSITIVE_PATHS,
     }
     git_errors = git_failures or {}
     return {
@@ -207,8 +220,7 @@ def build_scenario(*, prs=None, files=("README.md",), checks=None, statuses=None
             for argv, stdout in git_stdout.items()
         ],
         "routes": [
-            {"match": "pulls/7/files",
-             "responses": [[[{"filename": name} for name in files]]]},
+            {"match": "pulls/7/files", "responses": [[file_objects]]},
             {"match": "pulls/7/merge", "responses": [merge]},
             {"match": f"commits/{HEAD}/check-runs", "responses": [[check_page(checks)]]},
             {"match": f"commits/{HEAD}/status", "responses": [status_page(statuses)]},
@@ -302,7 +314,7 @@ def test_a_reviewed_pr_merges(tmp_path):
     assert not message.startswith("Merge pull request"), "GitHub would duplicate the title line"
     title_line = next(a for a in call if a.startswith("commit_title=")).split("=", 1)[1]
     assert title_line == "Merge pull request #7 from The-Urcydo/chore/example"
-    assert f"repos/{REPO}/commits/{HEAD}/status" in result.urls
+    assert f"repos/{REPO}/commits/{HEAD}/status?per_page=100" in result.urls
     assert f"repos/{REPO}/commits/{MERGE}/check-runs" in result.urls
     assert f"repos/{REPO}/git/ref/heads/{BRANCH}" in result.urls
     assert result.git_calls == GIT_READ_SEQUENCE
@@ -318,6 +330,13 @@ def test_the_policy_record_is_read_from_origin_main(tmp_path):
     result = run_guard(tmp_path, build_scenario())
     assert result.code == 0, result.err
     assert result.git_calls == GIT_READ_SEQUENCE
+
+
+def test_the_sensitive_path_config_lists_the_required_prefixes():
+    prefixes = {line.split("#", 1)[0].strip() for line in SENSITIVE_PATHS.splitlines()}
+    for required in ("AGENTS.md", "CLAUDE.md", "template/AGENTS.md.jinja", "template/agents/",
+                     ".github/", "copier.yml", "template/tools/", "docs/decisions/"):
+        assert required in prefixes, f"{required} is missing from .github/sensitive-paths.txt"
 
 
 # ---------------------------------------------------------------- trusted policy snapshot
@@ -369,6 +388,8 @@ def test_trusted_tree_requires_one_regular_policy_record(tmp_path, guard_in_stal
     pytest.param(GIT_FETCH, "cannot fetch origin/main", id="fetch"),
     pytest.param(GIT_RESOLVE_MAIN, "cannot resolve origin/main to a commit", id="resolve"),
     pytest.param(GIT_LIST_DECISIONS, "cannot read docs/decisions/ from origin/main", id="tree"),
+    pytest.param(GIT_SHOW_SENSITIVE, "cannot read .github/sensitive-paths.txt from origin/main",
+                 id="sensitive-paths"),
 ])
 def test_a_failed_trusted_policy_read_exits_1(tmp_path, failed_command, diagnostic):
     # A failed read can emit valid-looking stdout, including a complete decision tree row.
@@ -581,8 +602,99 @@ def test_the_agent_review_description_is_echoed(tmp_path):
 def test_the_agent_review_is_read_on_the_exact_head(tmp_path):
     result = run_guard(tmp_path, build_scenario())
     assert result.code == 0, result.err
-    assert f"repos/{REPO}/commits/{HEAD}/status" in result.urls
+    assert f"repos/{REPO}/commits/{HEAD}/status?per_page=100" in result.urls
     assert f"repos/{REPO}/commits/{OTHER}/status" not in result.urls
+
+
+# ---------------------------------------------------------------- review tier floor
+
+def test_a_tier_below_the_floor_is_refused(tmp_path):
+    scenario = build_scenario(
+        file_objects=[changed_file(additions=100)],
+        statuses=[agent_review(description="tier=0 reviewer=anthropic/claude-opus-4.5")],
+    )
+    assert_refused(run_guard(tmp_path, scenario),
+                   "the agent-review tier 0 is below the computed floor 1")
+
+
+def test_the_at_floor_tier_passes(tmp_path):
+    scenario = build_scenario(
+        file_objects=[changed_file(additions=100)],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    result = run_guard(tmp_path, scenario)
+    assert result.code == 0, result.err
+    assert "tier floor: 1 (100 changed lines, 0 sensitive file(s))" in result.out
+
+
+def test_the_fifty_line_boundary_stays_tier_zero(tmp_path):
+    scenario = build_scenario(
+        file_objects=[changed_file(additions=50)],
+        statuses=[agent_review(description="tier=0 reviewer=anthropic/claude-opus-4.5")],
+    )
+    result = run_guard(tmp_path, scenario)
+    assert result.code == 0, result.err
+    assert "tier floor: 0 (50 changed lines, 0 sensitive file(s))" in result.out
+
+
+def test_the_three_hundred_line_boundary_stays_tier_one(tmp_path):
+    scenario = build_scenario(
+        file_objects=[changed_file(additions=300)],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    result = run_guard(tmp_path, scenario)
+    assert result.code == 0, result.err
+    assert "tier floor: 1 (300 changed lines, 0 sensitive file(s))" in result.out
+
+
+def test_more_than_three_hundred_lines_forces_tier_two(tmp_path):
+    scenario = build_scenario(
+        file_objects=[changed_file(additions=301)],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    assert_refused(run_guard(tmp_path, scenario),
+                   "the agent-review tier 1 is below the computed floor 2")
+
+
+def test_a_sensitive_path_forces_tier_two(tmp_path):
+    scenario = build_scenario(
+        files=("AGENTS.md",),
+        file_objects=[changed_file(name="AGENTS.md")],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    assert_refused(run_guard(tmp_path, scenario, files=("AGENTS.md",)),
+                   "the agent-review tier 1 is below the computed floor 2")
+
+
+def test_a_sensitive_path_at_tier_two_passes(tmp_path):
+    scenario = build_scenario(
+        files=("AGENTS.md",),
+        file_objects=[changed_file(name="AGENTS.md")],
+        statuses=[agent_review(description="tier=2 reviewer=anthropic/claude-opus-4.5")],
+    )
+    result = run_guard(tmp_path, scenario, files=("AGENTS.md",))
+    assert result.code == 0, result.err
+    assert "tier floor: 2 (1 changed lines, 1 sensitive file(s))" in result.out
+
+
+def test_a_deleted_file_forces_tier_two(tmp_path):
+    scenario = build_scenario(
+        files=("README.md",),
+        file_objects=[changed_file(status="removed", additions=0, deletions=10)],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    assert_refused(run_guard(tmp_path, scenario),
+                   "the agent-review tier 1 is below the computed floor 2")
+
+
+def test_a_rename_from_a_sensitive_path_forces_tier_two(tmp_path):
+    scenario = build_scenario(
+        files=("README.md",),
+        file_objects=[changed_file(previous_filename="AGENTS.md")],
+        statuses=[agent_review(description="tier=1 reviewer=anthropic/claude-opus-4.5")],
+    )
+    assert_refused(run_guard(tmp_path, scenario),
+                   "the agent-review tier 1 is below the computed floor 2")
 
 
 # ---------------------------------------------------------------- mergeability

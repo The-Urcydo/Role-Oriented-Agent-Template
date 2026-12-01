@@ -13,11 +13,14 @@
 #   3. its changed-file list equals the reviewed list and has fewer than 3000 entries (GitHub
 #      truncates the list there, so a longer one cannot be verified); a file name with a newline
 #      or carriage return is refused for the same reason;
-#   4. exactly one regular agent-review merge-policy decision is on trusted main;
+#   4. exactly one regular agent-review merge-policy decision and a non-empty sensitive-path list
+#      are on trusted main;
 #   5. the latest run of every check is completed with success, neutral or skipped, and `ci-gate`
 #      on the head is completed success;
-#   6. the `agent-review` commit status on exactly that head is success and its description names
-#      the tier and the reviewer;
+#   6. the `agent-review` commit status on exactly that head is success, its description names
+#      the tier and the reviewer, and its tier is not below the floor computed from the diff
+#      (any sensitive path or deletion, or more than 300 changed lines, is Tier 2; more than 50
+#      changed lines is at least Tier 1);
 #   7. mergeable_state is clean (polled while it reads unknown or null).
 # Then it merges with a merge commit pinned to the head, with a message ending
 # "Delegated-under: ADR-<number>", and verifies two parents, a deleted branch and green main CI.
@@ -60,6 +63,7 @@ tmp=$(mktemp -d) || fail "cannot create a temporary directory"
 trap 'rm -rf "$tmp"' EXIT
 live="$tmp/live"; expected="$tmp/expected"
 checks_json="$tmp/checks.json"; status_json="$tmp/status.json"; files_json="$tmp/files.json"
+sensitive_paths="$tmp/sensitive-paths.txt"; sensitive_clean="$tmp/sensitive-paths.clean"
 
 # 1. Read the PR, refuse a closed or draft PR at once, and poll only mergeable_state:
 # GitHub computes it lazily after main moves.
@@ -143,6 +147,37 @@ esac
 ADR="ADR-$policy_record_number"
 echo "policy: $ADR"
 
+# The sensitive-path list comes from the same trusted main commit. The review-tier tool uses the
+# same file; keeping one list avoids the guard and the tool disagreeing about what is sensitive.
+git show "$main_sha:.github/sensitive-paths.txt" > "$sensitive_paths" 2>/dev/null \
+  || fail "cannot read .github/sensitive-paths.txt from origin/main"
+sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$sensitive_paths" \
+  | sed '/^$/d' > "$sensitive_clean" || fail "cannot parse .github/sensitive-paths.txt"
+[ -s "$sensitive_clean" ] || die "the sensitive-path list on origin/main is empty"
+
+# Compute the minimum tier from the live changed-file list. A removed file counts as sensitive
+# even when its path is not listed, and a rename is judged by both its old and its new path.
+tier_floor_info=$(jq -s -r --rawfile sensitive "$sensitive_clean" '
+  ($sensitive | split("\n") | map(select(length > 0))) as $prefixes
+  | [ .[][] ] as $files
+  | ($files | map((.additions // 0) + (.deletions // 0)) | add // 0) as $lines
+  | ($files | map(
+        select(
+          (.status // "") == "removed"
+          or ((.filename // "") as $f
+              | any($prefixes[]; . as $p
+                    | if ($p | endswith("/")) then ($f | startswith($p)) else $f == $p end))
+          or ((.previous_filename // "") as $f
+              | any($prefixes[]; . as $p
+                    | if ($p | endswith("/")) then ($f | startswith($p)) else $f == $p end))
+        )
+      ) | length) as $sensitive_hits
+  | "\(if $sensitive_hits > 0 or $lines > 300 then 2 elif $lines > 50 then 1 else 0 end)\t\($lines)\t\($sensitive_hits)"
+' "$files_json") || fail "cannot compute the review tier floor"
+IFS=$'\t' read -r tier_floor changed_lines sensitive_hits <<< "$tier_floor_info"
+[[ "$tier_floor" =~ ^[012]$ ]] || fail "cannot compute the review tier floor"
+echo "tier floor: $tier_floor ($changed_lines changed lines, $sensitive_hits sensitive file(s))"
+
 # 4. The latest run of every check must be completed and green, neutral or skipped. Grouping by
 # name and app ignores an older failed run of a check that was re-run green.
 gh api --paginate "repos/$R/commits/$head/check-runs" > "$checks_json" || fail "cannot read the check runs"
@@ -168,7 +203,7 @@ echo "head ci-gate: $ci_gate"
 
 # 5. The reviewer's commit status on exactly this head. Combined status returns the latest status
 # per context; selecting by id keeps the newest if GitHub ever returns more than one.
-gh api "repos/$R/commits/$head/status" > "$status_json" || fail "cannot read the commit statuses"
+gh api "repos/$R/commits/$head/status?per_page=100" > "$status_json" || fail "cannot read the commit statuses"
 review_state=$(jq -r '
   [ (.statuses // [])[] | select(.context == "agent-review") ]
   | if length == 0 then "" else (sort_by(.id) | last | .state // "") end
@@ -182,10 +217,15 @@ review_description=$(jq -r '
 [ -n "$review_description" ] \
   || die "the agent-review status has no description; it must name the reviewer vendor/model and tier"
 review_lc=$(printf '%s' "$review_description" | tr 'A-Z' 'a-z')
-grep -Eq '(^|[^0-9])tier=[012]([^0-9]|$)' <<<"$review_lc" \
-  || die "the agent-review description does not name tier=0, tier=1 or tier=2"
+if [[ "$review_lc" =~ (^|[^0-9])tier=([012])([^0-9]|$) ]]; then
+  review_tier=${BASH_REMATCH[2]}
+else
+  die "the agent-review description does not name tier=0, tier=1 or tier=2"
+fi
 grep -Eq 'reviewer=[^[:space:]]+' <<<"$review_lc" \
   || die "the agent-review description does not name reviewer=<vendor>/<model>"
+[ "$review_tier" -ge "$tier_floor" ] \
+  || die "the agent-review tier $review_tier is below the computed floor $tier_floor ($changed_lines changed lines, $sensitive_hits sensitive file(s))"
 echo "agent-review: $review_description"
 
 # 6. mergeable_state, from the final PR read.
