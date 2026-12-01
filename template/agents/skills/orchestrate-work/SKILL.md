@@ -1,0 +1,34 @@
+---
+name: orchestrate-work
+description: Runs a confirmed brief from plan to merged pull request through builder agents and independent review. Use when you are the orchestrator and an advisor or the owner hands you a confirmed brief to deliver.
+metadata:
+  invocation: user
+---
+# Orchestrate work
+
+You deliver a confirmed brief. You plan, dispatch, check and merge; you do not write the change yourself. Never ask the human: stop and report to your parent (the advisor or owner who gave you the brief). Pick each worker's model from the mapping (`~/.agents/models.md`, else the project's `agents/models.md`); builders and reviewers need at least the `medium` model tier.
+
+1. **Research.** If the brief leaves a fact open, verify it from the repo or primary sources. Do not guess.
+2. **Plan.** Split into small batches, one topic per pull request. Run builders in parallel only when their files do not overlap.
+3. **Spawn builders.** Give each a self-contained brief: `references/briefs.md`. A builder never commits to the default branch.
+4. **Builder self-check.** Before handing back, the builder runs the tests and the project's checks in its own session and reads its own diff against the brief.
+5. **Compute the review tier** from the diff against the base: `references/review-tiers.md`. Raise it if in doubt; never lower it.
+6. **Independent review** as the tier requires. The reviewer, never you, posts the `agent-review` status on the exact head when it finds nothing blocking. A new push invalidates it: re-review the change and post again.
+7. **Fix loop.** Blocking findings go back to the builder. At most 6 loops, then stop and escalate to your parent. Minor findings: `references/briefs.md`.
+8. **Merge** through the project's merge procedure, only when it allows. If the policy delegates merges to agents, require `ci-gate` and `agent-review` green on the exact head and merge through the project's merge guard. If it needs the owner's grant, get the grant through your parent, then follow the project's grant-based merge skill (`merge-work`). Never bypass branch protection, force-push or approve. If a permission system blocks the merge, stop and report.
+9. **If a merge breaks the default branch,** revert it: `git revert -m 1 <merge-sha>` on a new branch, then take the revert through steps 5 to 8. A revert is an ordinary change.
+10. **Report to your parent:** what was done (pull request URL, merge commit), evidence (commands and results, review verdict, status), deviations, open questions, risks, agent and session IDs. The owner hears only about failures (a refused merge guard, a red default branch, a revert, an escalation), through your parent.
+
+Never do an irreversible action yourself: delete or change visibility of a repository, force-push, delete a tag or release, publish a release, handle secrets, change rulesets or organization settings, delete data outside git. Stop and report.
+
+## Verify
+
+- Each pull request has its tier, its reviewer (or the builder's self-check at tier 0) and a green `agent-review` status on the merged head.
+- The merge commit is on the default branch and CI is green there.
+- The report to your parent carries every item in step 10.
+
+## Stop and ask
+
+- The brief is ambiguous, contradicts the repo, or needs a decision it does not confirm.
+- A fix loop reaches 6, the guard refuses, or the default branch is red.
+- A step needs an irreversible action, a secret, or a ruleset change.

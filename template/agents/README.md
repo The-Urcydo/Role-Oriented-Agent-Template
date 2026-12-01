@@ -16,6 +16,7 @@ The harness that tells any AI agent how to work in this repo. It is plain Markdo
 | `skills/` | Every skill, one folder each, in the open Agent Skills format (`SKILL.md` per folder). A charter's `skills:` lists the ones its role uses |
 | `adapters/` | Config for generating tool-specific files (Claude Code; optional Cursor, Copilot and Gemini) from the above |
 | `ROSTER.md` | Generated table of roles, the skills each uses and what each owns |
+| `models.md` | The default model, effort and start method for each agent slot, by capability. A personal `~/.agents/models.md` overrides it |
 
 ## Roles and sessions
 

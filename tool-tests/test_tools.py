@@ -633,7 +633,7 @@ class HealthTests(RepoTestCase):
     def test_roster_skills_column_links_the_charter_list(self) -> None:
         self.set_skills("architect", ["record-decision", "write-doc"])
         self.set_skills("builder", [])
-        self.set_skills("orchestrator", [*self.charter_skills("orchestrator"), "tailor-template", "write-skill"])
+        self.set_skills("orchestrator", [*self.charter_skills("orchestrator"), "tailor-template", "write-skill", "advisor"])
         self.ok("sync_indexes")
         self.ok("sync_agents")
         text = (self.repo / "agents" / "ROSTER.md").read_text(encoding="utf-8")

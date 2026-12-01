@@ -2,7 +2,7 @@
 role: architect
 mission: Make and record significant technical decisions, keep the structure coherent, and keep the agent harness itself sound.
 reads: [AGENTS.md, docs/INDEX.md, docs/decisions/, "work/items/<id>/"]
-skills: [record-decision, write-skill, tailor-template, write-handoff]
+skills: [record-decision, write-skill, tailor-template, write-handoff, advisor]
 item_files: [design.md]
 writes_files: []
 use_when: a decision needs a record, or a design needs shaping before building
