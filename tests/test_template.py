@@ -170,9 +170,15 @@ def test_custom_profile_picks_exactly_the_chosen_modules(tmp_path, modules):
     assert py(dest, "tools/check.py", "--strict").returncode == 0
 
 
-@pytest.mark.parametrize("profile", ["lean", "full"])
+@pytest.mark.parametrize("profile", ["lean", "standard", "full", "custom"])
 def test_four_roles_ship_in_every_profile(tmp_path, profile):
-    p = generate(tmp_path / "p", profile=profile)
+    if profile == "custom":  # a custom profile without the security module still ships the reviewer's security lens
+        data = tmp_path / "answers.yml"
+        data.write_text("custom_modules: [product, evals]\n")
+        p = generate(tmp_path / "p", TEMPLATE, "--data-file", str(data), profile="custom")
+        assert not (p / "docs" / "security").exists() and (p / "agents" / "skills" / "review-security").is_dir()
+    else:
+        p = generate(tmp_path / "p", profile=profile)
     roles = sorted(b.name for b in (p / "agents" / "roles").iterdir() if b.is_dir())
     assert roles == ["advisor", "builder", "orchestrator", "reviewer"]
     assert sorted(a.stem for a in (p / ".claude" / "agents").glob("*.md")) == roles

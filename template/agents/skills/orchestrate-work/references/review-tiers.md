@@ -8,7 +8,7 @@ A review tier says how much independent review a pull request needs before it ca
 python3 tools/review_tier.py --base <base> [--head <ref>] [--json]
 ```
 
-The tool reads `git diff --numstat` and `git diff --name-status` of `<base>...<head>` (default `origin/main` and `HEAD`) and prints the tier and its reasons. It exits 0 with a tier, or 2 when git or its arguments fail. It reads the project's list of sensitive paths from `.github/sensitive-paths.txt` when the repository has one, else from `agents/sensitive-paths.txt`; `--sensitive FILE` names another. In the Role-Oriented-Agent-Template repository itself, run `python3 template/tools/review_tier.py --base origin/main --sensitive .github/sensitive-paths.txt`. A project without the tool computes the same thing by hand from the inputs below.
+The tool reads `git diff --numstat` and `git diff --name-status` of `<base>...<head>` (default `origin/main` and `HEAD`) and prints the tier and its reasons. It exits 0 with a tier, or 2 when git or its arguments fail. It reads the project's list of sensitive paths from `.github/sensitive-paths.txt` when the repository has one, else from `agents/sensitive-paths.txt`; `--sensitive FILE` names another. A project without the tool computes the same thing by hand from the inputs below.
 
 ## What it computes
 

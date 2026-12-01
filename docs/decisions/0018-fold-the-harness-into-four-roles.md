@@ -80,9 +80,10 @@ executes, and its `never` list says it builds nothing and merges nothing.
 | researcher | The `research-question` skill, shared by the advisor and the orchestrator; `research.md` is the orchestrator's item file | It returned its answer to a caller that kept the item and moved nothing: a method, not a role |
 | security | A lens of the reviewer: the `review-security` skill and `security-review.md` ship in every project; the `security` module keeps only `docs/security/` and `SECURITY.md` | A second reading of the reviewer's own diff. It needs independence from the builder, which a fresh reviewer session gives, and no hand-over |
 
-The state machine, the `handoff.md` file and the `write-handoff` skill are unchanged by this record.
-The builder's `Docs for the scribe:` line is now `Docs to update:`: the reviewer checks it against the
-diff, and the orchestrator acts on it after `verified`.
+The state machine, the `handoff.md` file and the `write-handoff` skill are retained; only the docs-line
+label changed. The builder's `Docs for the scribe:` line is now `Docs to update:` in `handoff.md`, the
+light-item template and `write-handoff`: the reviewer checks it against the diff, and the orchestrator
+acts on it after `verified`.
 
 ### The admission test, still in force
 
@@ -131,17 +132,18 @@ there.
 - Bad: the orchestrator now writes briefs, keeps the docs and merges, so it is the busiest role; the
   reviewer carries two methods; the brief's author is the orchestrator for a request, so the rule that
   an author is never its only reviewer matters more ([review protocol](../../template/agents/protocols/review.md#independence)).
-  A project generated from the earlier template keeps eight charters until a later migration.
+  A project generated from a released template (v0.1.0, v0.1.1) keeps eight charters until a later migration record.
 - Neutral: the state machine, `handoff.md`, the owner's grant in `merge-work` and the Copier questions
   are unchanged. A simpler state machine, repo memory and a `merge_policy` question are later records.
 
 ### Confirmation
 
-- [Template tests](../../tests/test_template.py) check that every profile ships exactly the four roles,
-  that no shipped file names a removed role, and that the security lens ships with every module choice.
+- [Template tests](../../tests/test_template.py) check that the lean, standard and full profiles and a
+  custom profile without the `security` module each ship exactly the four roles, that no shipped file
+  names a removed role, and that the security lens ships with every module choice.
 - [Tool tests](../../tool-tests/test_tools.py) check the review-tier tool against a real git repository.
   The golden tasks `shared-research`, `security-lens` and `docs-after-verified` replace the three tasks
-  of the removed roles, and `eval_harness.py --verify-fixtures` passes in full and lean projects.
+  of the removed roles, and `eval_harness.py --verify-fixtures` passes in a full project (the lean profile has no `evals` module).
 - The [guard tests](../../tests/test_merge_guard.py) check the four tier-floor fixes and the parity with
   the tool.
 

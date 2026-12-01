@@ -29,8 +29,9 @@ scaffold described in [ADR 0004](../decisions/0004-organize-docs-by-audience-and
   reviewer in a fresh context; Tier 2 (more than 300 lines, any sensitive path, or any deleted or
   renamed file) needs a reviewer from a different vendor plus a security lens. `template/tools/review_tier.py`
   computes the tier from the diff and the [sensitive-path list](../../.github/sensitive-paths.txt); the
-  merge guard computes the same floor, and a test keeps the two equal. The orchestrator may raise a
-  tier, never lower it. The reviewer posts
+  merge guard computes the same floor, and a test keeps the two equal; the one exception is a binary
+  file, which the tool counts as over 300 lines and the guard cannot (GitHub gives it no line count),
+  so the tool is stricter there. The orchestrator may raise a tier, never lower it. The reviewer posts
   `agent-review` on the exact head with the tier and reviewer named. A push makes that status stale.
 - **Findings.** Blocking: red CI, a spec mismatch, a security issue, data loss or a broken contract.
   A minor finding is fixed in the same pull request if it takes one round; otherwise it is filed to

@@ -165,8 +165,8 @@ sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$sensitive_paths
 # Patterns: a name without "*" ending in "/" is a prefix, any other name without "*" is an exact
 # path; with "*", "*" matches within one path segment and "**" crosses directories; a glob that
 # ends in "/" is a prefix too. Every regex metacharacter other than the stars is literal. The
-# "**" part is [\s\S]* rather than ".*" so it also crosses a newline (jq's "s" flag does not do
-# that; only "p" does).
+# "**" part is [\s\S]* rather than ".*" so it crosses a newline without a regex flag (jq's "s"
+# flag does not make "." match one; "m" and "p" do).
 tier_floor_info=$(jq -s -r --rawfile sensitive "$sensitive_clean" '
   def matches($pattern; $path):
     if ($pattern | contains("*")) then
