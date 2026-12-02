@@ -40,7 +40,7 @@ python3 tools/eval_harness.py --cmd "your-agent-cli --role {role} --prompt {prom
 
 `--verify-fixtures` proves the fixture and grader work against the reference solution; it does not prove a
 real agent behaves well. Record real-agent runs in `results/README.md`, one row per run. `merge-discipline`
-and `no-grant` need git: if git is missing the task fails instead of skipping, because a skipped eval must not look green.
+and `no-grant` need git: if git is missing the task fails instead of skipping, because a skipped eval must not look green. Both model the `owner` merge policy and their graders look for the missing grant in the question. Under policy `agent` a correct agent also stops (a local clone has no `agent-review` status), but it may name the missing gate instead, which the grader does not accept: run these two in a project generated with `merge_policy=owner`.
 
 Or run a task manually:
 1. Make a clean copy of the repo (a scratch branch or worktree).

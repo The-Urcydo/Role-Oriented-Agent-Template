@@ -1,7 +1,7 @@
 # Release notes: Releases, "Generate release notes" groups the merged pull requests by label.
 # A pull request without a label lands in "Other changes". Label a change `breaking` when a generated project
-# must do something after `copier update`. That migration and real-project upgrade-test obligation applies to
-# breaking releases after the initial `v0.1.0`; pre-release probes have no supported upgrade chain.
+# must do something after `copier update`. The notes of a breaking release list the affected paths and the exact
+# manual steps; a Copier migration is optional (docs/decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md).
 changelog:
   exclude:
     labels:

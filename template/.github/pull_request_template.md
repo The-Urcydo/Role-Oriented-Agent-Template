@@ -29,5 +29,5 @@ Docs to update: <!-- none, behavior unchanged. | the docs to update, and the CHA
 ## Merge checklist
 
 - [ ] Item is `done` with its `review_tier` recorded (at Tier 1 and 2: independent review in `review.md`, `built_by` != `reviewed_by`)
-- [ ] Judges & harness check (`merge-work` step 3): list any changes to existing tests, `tools/`, `.github/`, `agents/`, or `AGENTS.md` (requires explicit human approval), or write `none`:
+- [ ] Judges & harness check (`merge-work` step 3): list any changes to existing tests, `tools/`, `.github/`, `agents/`, or `AGENTS.md` (the merge policy says who accepts them), or write `none`:
 - [ ] Description and evidence match the final head (`<short-sha>`)

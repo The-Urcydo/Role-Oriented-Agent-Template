@@ -64,6 +64,11 @@ test, which stays in force with role hats and fresh independent review.
 library and checked lists. [ADR 0008](../decisions/0008-separate-charter-routing-from-skill-method.md)
 separates charter routing from skill method.
 
+[ADR 0019](../decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md) adds the
+`merge_policy` Copier question (`agent` by default, or `owner`) that rule 8 of a generated project's
+root `AGENTS.md`, its orchestrator charter, its default-branch ruleset and its merge docs follow. A
+shipped merge text must read right for both values: the template tests render each.
+
 Golden eval fixtures exercise the harness in CI without running a real agent. The
 [eval guide](../../template/agents/evals/README.md) distinguishes fixture and live evidence.
 
@@ -83,12 +88,16 @@ workflow pins.
 
 ## Releases
 
-The owner authorizes the first release, `v0.1.0`, after required checks pass and the golden eval
-evidence is accounted for. Pre-tag copies are disposable probes.
-[ADR 0012](../decisions/0012-start-releases-at-v0-1-0.md) defines when a breaking release requires
-a migration and a real upgrade test. Label a PR `breaking` when a released generated project
-must take action after an update. Changes to supported Python or Copier floors belong in the
-release notes of the breaking release.
+The owner authorizes each release after required checks pass and the golden eval evidence is
+accounted for. [ADR 0012](../decisions/0012-start-releases-at-v0-1-0.md) started the line at
+`v0.1.0`. [ADR 0019](../decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md)
+retires the migration and upgrade-test promise of that record. Label a PR
+`breaking` when a released generated project must take action after an update. The release notes of
+a breaking release list the affected paths and the exact manual steps, and the maintainer runs those
+steps on a project generated from the previous release before tagging. `copier update` stays the
+supported path and its smoke test in `tests/` stays; a Copier migration is optional, written only
+when it is cheap and safe. Changes to supported Python or Copier floors are breaking and belong in
+the release notes. The notes of each release are kept in [release-notes/](release-notes/).
 
 Follow the [release procedure](runbook.md#release) for annotated tags and release notes. Treat a
 pushed tag as permanent. Keep the template repository's release history in tags and GitHub releases.

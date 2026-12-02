@@ -9,14 +9,14 @@ related_code: [tools/template_status.py, tools/remove_module.py, tools/sync_inde
 
 Use this procedure for a Git project generated from a released version, with `.copier-answers.yml` present. Run Copier and the project tools with Python 3.13 or newer. Install Copier into that interpreter's environment and check `python3 -V` and `python3 -m copier --version` before updating.
 
-For the first release and disposable pre-tag copies, see [how to choose a template ref](bootstrap-from-template.md#choose-a-template-ref).
+To pin a release or preview an unreleased ref, see [how to choose a template ref](bootstrap-from-template.md#choose-a-template-ref).
 
 ## Steps
 
 1. Optionally run `python3 tools/template_status.py` to look for a newer release. With the `github` module installed, the weekly `.github/workflows/template-update.yml` notifier runs the check and keeps at most one open update issue. The maintainer runs the update.
-2. Read the release notes for the versions you will cross. A breaking upgrade in the release line ships an appropriate Copier migration and an upgrade test for a real generated project. The notes identify affected paths and any manual steps.
+2. Read the release notes for the versions you will cross. A breaking release is labelled `breaking`, and its notes list the affected paths and the exact manual steps. Copier does not promise a migration for it: the update brings the new template files, and you do the manual steps by hand. Some releases carry a migration when one is cheap and safe.
 3. Commit or stash local changes and check that `git status` is clean.
-4. Run `python3 -m copier update --trust`. Use `--vcs-ref <tag>` to choose a specific release. Copier compares the old and new template versions with your project changes. Pass `--trust` for a trusted template so Copier can run the sync tasks and any migration for the versions crossed.
+4. Run `python3 -m copier update --trust`. Use `--vcs-ref <tag>` to choose a specific release. Copier compares the old and new template versions with your project changes. Pass `--trust` for a trusted template so Copier can run the sync tasks and any migration a release ships. Copier asks the questions added since your version once (for example `merge_policy`); `--defaults` takes their defaults. To change an answer later, update with `--data`, for example `--data merge_policy=owner`.
 5. Resolve conflict markers in source files. If you chose `--conflict rej` at the update step, review the `.rej` files and apply the relevant changes. `check.py` reports remaining conflict markers. Recover project edits from Git if a move or replacement obscures them.
 6. Regenerate after Copier and any conflict resolution, then verify.
 

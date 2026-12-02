@@ -21,7 +21,7 @@ The harness that tells any AI agent how to work in this repo. It is plain Markdo
 
 ## Roles and sessions
 
-Four roles in a chain of command: owner, advisor, orchestrator, then builder and reviewer. The owner approves only the shared understanding of the work; agents implement, review and merge. The advisor shapes that understanding with the owner and owns decisions and this harness; the orchestrator briefs, dispatches, keeps the docs true and merges as the project's merge policy allows; the builder implements and never merges; the reviewer verifies independently and applies the security lens.
+Four roles in a chain of command: owner, advisor, orchestrator, then builder and reviewer. The owner approves the shared understanding of the work; agents implement and review, and merge as the project's merge policy allows. The advisor shapes that understanding with the owner and owns decisions and this harness; the orchestrator briefs, dispatches, keeps the docs true and merges; the builder implements and never merges; the reviewer verifies independently and applies the security lens.
 
 A role runs as a hat by default: the session that holds the item reads the charter and acts as that role. Review needs a fresh session: the reviewer never runs in the session that built the item, and at Tier 2 comes from a different vendor (`skills/orchestrate-work/references/review-tiers.md`). A role that needs its own context window, such as a builder in a worktree, may run isolated; that is a choice of the session, not a status change. Research is a skill (`research-question`), not a role.
 

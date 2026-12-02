@@ -12,7 +12,7 @@ A [Copier](https://copier.readthedocs.io) template for one human and several AI 
 
 **Requires** Python 3.13+, Git and Copier 9.6+.
 
-The command below uses the latest stable release tag. Pass `--vcs-ref v0.1.0` to pin the first release. To preview a local branch with `--vcs-ref HEAD`, see the [maintainer runbook](docs/maintainers/runbook.md).
+The command below uses the latest release tag. To pin a release, add `--vcs-ref <tag>`; the tags are on the [releases page](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/releases). To try an unreleased branch, see the [maintainer runbook](docs/maintainers/runbook.md).
 
 From an active Python 3.13+ virtual environment, run:
 
@@ -25,7 +25,7 @@ python -B tools/check.py --strict
 python -B tools/check.py --stubs
 ```
 
-`--trust` lets Copier run the trusted template's tasks to build the indexes and agent adapters. Use the same environment's Python for Copier and the project tools. The initial commit gives Copier a pristine baseline. `--stubs` lists placeholders to fill or remove. Follow the [bootstrap guide](template/docs/dev/how-to/bootstrap-from-template.md) in your generated project.
+Copier asks a few questions: the project name and description, the profile, layout, Claude adapter, merge policy and license. `--trust` lets Copier run the trusted template's tasks to build the indexes and agent adapters. Use the same environment's Python for Copier and the project tools. The initial commit gives Copier a pristine baseline. `--stubs` lists placeholders to fill or remove. Follow the [bootstrap guide](template/docs/dev/how-to/bootstrap-from-template.md) in your generated project.
 
 ## What you get
 
@@ -58,6 +58,10 @@ Copier generates projects from `template/`. This repository maintains that sourc
 
 The [module cut guide](template/docs/dev/how-to/cut-a-module.md) shows how to remove a module and record the cut in `.copier-answers.yml` so later updates preserve it.
 
+## Merge policy
+
+The question `merge_policy` decides who merges. With `agent` (the default) the orchestrator merges once CI and an independent agent review are green on the exact head, so no human reads each change first. With `owner` the owner grants each merge. Read what the default trades away in the [merge policy page](template/docs/dev/explanation/merge-policy.md) before you keep it. Change the answer later with `python -m copier update --trust --data merge_policy=owner`.
+
 ## Supported tools
 
 - **Claude Code** uses generated `.claude/` adapters and `CLAUDE.md` shims, enabled by default.
@@ -68,7 +72,7 @@ The Cursor, GitHub Copilot and Gemini CLI adapters ship disabled. See the [tool 
 
 ## Update a released project
 
-Read the [release notes](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/releases), start with a clean Git project and run `python -m copier update --trust` from its root. Review the merged changes, resolve conflicts, resync and run the project checks. Recorded module cuts stay cut. Breaking updates of released projects ship a Copier migration and a test that upgrades a real generated project. See the [update guide](template/docs/dev/how-to/update-from-template.md) and [ADR 0012](docs/decisions/0012-start-releases-at-v0-1-0.md).
+Read the [release notes](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/releases) first. A breaking release says so at the top and lists the affected paths and the exact manual steps; a Copier migration is not promised ([ADR 0019](docs/decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md)). Then start with a clean Git project and run `python -m copier update --trust` from its root: Copier asks the questions added since your version once, and recorded module cuts stay cut. Review the merged changes, resolve conflicts, do the manual steps, resync and run the project checks. See the [update guide](template/docs/dev/how-to/update-from-template.md).
 
 ## Maintain or contribute
 

@@ -29,6 +29,7 @@ summary: Terms for the template, generated projects, documentation, the agent ha
 | Light item | A work item kept in a single Markdown file. |
 | Machine record | The keys `transition.py` writes into a work item's front matter: status, owner, next action, evidence, `built_by`, `reviewed_by` and `review_tier`. |
 | Memory | The `memory/` folder: one durable fact per file, indexed by `MEMORY.md`, readable by any agent. |
+| Merge policy | The project's rule for who merges: `agent` (an agent merges after CI and an independent `agent-review` on the exact head) or `owner` (the owner grants each merge). It is the Copier answer `merge_policy`; `AGENTS.md` rule 8 names it. |
 | Module | An optional, self-contained part of this project that can be cut. |
 | Orchestrator | The role that turns requests and briefs into briefed items, dispatches and clears work, keeps docs and the changelog true, and merges as the merge policy allows. |
 | Owner role | The role responsible for a folder or for advancing a work item, recorded in `owner_role`. |

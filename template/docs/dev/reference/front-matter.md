@@ -89,7 +89,7 @@ All source skills use `agents/skills/<name>/SKILL.md` and share one namespace.
 ```yaml
 ---
 name: merge-work
-description: Merge reviewed work when the owner explicitly starts the procedure.
+description: Merge reviewed work as the project's merge policy allows.
 metadata:
   invocation: user
   requires: work-tracker

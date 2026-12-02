@@ -44,7 +44,7 @@ The floor is fixed at Python 3.13 by the accepted decision to require 3.13 for t
 
 A newer push to a pull request cancels that pull request's older CI run, and a test job that runs longer than 30 minutes is stopped; runs on `main` always finish.
 
-After the first release (`v0.1.0`), raising the floor is a breaking change: it ships a Copier migration and an upgrade test that updates a real generated project, and it is called out in that release's notes. Before the first tag there is no supported upgrade chain, so pre-release probes are disposable. See the [release decision](docs/decisions/0012-start-releases-at-v0-1-0.md).
+Raising the floor is a breaking change: its pull request carries the `breaking` label and the release notes list the manual steps for a released project. `copier update` stays the supported path, and a Copier migration is optional, written only when it is cheap and safe. See the [release decision](docs/decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md).
 
 ## Releasing
 
