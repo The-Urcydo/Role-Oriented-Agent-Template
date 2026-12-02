@@ -38,4 +38,4 @@ Optional: `just hooks` (or `git config core.hooksPath .githooks`) runs the healt
 ## Changing the harness itself
 
 Edits anywhere under `agents/` — roles, skills, protocols, adapters — and to `AGENTS.md` change how every agent behaves.
-They need the human's approval (the human owns `AGENTS.md`; agents propose changes with `question.py ask`), and if the `evals` module is installed, a before/after run of its golden tasks.
+They are Tier 2 by default and merge as the project's merge policy says. The human owns `AGENTS.md`: agents change it only when asked, or propose the change with `question.py ask`. If the `evals` module is installed, also run its golden tasks before and after.

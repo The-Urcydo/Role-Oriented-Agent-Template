@@ -16,7 +16,7 @@ A new role needs at least one reason to exist:
 - The checker half of a maker and checker pair.
 - Work output large enough to need its own context window.
 
-For a missing procedure, [add a skill](add-a-skill.md) to an existing role. Harness changes need the human's approval.
+For a missing procedure, [add a skill](add-a-skill.md) to an existing role. Harness changes are reviewed at the tier the diff requires (Tier 2 by default) and merge as the project's merge policy says.
 
 ## Steps
 

@@ -6,7 +6,7 @@ This is the template repository's decision sequence. A generated project has its
 
 Follow [ADR 0000](0000-use-madr-for-decision-records.md) when writing a root decision. Take the
 next number from `main` and check open pull requests for the same number first. The next number
-after this sequence is 0020. An accepted outcome changes through a new numbered record that
+after this sequence is 0021. An accepted outcome changes through a new numbered record that
 supersedes it. The `replaces` list records the origin of consolidated decisions. Local links
 resolve from this directory. Shipped files cited here are under `../../template/`.
 
@@ -30,8 +30,9 @@ resolve from this directory. Shipped files cited here are under `../../template/
 | [0015](0015-delegate-merges-under-a-guard.md) | Delegate merges to the orchestrator under a guard (superseded by 0017) |
 | [0016](0016-delegate-authority-by-grant.md) | Delegate authority by grant (superseded by 0018) |
 | [0017](0017-agent-review-replaces-owner-approval.md) | Agent review replaces owner approval for merges |
-| [0018](0018-fold-the-harness-into-four-roles.md) | Fold the harness into four roles |
+| [0018](0018-fold-the-harness-into-four-roles.md) | Fold the harness into four roles (advisor builds-nothing and merges-nothing rule superseded by 0020; the rest stands) |
 | [0019](0019-retire-the-migration-promise-and-add-a-merge-policy.md) | Retire the migration promise and add a merge policy question |
+| [0020](0020-let-the-advisor-do-orchestrate-or-delegate.md) | Let the advisor do, orchestrate or delegate the work |
 
 Use the [guard audit instructions](0015-delegate-merges-under-a-guard.md#audit-across-the-cutover)
 to resolve a historical `Delegated-under: ADR-0015` trailer against the guard decision effective
@@ -40,3 +41,5 @@ owner-approval requirement in records 0013, 0014 and 0016; their other decisions
 replaces the eight-role roster of 0006 and supersedes 0016; the admission test of 0006 stays in force.
 Record 0019 retires the migration and upgrade-test promise of 0012 (its start at v0.1.0 stands) and adds the
 `merge_policy` question that 0017 announced.
+Record 0020 lets the advisor build or merge in small work and orchestrate medium work itself, and supersedes only the advisor's
+builds-nothing and merges-nothing rule of 0018; the review rules stand.
