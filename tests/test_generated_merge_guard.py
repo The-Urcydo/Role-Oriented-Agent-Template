@@ -269,20 +269,20 @@ def test_the_parity_cases_reach_every_tier_under_the_generated_list(python_guard
     assert floors == {0, 1, 2}
 
 
-def test_a_literal_placeholder_in_a_glob_is_a_known_bash_divergence(tmp_path):
-    # Reported, not fixed here (the bash guard is out of scope): the bash guard turns a literal `__DOUBLESTAR__`
-    # inside a `*` pattern into `**`, so it over-matches and is the stricter. The shipped guard and review_tier.py
-    # keep it literal, as their pattern rules say. If the bash guard changes, move this case into ALL_CASES.
+def test_the_shipped_guard_refuses_a_list_the_bash_guard_reads_differently(tmp_path):
+    # The bash guard turns a literal `__DOUBLESTAR__` inside a `*` pattern into `**`, so on `glob/a/b/c.md` its floor
+    # is 2 while review_tier.py's is 0. The shipped guard must never be looser than the bash guard, so it refuses any
+    # trusted list with such a pattern (tool-tests: test_a_pattern_holding_the_bash_placeholder_is_refused).
     files, patterns = [changed_file("glob/a/b/c.md", 1)], SENSITIVE_PATHS + PLACEHOLDER_PATTERNS
     tool = _load_review_tier()
-    expected = tool.compute_tier([tool.Change("M", "glob/a/b/c.md", None, 1, 0)], tool.parse_patterns(patterns))["tier"]
+    assert tool.compute_tier([tool.Change("M", "glob/a/b/c.md", None, 1, 0)], tool.parse_patterns(patterns))["tier"] == 0
     scenario = build_scenario(files=("glob/a/b/c.md",), file_objects=files, sensitive_paths=patterns,
                               statuses=[agent_review(description="tier=2 reviewer=anthropic/claude-opus-4.5")])
     result = run_guard(tmp_path, scenario, files=("glob/a/b/c.md",))
-    assert result.code == 0, result.err
-    assert expected == 0
-    assert "tier floor: 2 (" in result.out, "the bash guard no longer over-matches: add the case to ALL_CASES"
-    script = (f"import json, sys\nsys.path.insert(0, {str(TOOLS)!r})\nimport merge_guarded\n"
-              f"print(merge_guarded.tier_floor({files!r}, {patterns!r})['tier'])\n")
+    assert result.code == 0 and "tier floor: 2 (" in result.out, result.out + result.err
+    script = (f"import sys\nsys.path.insert(0, {str(TOOLS)!r})\nimport merge_guarded\n"
+              f"print(','.join(merge_guarded.ambiguous_patterns({patterns!r})))\n")
     r = subprocess.run([sys.executable, "-B", "-c", script], capture_output=True, text=True, cwd=tmp_path, timeout=60)
-    assert r.returncode == 0 and r.stdout.strip() == "0", r.stderr
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "lit/__DOUBLESTAR__.md,glob/*__DOUBLESTAR__.md"
+    assert "def test_a_pattern_holding_the_bash_placeholder_is_refused" in SHIPPED_TESTS.read_text(encoding="utf-8")

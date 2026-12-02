@@ -158,23 +158,31 @@ class FakeGh:
         return out
 
 
-def scenario(*, policy: str = "agent", prs=None, after_pr=None, files=None, checks=None, statuses=None, merge=None,
-             commit=None, main_checks=None, branch=None, trusted: dict | None = None, default_ref=None,
-             settings=None, default_branch: str = "main") -> dict[str, list]:
+def scenario(*, policy: str = "agent", prs=None, recheck_pr=None, after_pr=None, files=None, checks=None,
+             statuses=None, merge=None, commit=None, main_checks=None, branch=None, trusted: dict | None = None,
+             default_ref=None, recheck_ref=None, settings=None, default_branch: str = "main") -> dict[str, list]:
+    """Fake GitHub. `pulls/7` answers the polls (`prs`), then the re-read right before the merge (`recheck_pr`,
+    default the last poll), then the read after the merge (`after_pr`). Each PR gets `changed_files` from `files`
+    unless it sets its own."""
     files = files if files is not None else [changed()]
+    count = len({f["filename"] for f in files if isinstance(f, dict) and "filename" in f})
+
+    def counted(pr):
+        return {"changed_files": count, **pr} if isinstance(pr, dict) else pr
+
+    polls = [counted(pr) for pr in (prs if prs is not None else [pull_request()])]
     merged_pr = after_pr if after_pr is not None else pull_request(state="closed", merged=True, merge_commit_sha=MERGE)
+    ref = default_ref if default_ref is not None else {
+        "ref": f"refs/heads/{default_branch}", "object": {"sha": DEFAULT_SHA, "type": "commit"}}
     return {
         "repo view": [{"nameWithOwner": REPO, "defaultBranchRef": {"name": default_branch}}],
         API: [settings if settings is not None else {"full_name": REPO, "delete_branch_on_merge": True}],
-        f"{API}/pulls/7": (prs if prs is not None else [pull_request()]) + [merged_pr],
+        f"{API}/pulls/7": polls + [counted(recheck_pr) if recheck_pr is not None else polls[-1], counted(merged_pr)],
         f"{API}/pulls/7/files?per_page=100": [[files]],
-        f"{API}/git/ref/heads/{default_branch}": [
-            default_ref if default_ref is not None
-            else {"ref": f"refs/heads/{default_branch}", "object": {"sha": DEFAULT_SHA, "type": "commit"}}],
+        f"{API}/git/ref/heads/{default_branch}": [ref, recheck_ref if recheck_ref is not None else ref],
         **tree_routes({**default_files(policy), **(trusted or {})}),
         f"{API}/commits/{HEAD}/check-runs?per_page=100": [[{"total_count": 1, "check_runs": checks or [run()]}]],
-        f"{API}/commits/{HEAD}/status?per_page=100": [{"state": "success",
-                                                       "statuses": statuses if statuses is not None else [review()]}],
+        f"{API}/commits/{HEAD}/statuses?per_page=100": [[statuses if statuses is not None else [review()]]],
         f"{API}/pulls/7/merge": [merge if merge is not None else {"merged": True, "sha": MERGE, "message": "merged"}],
         f"{API}/commits/{MERGE}": [commit if commit is not None else {"parents": [{"sha": OTHER}, {"sha": HEAD}]}],
         f"{API}/git/ref/heads/{BRANCH}": branch if branch is not None else [NOT_FOUND],
@@ -188,14 +196,14 @@ class GuardTestCase(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
 
     def guard(self, routes: dict | None = None, *, reviewed: list[str] | None = None, args: list[str] | None = None,
-              env: dict | None = None):
+              env: dict | None = None, granted: bool = False):
         routes = routes if routes is not None else scenario()
         if args is None:
             names = reviewed if reviewed is not None else [
                 f["filename"] for f in routes[f"{API}/pulls/7/files?per_page=100"][0][0]]
             listing = self.tmp / "reviewed-files.txt"
             listing.write_text("".join(f"{n}\n" for n in sorted(names)), encoding="utf-8")
-            args = ["7", HEAD, str(listing)]
+            args = (["--owner-granted"] if granted else []) + ["7", HEAD, str(listing)]
         fake = FakeGh(routes)
         out, err = io.StringIO(), io.StringIO()
         knobs = {"MERGEABLE_POLLS": "2", "MERGEABLE_SLEEP": "0", "MAIN_CI_POLLS": "2", "MAIN_CI_SLEEP": "0",
@@ -238,7 +246,7 @@ class HappyPathTests(GuardTestCase):
         self.assertEqual(title, f"Merge pull request #7 from acme/{BRANCH}")
 
     def test_under_owner_it_merges_and_says_it_cannot_verify_the_grant(self):
-        code, out, err, fake = result = self.guard(scenario(policy="owner"))
+        code, out, err, fake = result = self.guard(scenario(policy="owner"), granted=True)
         call = self.assertMerged(result)
         self.assertIn("cannot verify the owner's grant", out)
         self.assertTrue(next(a for a in call if a.startswith("commit_message=")).endswith("merge_policy=owner"))
@@ -321,7 +329,7 @@ class PullRequestTests(GuardTestCase):
         code, out, err, fake = result = self.guard(scenario(prs=[pull_request(mergeable_state="unknown"),
                                                                  pull_request(mergeable_state="clean")]))
         self.assertMerged(result)
-        self.assertEqual(fake.counts[f"{API}/pulls/7"], 3)  # two polls, then the read after the merge
+        self.assertEqual(fake.counts[f"{API}/pulls/7"], 4)  # two polls, the re-read before the merge, the read after
 
     def test_mergeable_state_that_stays_unknown_is_refused(self):
         self.assertRefused(self.guard(scenario(prs=[pull_request(mergeable_state=None)] * 2)), "mergeable_state is null")
@@ -355,9 +363,24 @@ class FileListTests(GuardTestCase):
             self.assertRefused(self.guard(scenario(files=[changed(name)]), reviewed=["x"]), "newline or carriage return")
 
     def test_paginated_files_are_all_read(self):
-        routes = scenario()
+        routes = scenario(files=[changed("a.md"), changed("b.md")])
         routes[f"{API}/pulls/7/files?per_page=100"] = [[[changed("a.md")], [changed("b.md")]]]
         self.assertMerged(self.guard(routes, reviewed=["a.md", "b.md"]))
+
+    def test_a_list_shorter_than_changed_files_is_refused(self):
+        routes = scenario(prs=[pull_request(changed_files=2)])
+        self.assertRefused(self.guard(routes), "GitHub listed 1 distinct changed files, but the PR says it changes 2")
+
+    def test_a_duplicated_path_does_not_count_twice(self):
+        routes = scenario(files=[changed("a.md"), changed("a.md")], prs=[pull_request(changed_files=2)])
+        self.assertRefused(self.guard(routes), "listed 1 distinct changed files")
+
+    def test_a_file_read_with_no_page_exits_1(self):
+        routes = scenario()
+        routes[f"{API}/pulls/7/files?per_page=100"] = [[]]
+        code, out, err, fake = self.guard(routes, reviewed=[])
+        self.assertEqual((code, fake.writes), (1, []), err)
+        self.assertIn("no page came back", err)
 
 
 class TrustedSourceTests(GuardTestCase):
@@ -396,11 +419,20 @@ class TrustedSourceTests(GuardTestCase):
                "merge_policy: agent\nmerge_policy: owner\n", "merge_policy: agent # comment\n",
                "merge_policy: Agent\n", "merge_policy:agent\n", "merge_policy:  agent\n",
                "merge_policy: agent\n\"merge_policy\": owner\n", "merge_policy: agent\n'merge_policy': owner\n",
-               "merge_policy: agent\n? merge_policy\n: owner\n", "merge_policy: agent\n  merge_policy: owner\n",
-               "merge_policy: 'agent\n", "merge_policy: \"agent'\n")
+               "merge_policy: agent\n? merge_policy\n: owner\n", "merge_policy : owner\n",
+               "merge_policy: 'agent\n", "merge_policy: \"agent'\n", "? merge_policy\n: agent\n")
         for text in bad:
             with self.subTest(text=text):
-                self.assertRefused(self.guard(scenario(trusted={ANS: text})), "merge_policy")
+                self.assertRefused(self.guard(scenario(trusted={ANS: text})), ".copier-answers.yml")
+
+    def test_a_value_or_an_indented_line_may_mention_the_key(self):
+        for text in ("description: Documents merge_policy settings\nmerge_policy: agent\n",
+                     "description: |\n  Our merge_policy: owner, explained.\n  merge_policy: owner\nmerge_policy: agent\n",
+                     "merge_policy: agent\nnote: merge_policy is agent\n"):
+            with self.subTest(text=text):
+                code, out, err, fake = result = self.guard(scenario(trusted={ANS: text}))
+                self.assertMerged(result)
+                self.assertIn("merge_policy=agent", out)
 
     def test_a_quoted_policy_is_accepted(self):
         for text in ("merge_policy: 'agent'\n", 'merge_policy: "agent"\n', "merge_policy: agent  \n"):
@@ -453,6 +485,13 @@ class TrustedSourceTests(GuardTestCase):
     def test_a_missing_sensitive_list_is_refused(self):
         self.assertRefused(self.guard(scenario(trusted={"agents/sensitive-paths.txt": None})), "no sensitive-path list")
 
+    def test_a_pattern_holding_the_bash_placeholder_is_refused(self):
+        # The template repository's bash guard reads `__DOUBLESTAR__` as `**`; its floor could be higher than ours.
+        for pattern in ("glob/*__DOUBLESTAR__.md", "lit/__DOUBLESTAR__.md"):
+            with self.subTest(pattern=pattern):
+                routes = scenario(trusted={"agents/sensitive-paths.txt": SENSITIVE + pattern + "\n"})
+                self.assertRefused(self.guard(routes), "holding __DOUBLESTAR__")
+
     def test_a_github_sensitive_list_wins_as_in_review_tier(self):
         routes = scenario(files=[changed("docs/x.md")], statuses=[review(description="tier=0 reviewer=a/b")],
                           trusted={".github/sensitive-paths.txt": "docs/\n"})
@@ -483,7 +522,7 @@ class SelfIntegrityTests(GuardTestCase):
     def test_the_guard_compares_its_three_files_before_it_reads_the_pr(self):
         code, out, err, fake = result = self.guard()
         self.assertMerged(result)
-        self.assertIn("guard code: equal to the default branch", out)
+        self.assertIn("guard source: consistent with the default branch", out)
         keys = [FakeGh.key(c) for c in fake.calls]
         before = keys[:keys.index(f"{API}/pulls/7")]
         self.assertEqual(sum("/git/blobs/" in k for k in before), len(merge_guarded.SELF_FILES), before)
@@ -503,6 +542,20 @@ class SelfIntegrityTests(GuardTestCase):
     def test_a_guard_file_that_is_a_symlink_on_the_default_branch_is_refused(self):
         rel = "tools/review_tier.py"
         self.assertRefused(self.guard(scenario(trusted={rel: ("120000", self_files()[rel])})), "mode 120000")
+
+
+class OwnerGrantTests(GuardTestCase):
+    def test_owner_without_the_grant_flag_is_refused(self):
+        self.assertRefused(self.guard(scenario(policy="owner")), "the trusted merge policy is owner")
+
+    def test_the_grant_flag_under_agent_is_refused(self):
+        self.assertRefused(self.guard(granted=True), "--owner-granted was given, but the trusted merge policy is agent")
+
+    def test_the_policy_that_decides_is_the_trusted_one(self):
+        # The PR (and this checkout) may say owner or agent; only the default branch's answer counts.
+        files = [changed(".copier-answers.yml", 1, 1)]
+        self.assertRefused(self.guard(scenario(policy="owner", files=files)), "the trusted merge policy is owner")
+        self.assertMerged(self.guard(scenario(policy="owner", files=files), granted=True))
 
 
 class SetupTests(GuardTestCase):
@@ -571,11 +624,11 @@ class ReviewStatusTests(GuardTestCase):
 
     def test_a_status_on_a_different_head_does_not_count(self):
         routes = scenario(statuses=[])
-        routes[f"{API}/commits/{OTHER}/status?per_page=100"] = [{"statuses": [review()]}]
+        routes[f"{API}/commits/{OTHER}/statuses?per_page=100"] = [[[review()]]]
         code, out, err, fake = result = self.guard(routes)
         self.assertRefused(result, "missing")
-        self.assertIn(f"{API}/commits/{HEAD}/status?per_page=100", [FakeGh.key(c) for c in fake.calls])
-        self.assertNotIn(f"{API}/commits/{OTHER}/status?per_page=100", [FakeGh.key(c) for c in fake.calls])
+        self.assertIn(f"{API}/commits/{HEAD}/statuses?per_page=100", [FakeGh.key(c) for c in fake.calls])
+        self.assertNotIn(f"{API}/commits/{OTHER}/statuses?per_page=100", [FakeGh.key(c) for c in fake.calls])
 
     def test_the_newest_agent_review_wins(self):
         statuses = [review(status_id=2, state="failure"), review(status_id=1)]
@@ -680,7 +733,7 @@ class ReadFailureTests(GuardTestCase):
         self.failing(f"{API}/commits/{HEAD}/check-runs?per_page=100", "cannot read the check runs")
 
     def test_a_failed_status_read_exits_1(self):
-        self.failing(f"{API}/commits/{HEAD}/status?per_page=100", "cannot read the commit statuses")
+        self.failing(f"{API}/commits/{HEAD}/statuses?per_page=100", "cannot read the commit statuses")
 
     def test_unparseable_output_exits_1(self):
         routes = scenario()
@@ -803,8 +856,10 @@ class ShapeTests(GuardTestCase):
         for statuses in ([review(), None], [{"context": "agent-review", "state": "success"}]):
             self.assertUnparsed(scenario(statuses=statuses), "cannot parse the commit statuses")
         routes = scenario()
-        routes[f"{API}/commits/{HEAD}/status?per_page=100"] = [{"state": "success"}]
-        self.assertUnparsed(routes, "cannot parse the commit statuses")
+        for pages in ([{"state": "success"}], [[review()], None], []):
+            routes = scenario()
+            routes[f"{API}/commits/{HEAD}/statuses?per_page=100"] = [pages]
+            self.assertUnparsed(routes, "the commit statuses")
 
     def test_a_rename_or_copy_without_a_previous_filename_is_unparsed(self):
         for status in ("renamed", "copied"):
@@ -867,6 +922,43 @@ class ShapeTests(GuardTestCase):
         return listing
 
 
+class RecheckTests(GuardTestCase):
+    """The default branch and the PR are read again right before the merge call."""
+
+    def test_a_default_branch_that_moved_during_the_checks_is_refused(self):
+        moved = {"ref": "refs/heads/main", "object": {"sha": OTHER, "type": "commit"}}
+        code, out, err, fake = result = self.guard(scenario(recheck_ref=moved))
+        self.assertRefused(result, "the default branch moved")
+        self.assertIn("rerun the guard", err)
+
+    def test_a_pr_whose_head_or_base_changed_is_refused(self):
+        for pr in (pull_request(head={"sha": OTHER, "ref": BRANCH, "repo": {"full_name": REPO}}),
+                   pull_request(base={"ref": "release"}), pull_request(state="closed"), pull_request(draft=True)):
+            with self.subTest(pr=pr):
+                self.assertRefused(self.guard(scenario(recheck_pr=pr)), "changed during the checks")
+
+    def test_the_recheck_comes_right_before_the_merge_call(self):
+        code, out, err, fake = result = self.guard()
+        self.assertMerged(result)
+        keys = [FakeGh.key(c) for c in fake.calls]
+        at = keys.index(f"{API}/pulls/7/merge")
+        self.assertEqual(keys[at - 2:at], [f"{API}/git/ref/heads/main", f"{API}/pulls/7"])
+
+
+class StatusPaginationTests(GuardTestCase):
+    def test_an_agent_review_past_the_first_hundred_contexts_is_found(self):
+        others = [review(context=f"ci/{i}", status_id=i + 10) for i in range(100)]
+        routes = scenario()
+        routes[f"{API}/commits/{HEAD}/statuses?per_page=100"] = [[others, [review(status_id=5)]]]
+        self.assertMerged(self.guard(routes))
+
+    def test_the_newest_agent_review_across_pages_wins(self):
+        routes = scenario()
+        routes[f"{API}/commits/{HEAD}/statuses?per_page=100"] = [[[review(state="failure", status_id=9)],
+                                                                 [review(status_id=3)]]]
+        self.assertRefused(self.guard(routes), "is failure")
+
+
 class AfterMergePrTests(GuardTestCase):
     def test_a_pr_that_does_not_read_merged_exits_3(self):
         self.assertExit(self.guard(scenario(after_pr=pull_request(state="closed", merged=False))), 3,
@@ -876,9 +968,39 @@ class AfterMergePrTests(GuardTestCase):
         after = pull_request(state="closed", merged=True, base={"ref": "release"})
         self.assertExit(self.guard(scenario(after_pr=after)), 3, "was merged into 'release', not main", merged=True)
 
+    def test_a_merged_pr_without_a_merge_commit_sha_exits_3(self):
+        after = pull_request(state="closed", merged=True)
+        self.assertExit(self.guard(scenario(after_pr=after)), 3, "names the merge commit None", merged=True)
+
+    def test_parents_without_valid_shas_exit_3(self):
+        for parents in ([{"sha": HEAD}, {"sha": HEAD.upper()}], [{"sha": "x"}, {"sha": HEAD}], [{}, {"sha": HEAD}]):
+            with self.subTest(parents=parents):
+                self.assertExit(self.guard(scenario(commit={"parents": parents})), 3, "no valid sha", merged=True)
+
     def test_another_merge_commit_exits_3(self):
         after = pull_request(state="closed", merged=True, merge_commit_sha=OTHER)
         self.assertExit(self.guard(scenario(after_pr=after)), 3, "names the merge commit", merged=True)
+
+
+class IsolationTests(unittest.TestCase):
+    def test_pythonpath_cannot_replace_the_guard_modules_under_isolated_mode(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            evil = Path(tmp)
+            marker = evil / "imported"
+            for name in ("review_tier", "_lib"):
+                (evil / f"{name}.py").write_text(f"open({str(marker)!r}, 'a').write({name!r})\nraise SystemExit(99)\n")
+            env = {**os.environ, "PYTHONPATH": str(evil)}
+            probe = ("import runpy, sys; sys.argv = ['merge_guarded.py', '--help']; "
+                     f"runpy.run_path({str(ROOT / 'tools' / 'merge_guarded.py')!r}, run_name='__main__')")
+            for args in ([sys.executable, "-I", "-B", str(ROOT / "tools" / "merge_guarded.py"), "--help"],
+                         [sys.executable, "-B", str(ROOT / "tools" / "merge_guarded.py"), "--help"],
+                         [sys.executable, "-I", "-B", "-c", probe]):
+                with self.subTest(args=args[1:3]):
+                    r = subprocess.run(args, cwd=evil, env=env, capture_output=True, text=True, timeout=60)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertIn("Source consistency check", r.stdout)
+                    self.assertFalse(marker.exists(), "a module from PYTHONPATH or the current folder was imported")
 
 
 class ParsingTests(unittest.TestCase):

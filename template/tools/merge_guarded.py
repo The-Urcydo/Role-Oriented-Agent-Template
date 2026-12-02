@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
 """Merge a pull request only when every machine condition holds; otherwise say why and merge nothing.
 
-Usage, from a clean checkout of the default branch's head, never from the item branch:
-  git fetch origin && git worktree add --detach ../merge-guard origin/<default branch>
-  cd ../merge-guard && python3 -B tools/merge_guarded.py <PR number> <reviewed head sha> <reviewed files file>
-`-B` keeps Python from writing bytecode into the checkout. The guard compares its own file, `review_tier.py`
-and `_lib.py` with the default branch's head and refuses if they differ, so a pull request cannot judge itself.
+Usage, from a fresh checkout of the default branch's head, never from the item branch (the recipe in
+`agents/skills/merge-work/references/github.md` does this and keeps the guard's exit code):
+  python3 -I -B tools/merge_guarded.py [--owner-granted] <PR number> <reviewed head sha> <reviewed files file>
+`-I` ignores PYTHONPATH, the user site and the current directory; the guard puts its own folder on sys.path
+itself, so it imports only its own `review_tier.py` and `_lib.py`. `-B` writes no bytecode into the checkout.
+`--owner-granted` is required when the trusted policy is `owner` and refused under `agent`: it says the owner
+granted this merge, which the guard cannot check.
+
+Source consistency check: the guard compares the bytes of its own file, `review_tier.py` and `_lib.py` with the
+default branch's head and refuses if they differ. It runs after Python has imported them, so it catches a run
+from the wrong checkout but cannot undo code that already ran: the isolation comes from the fresh trusted
+checkout and `-I`.
 
 The files file lists the changed paths the reviewer saw, one per line:
   gh api --paginate repos/<owner>/<repo>/pulls/<N>/files --jq '.[].filename' | sort > reviewed-files.txt
@@ -14,15 +21,19 @@ A file name with a newline or carriage return cannot be written that way, so the
 Before it reads the PR, it needs: the repository and its default branch from `gh repo view` (never from the
 PR); a default branch named `main`, the branch `.github/workflows/check.yml` runs push CI on
 (CI_PUSH_BRANCH; change both together); automatic deletion of head branches, unless the repository
-settings hide it; and its three files equal to the default branch's. Then, in order (each refusal exits 2):
+settings hide it; and the source consistency check above. Then, in order (each refusal exits 2):
   1. the PR is open, not a draft, and its head is a branch of this repository, never a fork;
   2. its base is the default branch and its head is the reviewed commit;
-  3. its changed-file list equals the reviewed list and has fewer than 3000 entries (GitHub stops listing there);
+  3. its changed-file list equals the reviewed list, has fewer than 3000 entries (GitHub stops listing there)
+     and as many distinct paths as the PR's `changed_files` count;
   4. the head commit of the default branch holds `.copier-answers.yml` with exactly one line
      `merge_policy: agent` or `merge_policy: owner`, and a non-empty sensitive-path list
      (`.github/sensitive-paths.txt` when that commit has one, else `agents/sensitive-paths.txt`, the order
      `review_tier.py` uses). Every trusted file is found in that commit's git tree, must be a regular file
-     (mode 100644 or 100755, never a symlink) and is read as a blob, never from the PR or the local checkout;
+     (mode 100644 or 100755, never a symlink) and is read as a blob, never from the PR or the local checkout.
+     A pattern holding the text `__DOUBLESTAR__` is refused as ambiguous: the bash guard of the template
+     repository reads it as `**`, so the floors could differ. Under `owner`, `--owner-granted` must be given;
+     under `agent` it must not;
   5. the latest run of every check on the head is completed success, neutral or skipped, and the required
      check `check` from GitHub Actions is completed success;
   6. the `agent-review` commit status on exactly that head is success, its description names `tier=<0|1|2>`
@@ -32,6 +43,8 @@ settings hide it; and its three files equal to the default branch's. Then, in or
      0 lines here (at least Tier 1 unless its name ends in `.md`); `review_tier.py`, which reads git's diff,
      counts it as Tier 2 and is the stricter of the two;
   7. mergeable_state is clean (polled while GitHub reads it as unknown or null).
+Right before the merge it reads the default branch and the PR again and refuses if the default branch's head,
+the PR's base or its head changed since the checks: rerun it then.
 Then it merges with a merge commit pinned to the head, the message ending `Merged-under: merge_policy=<policy>`,
 and checks that the PR reads merged into the default branch, that the merge commit has two parents (the
 second is the head), that the head branch is gone and that `check` is green on the merge commit.
@@ -64,6 +77,8 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import quote
 
+# Under `python3 -I` the script's folder is not on sys.path: put it first, from this file, so the guard imports its
+# own review_tier.py and _lib.py and nothing that PYTHONPATH or the current directory offers.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from review_tier import DEFAULT_SENSITIVE, Change, compute_tier, parse_patterns  # noqa: E402
 
@@ -76,7 +91,7 @@ GITHUB_ACTIONS_APP_ID = 15368  # the GitHub Actions app on github.com, which run
 REVIEW_CONTEXT = "agent-review"
 POLICIES = ("agent", "owner")
 ANSWERS_FILE = ".copier-answers.yml"
-# The guard's own code: it must equal these files on the default branch's head.
+# The guard's source: the source consistency check compares these files with the default branch's head.
 SELF_FILES = ("tools/merge_guarded.py", "tools/review_tier.py", "tools/_lib.py")
 REGULAR_MODES = ("100644", "100755")
 FILE_LIST_CAP = 3000  # GitHub lists at most 3000 files of a pull request
@@ -92,7 +107,9 @@ POLLS = {
 # GitHub's file status -> git's letter, as review_tier.Change expects.
 GITHUB_STATUS = {"added": "A", "removed": "D", "modified": "M", "renamed": "R", "copied": "C",
                  "changed": "T", "unchanged": "M"}
-USAGE = "usage: merge_guarded.py <PR number> <reviewed head sha> <reviewed files file>"
+USAGE = "usage: merge_guarded.py [--owner-granted] <PR number> <reviewed head sha> <reviewed files file>"
+OWNER_GRANTED = "--owner-granted"
+AMBIGUOUS_TEXT = "__DOUBLESTAR__"  # the bash guard's placeholder for `**`
 
 
 @dataclass(frozen=True)
@@ -149,17 +166,30 @@ def json_values(text: str) -> list:
         values.append(value)
 
 
+KEY_LINE = re.compile(r"""(["']?)merge_policy\1[ \t]*:""")
+
+
 def parse_merge_policy(text: str) -> str:
-    """The `merge_policy` answer. Every line that mentions the key must be the one line
-    `merge_policy: agent` or `merge_policy: owner` (the value may be quoted). ValueError else."""
-    lines = [line for line in re.split(r"\r\n|\r|\n", text) if "merge_policy" in line]
-    if len(lines) != 1:
-        raise ValueError(f"{ANSWERS_FILE} has {len(lines)} lines that name merge_policy, not exactly one")
-    match = POLICY_LINE.fullmatch(lines[0])
+    """The `merge_policy` answer. A candidate is a top-level line (column 0) whose key, quoted or not, is
+    `merge_policy`; exactly one must exist, and it must be `merge_policy: agent` or `merge_policy: owner` (the value
+    may be quoted). A top-level `?` complex key is refused. Values and indented lines may mention the word.
+    ValueError else."""
+    lines = re.split(r"\r\n|\r|\n", text)
+    if any(line == "?" or line.startswith(("? ", "?\t")) for line in lines):
+        raise ValueError(f"{ANSWERS_FILE} uses a complex key (`? `), which the guard does not read")
+    candidates = [line for line in lines if KEY_LINE.match(line)]
+    if len(candidates) != 1:
+        raise ValueError(f"{ANSWERS_FILE} has {len(candidates)} top-level merge_policy keys, not exactly one")
+    match = POLICY_LINE.fullmatch(candidates[0])
     if not match:
-        raise ValueError(f"the merge_policy line in {ANSWERS_FILE} is {lines[0]!r}, not "
+        raise ValueError(f"the merge_policy line in {ANSWERS_FILE} is {candidates[0]!r}, not "
                          "`merge_policy: agent` or `merge_policy: owner`")
     return match.group(1).strip("'\"")
+
+
+def ambiguous_patterns(sensitive_text: str) -> list[str]:
+    """Patterns the bash guard of the template repository and this guard could read differently."""
+    return [pattern for pattern in parse_patterns(sensitive_text) if AMBIGUOUS_TEXT in pattern]
 
 
 def _is_int(value) -> bool:
@@ -274,12 +304,14 @@ def pr_problem(pr) -> str | None:
     base, head = pr.get("base"), pr.get("head")
     if not (isinstance(pr.get("state"), str) and isinstance(pr.get("draft"), bool) and isinstance(pr.get("title"), str)
             and (pr.get("mergeable_state") is None or isinstance(pr.get("mergeable_state"), str))
+            and _is_int(pr.get("changed_files")) and pr["changed_files"] >= 0
             and isinstance(base, dict) and isinstance(base.get("ref"), str)
             and isinstance(head, dict) and isinstance(head.get("sha"), str) and isinstance(head.get("ref"), str)
             and (head.get("label") is None or isinstance(head.get("label"), str))
             and (head.get("repo") is None
                  or (isinstance(head.get("repo"), dict) and isinstance(head["repo"].get("full_name"), str)))):
-        return "the PR lacks a state, boolean draft, title, base ref, head sha, head ref or head repository"
+        return ("the PR lacks a state, boolean draft, title, changed_files count, base ref, head sha, head ref or "
+                "head repository")
     return None
 
 
@@ -359,6 +391,8 @@ class Guard:
         if argv in (["-h"], ["--help"]):
             self.say(__doc__.strip())
             return
+        granted = bool(argv) and argv[0] == OWNER_GRANTED
+        argv = argv[1:] if granted else argv
         if len(argv) != 3 or not re.fullmatch(r"[0-9]+", argv[0]):
             raise refuse(USAGE)
         number, expect, files_file = argv
@@ -392,7 +426,8 @@ class Guard:
             raise refuse("the repository does not delete head branches after a merge, so the guard could not verify "
                          "the merge: turn on Settings > General > Automatically delete head branches")
 
-        # The guard's own code must be the default branch's, so a pull request never runs or judges itself.
+        # Source consistency check: the files this process imported must be the default branch's. It runs after the
+        # import, so it detects a run from the wrong checkout; the fresh checkout and `-I` give the isolation.
         ref = self.read_json(f"the default branch {default}", "api", f"{api}/git/ref/heads/{quote(default, safe='/')}")
         default_sha = _obj(_obj(ref).get("object")).get("sha")
         if not isinstance(default_sha, str) or not SHA.fullmatch(default_sha):
@@ -409,7 +444,7 @@ class Guard:
             if mine != trusted:
                 raise refuse(f"{local} differs from {rel} on the default branch {default_sha[:7]}; run the guard "
                              "from a clean checkout of the default branch's head, not the item branch")
-        self.say(f"guard code: equal to the default branch {default_sha[:7]}")
+        self.say(f"guard source: consistent with the default branch {default_sha[:7]}")
 
         # 1. The PR. Refuse a closed or draft PR at once; poll only mergeable_state, which GitHub computes lazily.
         pr, mergeable = {}, "null"
@@ -442,6 +477,8 @@ class Guard:
 
         # 2. The changed files must be the reviewed ones. A newline in a name would split it into two lines.
         pages = self.read_json("the PR files", "api", "--paginate", f"{api}/pulls/{number}/files?per_page=100")
+        if not pages:
+            raise fail("cannot read the PR files: no page came back")
         files = []
         for page in pages:
             if not isinstance(page, list):
@@ -465,6 +502,9 @@ class Guard:
         if len(names) >= FILE_LIST_CAP:
             raise refuse(f"the PR changes {FILE_LIST_CAP} or more files; GitHub truncates the file list there, "
                          "so it cannot be reviewed this way")
+        if len(set(names)) != pr["changed_files"]:
+            raise refuse(f"GitHub listed {len(set(names))} distinct changed files, but the PR says it changes "
+                         f"{pr['changed_files']}; the file list is incomplete")
         self.say(f"files: {len(names)} reviewed")
 
         # 3. Policy and sensitive paths from the default branch's head commit, not from the PR or this checkout.
@@ -476,9 +516,15 @@ class Guard:
         except ValueError as exc:
             raise refuse(f"{exc} (default branch {default_sha[:7]})") from exc
         self.say(f"policy: merge_policy={policy} (default branch {default_sha[:7]})")
+        if policy == "owner" and not granted:
+            raise refuse(f"the trusted merge policy is owner: get the owner's grant for this merge first, then pass "
+                         f"{OWNER_GRANTED} to say you have it (the guard cannot check the grant)")
+        if policy == "agent" and granted:
+            raise refuse(f"{OWNER_GRANTED} was given, but the trusted merge policy is agent: no grant is involved, "
+                         "so drop the flag and check which policy you meant")
         if policy == "owner":
-            self.say("policy owner: this guard cannot verify the owner's grant. Run it only after the owner "
-                     "granted this merge in their own words; it checks the machine conditions, not the grant.")
+            self.say(f"policy owner: {OWNER_GRANTED} given. This guard cannot verify the owner's grant; it checks the "
+                     "machine conditions, not the grant.")
         sensitive_name, sensitive_text = None, None
         for name in DEFAULT_SENSITIVE:
             sensitive_text = self.read_trusted_text(api, name, default_sha)
@@ -489,6 +535,11 @@ class Guard:
             raise refuse(f"no sensitive-path list ({' or '.join(DEFAULT_SENSITIVE)}) on the default branch")
         if not parse_patterns(sensitive_text):
             raise refuse(f"the sensitive-path list {sensitive_name} on the default branch is empty")
+        ambiguous = ambiguous_patterns(sensitive_text)
+        if ambiguous:
+            raise refuse(f"the sensitive-path list {sensitive_name} has a pattern holding {AMBIGUOUS_TEXT} "
+                         f"({', '.join(ambiguous)}); the template repository's bash guard reads that text as `**`, "
+                         "so the floor would be ambiguous: rename the pattern")
         try:
             floor = tier_floor(files, sensitive_text)
         except ValueError as exc:
@@ -511,16 +562,21 @@ class Guard:
         if required != "completed success":
             raise refuse(f"{REQUIRED_CHECK} on the head is {required}, not completed success")
 
-        # 5. The reviewer's commit status on exactly this head.
-        status = self.read_json("the commit statuses", "api", f"{api}/commits/{head}/status?per_page=100")
-        if not isinstance(status, dict) or not isinstance(status.get("statuses"), list):
-            raise fail("cannot parse the commit statuses")
-        for item in status["statuses"]:
-            if not (isinstance(item, dict) and isinstance(item.get("context"), str) and isinstance(item.get("state"), str)
-                    and _is_int(item.get("id"))
-                    and (item.get("description") is None or isinstance(item.get("description"), str))):
-                raise fail(f"cannot parse the commit statuses: a status lacks a context, state or id: {str(item)[:200]}")
-        review = _latest([s for s in status["statuses"] if s["context"] == REVIEW_CONTEXT])
+        # 5. The reviewer's commit status on exactly this head: every status, paginated; the newest agent-review wins.
+        pages = self.read_json("the commit statuses", "api", "--paginate", f"{api}/commits/{head}/statuses?per_page=100")
+        if not pages:
+            raise fail("cannot read the commit statuses: no page came back")
+        statuses = []
+        for page in pages:
+            if not isinstance(page, list):
+                raise fail("cannot parse the commit statuses: a page is not a list")
+            for item in page:
+                if not (isinstance(item, dict) and isinstance(item.get("context"), str)
+                        and isinstance(item.get("state"), str) and _is_int(item.get("id"))
+                        and (item.get("description") is None or isinstance(item.get("description"), str))):
+                    raise fail(f"cannot parse the commit statuses: a status lacks a context, state or id: {str(item)[:200]}")
+                statuses.append(item)
+        review = _latest([item for item in statuses if item["context"] == REVIEW_CONTEXT])
         review_state = review["state"] if review else ""
         description = (review or {}).get("description") or ""
         if review_state != "success":
@@ -539,6 +595,19 @@ class Guard:
         # 6. mergeable_state, from the last PR read.
         if mergeable != "clean":
             raise refuse(f"mergeable_state is {mergeable}, not clean")
+
+        # Right before the write: the trusted revision and the PR must still be the ones every check above read.
+        ref = self.read_json(f"the default branch {default}", "api", f"{api}/git/ref/heads/{quote(default, safe='/')}")
+        now_sha = _obj(_obj(ref).get("object")).get("sha")
+        if now_sha != default_sha:
+            raise refuse(f"the default branch moved from {default_sha[:7]} to {str(now_sha)[:7]} during the checks; rerun the guard")
+        latest = self.read_json(f"PR #{number}", "api", f"{api}/pulls/{number}")
+        problem = pr_problem(latest)
+        if problem:
+            raise fail(f"cannot parse PR #{number}: {problem}")
+        if (latest["state"], latest["draft"], latest["base"]["ref"], latest["head"]["sha"]) != ("open", False, default, head):
+            raise refuse(f"PR #{number} changed during the checks (state {latest['state']}, base {latest['base']['ref']}, "
+                         f"head {latest['head']['sha'][:7]}); rerun the guard")
 
         # 7. Merge, pinned to the head, with the audit trailer.
         label = pr["head"].get("label") or f"{repo.split('/', 1)[0]}:{head_ref}"
@@ -629,13 +698,16 @@ class Guard:
             raise after_merge(f"PR #{number} does not read as merged after the merge call")
         if _obj(pr.get("base")).get("ref") != default:
             raise after_merge(f"PR #{number} was merged into {_obj(pr.get('base')).get('ref')!r}, not {default}")
-        if pr.get("merge_commit_sha") not in (None, merge_sha):
+        if pr.get("merge_commit_sha") != merge_sha:
             raise after_merge(f"PR #{number} names the merge commit {pr.get('merge_commit_sha')}, not {merge_sha}")
         commit = self.read_json("the merge commit", "api", f"{api}/commits/{merge_sha}")
         parents = commit.get("parents") if isinstance(commit, dict) else None
         if not isinstance(parents, list) or len(parents) != 2:
             raise after_merge(f"the merge commit has {len(parents) if isinstance(parents, list) else 'no'} parents, not 2")
-        if not isinstance(parents[1], dict) or parents[1].get("sha") != head:
+        if not all(isinstance(parent, dict) and isinstance(parent.get("sha"), str) and SHA.fullmatch(parent["sha"])
+                   for parent in parents):
+            raise after_merge("a parent of the merge commit has no valid sha")
+        if parents[1]["sha"] != head:
             raise after_merge(f"the merge commit's second parent is not the reviewed head {head}")
         self.say("merge commit parents: 2")
 
