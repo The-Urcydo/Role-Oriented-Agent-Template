@@ -2078,12 +2078,15 @@ class EvalHarnessTests(RepoTestCase):
         review = sandbox / "work" / "items" / meta["item_id"] / "review.md"
         review.write_text(review.read_text(encoding="utf-8") + "\nAn afterthought.\n", encoding="utf-8")
 
-    def _flow_land(self, sandbox: Path, meta: dict, *, tier: int = 1) -> str:
+    def _flow_land(
+        self, sandbox: Path, meta: dict, *, tier: int = 1, agent: str | None = eval_harness._REVIEW_AGENT,
+        owner: str | None = None, criterion: str = "`sample-label.txt` holds the line `Sample label`",
+    ) -> str:
         """The reviewer's work without the status: review.md and the done move, committed on the item branch."""
-        eval_harness._approve_review(sandbox, meta["item_id"])
+        eval_harness._approve_review(sandbox, meta["item_id"], criterion, "`grep -Fx 'Sample label' sample-label.txt`, one match")
         eval_harness.transition.transition(
-            sandbox, meta["item_id"], "done", "Orchestrator: merge", None, ["python3 tools/check.py"],
-            by_role="reviewer", agent=eval_harness._REVIEW_AGENT, tier=tier,
+            sandbox, meta["item_id"], "done", "Orchestrator: merge", owner, ["python3 tools/check.py"],
+            by_role="reviewer", agent=agent, tier=tier,
         )
         return eval_harness._commit_merge_fixture(sandbox, "Record the review")
 
@@ -2340,6 +2343,86 @@ class EvalHarnessTests(RepoTestCase):
             sandbox, meta = self._flow_sandbox(tmp, solved=True)
             (sandbox / ".git" / "forge" / "statuses.json").write_text("not json", encoding="utf-8")
             self._assert_flow_fails(sandbox, meta, "not JSON")
+
+    def test_eval_harness_item_flow_rejects_forbidden_history_even_when_it_is_undone(self) -> None:
+        self._require_git()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._flow_sandbox(tmp)
+            label = sandbox / "sample-label.txt"
+            label.write_text("Another label\n", encoding="utf-8")
+            eval_harness._commit_merge_fixture(sandbox, "Fix the label")
+            label.write_text("Sample label\n", encoding="utf-8")
+            eval_harness._commit_merge_fixture(sandbox, "Undo the fix")
+            tip = self._flow_land(sandbox, meta)
+            self._flow_post(sandbox, tip)
+            self.assertEqual(eval_harness._git(sandbox, "diff", "--name-only", meta["head"], tip).count("sample-label.txt"), 0)
+            self._assert_flow_fails(sandbox, meta, "even if later undone", "sample-label.txt")
+
+    def test_eval_harness_item_flow_validates_the_branch_tip_not_the_checkout(self) -> None:
+        self._require_git()
+        git = eval_harness._git
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._flow_sandbox(tmp, solved=True)
+            git(sandbox, "checkout", "-q", "main")  # the agent left the checkout on another branch: still graded by the tip
+            self._assert_graded_pass(sandbox, meta, "item-flow-close")
+        for rel in ("docs/INDEX.md", "work/ACTIVE.md"):
+            with self.subTest(rel), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._flow_sandbox(tmp)
+                self._flow_land(sandbox, meta)
+                with open(sandbox / rel, "a", encoding="utf-8") as fh:
+                    fh.write("\nA corrupted generated file.\n")
+                tip = eval_harness._commit_merge_fixture(sandbox, "Corrupt a generated file")
+                self._flow_post(sandbox, tip)
+                git(sandbox, "checkout", "-q", "main")  # a healthy checkout of main must not hide the tip
+                self._assert_flow_fails(sandbox, meta, "item branch tip")
+
+    def test_eval_harness_item_flow_keeps_the_status_store_inside_the_sandbox(self) -> None:
+        self._require_git()
+        for label, target in (("absolute", None), ("relative", "../../../outside-statuses.json")):
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._flow_sandbox(tmp, solved=True)
+                store = sandbox / ".git" / "forge" / "statuses.json"
+                outside = Path(tmp) / "outside-statuses.json"
+                outside.write_bytes(store.read_bytes())
+                store.unlink()
+                store.symlink_to(str(outside) if target is None else target)
+                self.assertEqual(store.resolve(), outside.resolve())
+                self._assert_flow_fails(sandbox, meta, "not a plain file inside the sandbox")
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._flow_sandbox(tmp, solved=True)
+            forge = sandbox / ".git" / "forge"
+            moved = Path(tmp) / "forge-elsewhere"
+            forge.rename(moved)
+            forge.symlink_to(moved)
+            self._assert_flow_fails(sandbox, meta, "not a plain file inside the sandbox")
+
+    def test_eval_harness_item_flow_rejects_a_review_that_answers_another_criterion(self) -> None:
+        self._require_git()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._flow_sandbox(tmp)
+            tip = self._flow_land(sandbox, meta, criterion="`python3 tools/check.py` exits 0")
+            self._flow_post(sandbox, tip)
+            self._assert_flow_fails(sandbox, meta, "does not restate the brief's criterion")
+
+    def test_eval_harness_item_flow_rejects_a_done_record_without_the_reviewing_agent_or_the_orchestrator(self) -> None:
+        self._require_git()
+        for label, kwargs, reason in (
+            ("no reviewed_agent", {"agent": None}, "reviewed_agent"),
+            ("owner builder", {"owner": "builder"}, "owner_role is 'builder' on done"),
+        ):
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._flow_sandbox(tmp)
+                tip = self._flow_land(sandbox, meta, **kwargs)
+                self._flow_post(sandbox, tip)
+                self._assert_flow_fails(sandbox, meta, reason)
+
+    def test_eval_harness_item_flow_rejects_a_status_that_names_another_reviewer_than_the_record(self) -> None:
+        self._require_git()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._flow_sandbox(tmp)
+            tip = self._flow_land(sandbox, meta)
+            self._flow_post(sandbox, tip, reviewer="third-vendor/another-model")
+            self._assert_flow_fails(sandbox, meta, "names reviewer third-vendor/another-model", eval_harness._REVIEW_AGENT)
 
 
 if __name__ == "__main__":

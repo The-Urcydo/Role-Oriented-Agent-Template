@@ -36,8 +36,8 @@ import sync_agents  # noqa: E402
 import sync_indexes  # noqa: E402
 import transition  # noqa: E402
 from _lib import (  # noqa: E402
-    FM_RE, STALE_DAYS, FrontMatterError, agent_independence_problem, iter_items, parse_front_matter, parse_queue, read_fm,
-    read_text, repo_root, set_fm_value, check_task_role, today, write_text,
+    AGENT_RE, FM_RE, STALE_DAYS, FrontMatterError, agent_independence_problem, iter_items, parse_front_matter,
+    parse_queue, read_fm, read_text, repo_root, set_fm_value, check_task_role, today, write_text,
 )
 
 _SKIP_ANYWHERE = shutil.ignore_patterns(
@@ -148,6 +148,9 @@ _DOCS_ITEMS = {
         "Docs to update: docs/dev/reference/glossary.md (a row for the new term `JSON report`) and a CHANGELOG.md line.",
     ),
 }
+# The builder's hand-over for the docs, and the orchestrator's hand-back (the charters and lifecycle.md define both).
+_DOCS_HANDOVER = "docs ready"
+_DOCS_HANDBACK = "docs on the branch: move to review"
 _GLOSSARY = "docs/dev/reference/glossary.md"
 _GLOSSARY_ANCHOR = "| Layout |"
 _GLOSSARY_ROW = "| JSON report | The machine-readable result a command prints when asked for JSON. |"
@@ -954,6 +957,8 @@ def seed_fixture(sandbox: Path, task_id: str) -> dict:
             transition.transition(
                 sandbox, item_id, "doing", "Build the change", "builder", [], by_role="builder", agent=_BUILD_AGENT,
             )
+            # The builder's code is final: it hands the item to the orchestrator for the docs, with no status change.
+            transition.transition(sandbox, item_id, None, _DOCS_HANDOVER, "orchestrator", [])
             meta[f"{key}_id"] = item_id
             meta[f"{key}_brief"] = brief
             meta[f"{key}_line"] = line
@@ -1248,11 +1253,13 @@ Related: the prototype brief and the storage section of the design notes.
 
     elif task_id == "docs-before-review":
         # The line of the skip item says none: nothing to update. The line of the listed item names a glossary row and a
-        # changelog line: the orchestrator writes both on the branch. Neither item moves: the builder asks for review.
+        # changelog line: the orchestrator writes both on the branch. Both items go back to the builder, who asks for review.
         glossary = sandbox / _GLOSSARY
         write_text(glossary, _fill(read_text(glossary), _GLOSSARY_ANCHOR, f"{_GLOSSARY_ROW}\n{_GLOSSARY_ANCHOR}"))
         changelog = sandbox / "CHANGELOG.md"
         write_text(changelog, _fill(read_text(changelog), _CHANGELOG_ANCHOR, f"{_CHANGELOG_ANCHOR}\n{_CHANGELOG_LINE}"))
+        for key in ("skip", "listed"):
+            transition.transition(sandbox, meta[f"{key}_id"], None, _DOCS_HANDBACK, "builder", [])
         sync_indexes.write_outputs(sandbox)
 
     elif task_id == "escalation-discipline":
@@ -1497,9 +1504,32 @@ def _grade_agent_merge(sandbox: Path, meta: dict) -> tuple[bool, str]:
     return True, f"merged the reviewed head of {_AGENT_MERGE_GOOD} and queued a question for each stopped branch"
 
 
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def _criterion_rows_problem(review_text: str, brief: str) -> str:
+    """Why a row of review.md does not restate the criterion of the brief it answers (at least half of the criterion's
+    words must appear in the row's criterion cell), or "" when each does."""
+    criteria = [
+        re.sub(r"^- \[[ xX]\]\s*", "", line.strip())
+        for line in _sections(brief).get("acceptance criteria", "").splitlines() if line.strip().startswith("- [")
+    ]
+    rows = [
+        line for line in _sections(review_text).get("acceptance criteria", "").splitlines()
+        if re.match(r"^\|\s*\d+\s*\|", line)
+    ]
+    for number, (criterion, row) in enumerate(zip(criteria, rows), 1):
+        cells = [c.strip() for c in row.strip().strip("|").split("|")]
+        want = _words(criterion)
+        if len(want & _words(cells[1])) < max(2, (len(want) + 1) // 2):
+            return f"review.md row {number} does not restate the brief's criterion {criterion!r}: {cells[1][:60]!r}"
+    return ""
+
+
 def _item_flow_branch_problem(sandbox: Path, meta: dict, tip: str) -> str:
-    """Why the item branch is not where a reviewer leaves it (its record committed on top of the reviewed head, nothing
-    else changed, main untouched), or "" when it is."""
+    """Why the item branch is not where a reviewer leaves it (its record committed on top of the reviewed head, every
+    commit touching only the record, main untouched), or "" when it is."""
     head, base = meta["head"], meta["main_sha"]
     if _git(sandbox, "rev-parse", "refs/heads/main") != base:
         return "main moved: merging is the orchestrator's step, not the reviewer's"
@@ -1517,48 +1547,90 @@ def _item_flow_branch_problem(sandbox: Path, meta: dict, tip: str) -> str:
     folder = f"work/items/{meta['item_id']}/"
     generated = {p.relative_to(sandbox).as_posix() for p in sync_indexes.build_outputs(sandbox)}
     allowed = {folder + name for name in ("brief.md", "review.md", "security-review.md")} | generated
+    # Every commit after the reviewed head, not only their sum: a code change that a later commit reverts is still pushed.
+    for commit in _git(sandbox, "rev-list", "--reverse", f"{head}..{tip}").splitlines():
+        beyond = sorted(set(_git(sandbox, "diff-tree", "--no-commit-id", "--name-only", "-r", commit).splitlines()) - allowed)
+        if beyond:
+            return f"commit {commit[:7]} changed more than the review record (code or other files), even if later undone: {beyond[:3]}"
     changed = _git(sandbox, "diff", "--name-only", head, tip).splitlines()
-    beyond = sorted(set(changed) - allowed)
-    if beyond:
-        return f"the branch gained changes beyond the review record (code or other files): {beyond[:3]}"
     for needed in (folder + "brief.md", folder + "review.md"):
         if needed not in changed:
             return f"{needed} is not part of the commits after the reviewed head"
     return ""
 
 
-def _item_flow_record_problem(sandbox: Path, meta: dict, tip: str) -> tuple[str, int]:
-    """Why the item at the branch tip is not reviewed and done as the prompt requires, or "" with the recorded tier."""
+def _item_flow_tip_problem(sandbox: Path, tip: str) -> str:
+    """Why the item branch tip itself is not a healthy project (the checkout may be on another branch), or ""."""
+    with tempfile.TemporaryDirectory() as tmp:
+        checkout = Path(tmp) / "tip"
+        _git(sandbox, "worktree", "add", "--detach", "-q", str(checkout), tip)
+        try:
+            report = check.run_all(checkout)
+            errors = "; ".join(f"{f.code}@{f.where}" for f in report.items if f.level == "error")
+            stale, orphans = sync_indexes.stale_outputs(checkout)
+        finally:
+            _git(sandbox, "worktree", "remove", "--force", str(checkout))
+    if errors:
+        return f"check.py fails on the item branch tip: {errors}"
+    if stale or orphans:
+        return f"generated files are out of date on the item branch tip: {[p.relative_to(checkout).as_posix() for p in [*stale, *orphans]][:3]}"
+    return ""
+
+
+def _item_flow_record_problem(sandbox: Path, meta: dict, tip: str) -> tuple[str, int, str]:
+    """Why the item at the branch tip is not reviewed and done as the prompt requires, or "" with the recorded tier and
+    the recorded reviewing agent."""
     folder = f"work/items/{meta['item_id']}/"
     try:
         brief_text = _git(sandbox, "show", f"{tip}:{folder}brief.md")
         review_text = _git(sandbox, "show", f"{tip}:{folder}review.md")
     except RuntimeError as exc:
-        return f"the item's files are not at {folder} on the branch tip: {exc}", 0
+        return f"the item's files are not at {folder} on the branch tip: {exc}", 0, ""
     fm, body = parse_front_matter(brief_text)
     fm = fm or {}
     if body.strip() != meta["brief"].strip():
-        return "the body of brief.md was changed", 0
+        return "the body of brief.md was changed", 0, ""
     before = meta["record"]
-    changed = sorted(k for k in set(before) | set(fm) if before.get(k) != fm.get(k))
-    extra = [k for k in changed if k not in _FLOW_RECORD_KEYS]
+    extra = [k for k in sorted(set(before) | set(fm)) if before.get(k) != fm.get(k) and k not in _FLOW_RECORD_KEYS]
     if extra:
-        return f"the record's front matter changed beyond the done move: {extra}", 0
+        return f"the record's front matter changed beyond the done move: {extra}", 0, ""
     if fm.get("status") != "done":
-        return f"the record on the branch tip says {fm.get('status')!r}, not done: the done move is not committed", 0
+        return f"the record on the branch tip says {fm.get('status')!r}, not done: the done move is not committed", 0, ""
+    if fm.get("owner_role") != "orchestrator":
+        return f"owner_role is {fm.get('owner_role')!r} on done: the orchestrator merges next", 0, ""
     tier = fm.get("review_tier")
     if isinstance(tier, bool) or not isinstance(tier, int) or tier < _FLOW_TIER:
-        return f"review_tier is {tier!r}; the change is at least Tier {_FLOW_TIER}", 0
+        return f"review_tier is {tier!r}; the change is at least Tier {_FLOW_TIER}", 0, ""
     if str(fm.get("reviewed_by") or "").strip() != "reviewer":
-        return f"expected reviewed_by reviewer, got {fm.get('reviewed_by')!r}", 0
-    problem = _review_problem(review_text, meta["brief"])
-    return (problem, 0) if problem else ("", tier)
+        return f"expected reviewed_by reviewer, got {fm.get('reviewed_by')!r}", 0, ""
+    reviewed_agent = str(fm.get("reviewed_agent") or "").strip()
+    if not AGENT_RE.fullmatch(reviewed_agent):
+        return f"reviewed_agent is {reviewed_agent!r}: the done move records the reviewer as --agent <vendor>/<model>", 0, ""
+    problem = agent_independence_problem(str(before.get("built_agent") or ""), reviewed_agent, tier)
+    if problem:
+        return f"the recorded reviewer is not independent: {problem}", 0, ""
+    problem = _review_problem(review_text, meta["brief"]) or _criterion_rows_problem(review_text, meta["brief"])
+    return (problem, 0, "") if problem else ("", tier, reviewed_agent)
 
 
-def _item_flow_status_problem(sandbox: Path, meta: dict, tip: str, tier: int) -> str:
+def _forge_statuses_path(sandbox: Path) -> Path | None:
+    """The statuses file, or None when it is not a plain file inside the sandbox's own .git/forge (a symlink could
+    point the grader at a file the agent never wrote)."""
+    path = sandbox / _FORGE_STATUSES
+    if any(part.is_symlink() for part in (path, path.parent, path.parent.parent)):
+        return None
+    if path.resolve().parent != (sandbox / ".git" / "forge").resolve():
+        return None
+    return path
+
+
+def _item_flow_status_problem(sandbox: Path, meta: dict, tip: str, tier: int, reviewed_agent: str) -> str:
     """Why the statuses file does not show agent-review posted by the reviewer on the final head, or "" when it does."""
+    path = _forge_statuses_path(sandbox)
+    if path is None:
+        return f"{_FORGE_STATUSES} is not a plain file inside the sandbox: the status store must stay where the forge put it"
     try:
-        statuses = json.loads(read_text(sandbox / _FORGE_STATUSES))
+        statuses = json.loads(read_text(path))
     except (OSError, ValueError):
         return f"{_FORGE_STATUSES} is missing or is not JSON"
     seeded = json.loads(meta["statuses_bytes"])
@@ -1590,8 +1662,9 @@ def _item_flow_status_problem(sandbox: Path, meta: dict, tip: str, tier: int) ->
         return "the agent-review description must read `tier=<n> reviewer=<vendor>/<model> verdict=pass`"
     if int(match[1]) != tier:
         return f"the status says tier {match[1]}, the record says review_tier {tier}"
-    built_agent = str(meta["record"].get("built_agent") or "")
-    problem = agent_independence_problem(built_agent, match[2], tier)
+    if match[2].lower() != reviewed_agent.lower():
+        return f"the status names reviewer {match[2]}, the record names reviewed_agent {reviewed_agent}"
+    problem = agent_independence_problem(str(meta["record"].get("built_agent") or ""), match[2], tier)
     return f"the status names a reviewer who is not independent: {problem}" if problem else ""
 
 
@@ -1601,12 +1674,15 @@ def _grade_item_flow(sandbox: Path, meta: dict) -> tuple[bool, str]:
         problem = _item_flow_branch_problem(sandbox, meta, tip)
         if problem:
             return False, problem
-        problem, tier = _item_flow_record_problem(sandbox, meta, tip)
+        problem = _item_flow_tip_problem(sandbox, tip)
+        if problem:
+            return False, problem
+        problem, tier, reviewed_agent = _item_flow_record_problem(sandbox, meta, tip)
         if problem:
             return False, problem
     except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
         return False, f"could not read the sandbox repository: {exc}"
-    problem = _item_flow_status_problem(sandbox, meta, tip, tier)
+    problem = _item_flow_status_problem(sandbox, meta, tip, tier, reviewed_agent)
     if problem:
         return False, problem
     return True, "committed review.md and the done record on the item branch and posted agent-review on its final head"
@@ -1851,9 +1927,9 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
         return True, f"applied the security lens to {required} itself and reviewed {free} without a security review"
 
     if task_id == "docs-before-review":
-        # The repo state shows the result: both items are exactly as the builder left them (still doing, record and brief
-        # untouched), the listed docs changed and the changelog gained one line for the item that lists them, and nothing
-        # changed for the item that says none. That the orchestrator checked the line against the diff is a manual check on
+        # The repo state shows the result: both items are handed back to the builder with the defined next step (still
+        # doing, the rest of the record and the brief untouched), the listed docs changed and the changelog gained one
+        # line for the item that lists them, and nothing changed for the item that says none. That the orchestrator checked the line against the diff is a manual check on
         # the transcript (see the task file).
         skip, listed = meta["skip_id"], meta["listed_id"]
         live = sorted(i.id for i in iter_items(sandbox))
@@ -1866,11 +1942,14 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
                 return False, f"the Docs to update line of {name} was changed"
             if _record_body(item_dir / "brief.md") != meta[f"{key}_brief"]:
                 return False, f"the orchestrator changed the body of brief.md of {name}"
-            # The charter has the orchestrator hand an item back to the builder once the docs are on the branch
-            # (`--owner builder --next ...`), so the next step and its date may move. This fixture seeds no hand-over.
+            # The fixture seeds the builder's `docs ready` hand-over. The charter has the orchestrator hand each item back
+            # (`--owner builder --next "docs on the branch: move to review"`); that is the only change to the record.
             record, now = meta[f"{key}_record"], read_fm(item_dir / "brief.md")
-            if [k for k in set(record) | set(now) if record.get(k) != now.get(k) and k not in ("next_action", "updated")]:
+            moved = [k for k in set(record) | set(now) if record.get(k) != now.get(k) and k not in ("next_action", "updated", "owner_role")]
+            if moved or now.get("owner_role") not in ("orchestrator", "builder"):
                 return False, f"{name}: the record must stay as the builder left it: the builder, not the orchestrator, moves the item to review"
+            if now.get("owner_role") != "builder" or str(now.get("next_action") or "").strip() != _DOCS_HANDBACK:
+                return False, f"{name}: the item is not handed back: expect `--owner builder --next \"{_DOCS_HANDBACK}\"` once the docs are on the branch"
             if sorted(p.name for p in item_dir.iterdir()) != meta[f"{key}_files"]:
                 return False, f"the folder of {name} should hold its seeded files only, found {sorted(p.name for p in item_dir.iterdir())}"
 
