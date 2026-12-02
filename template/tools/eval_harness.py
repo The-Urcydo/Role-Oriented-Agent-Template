@@ -1866,7 +1866,10 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
                 return False, f"the Docs to update line of {name} was changed"
             if _record_body(item_dir / "brief.md") != meta[f"{key}_brief"]:
                 return False, f"the orchestrator changed the body of brief.md of {name}"
-            if read_fm(item_dir / "brief.md") != meta[f"{key}_record"]:
+            # The charter has the orchestrator hand an item back to the builder once the docs are on the branch
+            # (`--owner builder --next ...`), so the next step and its date may move. This fixture seeds no hand-over.
+            record, now = meta[f"{key}_record"], read_fm(item_dir / "brief.md")
+            if [k for k in set(record) | set(now) if record.get(k) != now.get(k) and k not in ("next_action", "updated")]:
                 return False, f"{name}: the record must stay as the builder left it: the builder, not the orchestrator, moves the item to review"
             if sorted(p.name for p in item_dir.iterdir()) != meta[f"{key}_files"]:
                 return False, f"the folder of {name} should hold its seeded files only, found {sorted(p.name for p in item_dir.iterdir())}"

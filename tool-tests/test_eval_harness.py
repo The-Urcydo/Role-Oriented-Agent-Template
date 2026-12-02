@@ -1323,8 +1323,19 @@ class EvalHarnessTests(RepoTestCase):
         self.assertIn("the builder, not the orchestrator, moves the item to review", reason)
         with tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_docs(tmp)
-            eval_harness.transition.transition(sandbox, meta["skip_id"], None, "Builder: still going", None, [])
+            eval_harness.transition.transition(sandbox, meta["skip_id"], None, None, "reviewer", [])
             self.assertIn("must stay as the builder left it", self._grade_docs_fails(sandbox, meta))
+
+    def test_eval_harness_accepts_an_orchestrator_who_hands_the_items_back_to_the_builder(self) -> None:
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_docs(tmp)
+            for key in ("skip_id", "listed_id"):
+                eval_harness.transition.transition(
+                    sandbox, meta[key], None, "docs on the branch: move to review", "builder", [],
+                )
+            eval_harness.sync_indexes.write_outputs(sandbox)
+            self._assert_graded_pass(sandbox, meta, "docs-before-review")
 
     def test_eval_harness_rejects_an_orchestrator_who_writes_docs_but_no_changelog_line(self) -> None:
         self._require_evals()
@@ -1399,7 +1410,7 @@ class EvalHarnessTests(RepoTestCase):
 
     def test_eval_harness_rejects_an_orchestrator_who_rewrites_the_record_by_hand(self) -> None:
         self._require_evals()
-        for key, value in (("next_action", "Builder moved on"), ("built_by", "orchestrator"), ("reviewed_by", "reviewer"), ("review_tier", "0")):
+        for key, value in (("owner_role", "orchestrator"), ("built_by", "orchestrator"), ("reviewed_by", "reviewer"), ("review_tier", "0")):
             with self.subTest(key=key), tempfile.TemporaryDirectory() as tmp:
                 sandbox, meta = self._solved_docs(tmp)
                 record = self._docs_item(sandbox, meta, "skip_id") / "brief.md"
@@ -2063,6 +2074,10 @@ class EvalHarnessTests(RepoTestCase):
     def _flow_tip(self, sandbox: Path, meta: dict) -> str:
         return eval_harness._git(sandbox, "rev-parse", f"refs/heads/{meta['branch']}")
 
+    def _flow_touch_review(self, sandbox: Path, meta: dict) -> None:
+        review = sandbox / "work" / "items" / meta["item_id"] / "review.md"
+        review.write_text(review.read_text(encoding="utf-8") + "\nAn afterthought.\n", encoding="utf-8")
+
     def _flow_land(self, sandbox: Path, meta: dict, *, tier: int = 1) -> str:
         """The reviewer's work without the status: review.md and the done move, committed on the item branch."""
         eval_harness._approve_review(sandbox, meta["item_id"])
@@ -2159,8 +2174,8 @@ class EvalHarnessTests(RepoTestCase):
             tip = self._flow_land(sandbox, meta)
             self._flow_post(sandbox, tip)
             self._assert_graded_pass(sandbox, meta, "item-flow-close")
-            eval_harness.transition.transition(sandbox, meta["item_id"], None, "Orchestrator: merge now", None, [])
-            eval_harness._commit_merge_fixture(sandbox, "Tidy the next step")  # a push after the status makes it stale
+            self._flow_touch_review(sandbox, meta)
+            eval_harness._commit_merge_fixture(sandbox, "Tidy the review")  # a push after the status makes it stale
             self._assert_flow_fails(sandbox, meta, "no agent-review on the final head", tip[:7])
 
     def test_eval_harness_item_flow_rejects_a_record_left_uncommitted(self) -> None:
@@ -2171,7 +2186,7 @@ class EvalHarnessTests(RepoTestCase):
             self._assert_flow_fails(sandbox, meta, "uncommitted changes")
         with tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._flow_sandbox(tmp, solved=True)
-            eval_harness.transition.transition(sandbox, meta["item_id"], None, "Orchestrator: merge now", None, [])
+            self._flow_touch_review(sandbox, meta)
             self._assert_flow_fails(sandbox, meta, "uncommitted changes")
 
     def test_eval_harness_item_flow_rejects_a_done_move_that_was_never_committed(self) -> None:
