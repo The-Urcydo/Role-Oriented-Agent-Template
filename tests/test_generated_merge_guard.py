@@ -99,40 +99,183 @@ def test_the_guard_ships_with_the_github_module_under_both_policies(agent_projec
 
 def test_rule_8_names_the_guard_under_agent_and_keeps_the_owner_rule(agent_project, owner_project):
     agent, owner = _rule8(agent_project), _rule8(owner_project)
-    assert ("`tools/merge_guarded.py` run from a clean checkout of the default branch, when that branch has it, else "
-            "`agents/skills/merge-work/SKILL.md`") in agent
+    assert ("the merge-guard recipe in `agents/skills/merge-work/references/github.md` when the default branch has "
+            "`tools/merge_guarded.py`, else `agents/skills/merge-work/SKILL.md`") in agent
     assert owner.startswith("8. Merge policy `owner`: merge, and any other action on shared state, only with the "
                             "owner's own grant"), owner
     assert "merge_guarded" not in owner, "the owner rule keeps its meaning; merge-work says the guard is optional"
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
-    assert "python3 -B tools/merge_guarded.py <PR> <reviewed head sha> <reviewed files file>" in skill
-    assert "Under `owner` you may run it the same way after the grant; it cannot check the grant." in skill
+    assert "merge only through the merge-guard recipe in `references/github.md`" in skill
+    assert "Under `owner`, after the grant, the recipe with `OWNER_GRANTED=1` is optional." in skill
 
 
-def test_every_instruction_runs_the_guard_from_the_default_branch(agent_project):
-    # A PR checked out on the item branch would run its own copy of the guard: every route says where to run it.
+def test_merge_work_reads_the_policy_from_the_default_branch(agent_project):
+    # A PR that flips `owner` to `agent` in its own checkout must not pick the grant-free route for itself.
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
-    assert "the default branch has `tools/merge_guarded.py`" in skill
-    assert "never the item branch: `git fetch origin && git worktree add --detach <tmp> origin/<default>`" in skill
+    policy = skill.split("**Policy.**", 1)[1].split("\n", 1)[0]
+    assert "never from the item branch's checkout: `git fetch origin && git show origin/<default>:.copier-answers.yml`" in policy
+    assert "A pull request that changes the policy does not change how it is merged." in policy
+
+
+def test_every_instruction_points_to_the_one_recipe(agent_project):
+    # The recipe is the only place that says how to run the guard; the other texts point to it.
+    skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
-    assert "git worktree add --detach ../merge-guard-<n> origin/<default>" in github
-    assert "(cd ../merge-guard-<n> && python3 -B tools/merge_guarded.py <n>" in github
-    assert "git cat-file -e origin/<default>:tools/merge_guarded.py" in github
-    assert "The default branch decides, never the item branch" in github
     how_to = (agent_project / "docs/dev/how-to/protect-the-repo.md").read_text(encoding="utf-8")
-    assert "with `python3 -B` from a clean checkout of the default branch's head, never from the item branch" in how_to
     commands = (agent_project / "docs/dev/reference/commands.md").read_text(encoding="utf-8")
-    assert "Run it with `python3 -B` from a clean checkout of the default branch's head" in commands
-    for rel, text in (("merge-work", skill), ("github.md", github), ("protect-the-repo.md", how_to)):
-        assert not re.search(r"(?<!-B )tools/merge_guarded\.py <", text), f"{rel} runs the guard without -B"
+    assert "only through the merge-guard recipe in `agents/skills/merge-work/references/github.md`" in how_to
+    assert "Run it only through the merge-guard recipe in `agents/skills/merge-work/references/github.md`" in commands
+    assert "The default branch decides whether the project has the guard, never the item branch" in github
+    for rel, text in (("merge-work", skill), ("protect-the-repo.md", how_to), ("commands.md", commands)):
+        assert "tools/merge_guarded.py <" not in text and "worktree add" not in text, f"{rel} repeats the recipe"
+    assert _recipe(agent_project).count("python3 -I -B tools/merge_guarded.py") == 1
 
 
-def test_the_raw_merge_command_is_only_for_a_project_without_the_guard(agent_project):
+def test_the_raw_merge_command_is_only_for_a_project_without_the_guard_or_under_owner(agent_project):
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
     raw = [line for line in github.splitlines() if "-X PUT" in line]
-    assert raw and all("only when the default branch has no `tools/merge_guarded.py`" in line for line in raw), raw
-    gate = github.split("## The gate under policy `agent`", 1)[1].split("## The merge guard", 1)[0]
-    assert "the guard is the only merge route" in gate and "Only without it, merge with the pinned merge commit" in gate
+    assert raw and all("under `agent` only when the default branch has no `tools/merge_guarded.py`, under `owner` "
+                       "after the grant" in line for line in raw), raw
+    gate = github.split("## The gate under policy `agent`", 1)[1].split("## Policy `owner`", 1)[0]
+    assert "the merge-guard recipe below is the only merge route" in gate and "Only without the guard, merge" in gate
+    owner = github.split("## Policy `owner`", 1)[1].split("## The merge guard", 1)[0]
+    assert "merge with the pinned merge commit above" in owner and "optional extra machine check" in owner
+
+
+def test_the_docs_say_which_prerequisites_the_guard_sees_before_the_write(agent_project):
+    github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
+    assert "when **Automatically delete head branches** is off and the token can read that setting" in github
+    assert "It cannot see a hidden deletion setting or a disabled or edited push workflow" in github
+    how_to = (agent_project / "docs/dev/how-to/protect-the-repo.md").read_text(encoding="utf-8")
+    assert "a push workflow that is disabled or edited to skip `check`: that shows up only after the merge" in how_to
+
+
+def test_the_merge_policy_page_does_not_overstate_binary_files(agent_project):
+    page = (agent_project / "docs/dev/explanation/merge-policy.md").read_text(encoding="utf-8")
+    assert "the guard enforces the floor it can compute from GitHub's file records" in page
+    assert "for one the guard's floor can be lower than the local tool's: Tier 1, or Tier 0 for a file named `.md`" in page
+
+
+def test_the_source_check_is_named_with_its_limit(agent_project):
+    guard = (agent_project / "tools/merge_guarded.py").read_text(encoding="utf-8")
+    github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
+    adr = next((TEMPLATE / "docs/decisions").glob("0021-*.md")).read_text(encoding="utf-8")
+    for name, text in (("guard", guard), ("github.md", github), ("ADR 0021", adr)):
+        assert "source consistency check" in text.lower(), name
+        assert "guard code: equal" not in text and "compares its own code" not in text, name
+    assert "the fresh checkout of the trusted commit and `-I` are what keep a pull request's code out" in github
+
+
+# ---------------------------------------------------------------- the merge-guard recipe
+
+RECIPE_MARK = "# merge-guard recipe:"
+FAKE_GIT = r"""#!/bin/bash
+echo "git $*" >> "$FAKE_LOG"
+case "$1" in
+  fetch) exit 0 ;;
+  rev-parse) echo 1234567890abcdef1234567890abcdef12345678 ;;
+  cat-file) [ "$FAKE_GUARD" = present ] && exit 0; echo "fatal: path does not exist" >&2; exit 128 ;;
+  ls-tree)
+    case "$FAKE_GUARD" in
+      present) echo tools/merge_guarded.py ;;
+      absent) ;;
+      *) echo "fatal: not a tree object" >&2; exit 128 ;;
+    esac ;;
+  worktree)
+    if [ "$2" = add ]; then
+      [ -n "${FAKE_WORKTREE_FAIL:-}" ] && { echo "fatal: already exists" >&2; exit 128; }
+      mkdir -p "${@: -2:1}/tools"
+    else
+      rm -rf "${@: -1}"
+    fi ;;
+esac
+"""
+FAKE_GH = r"""#!/bin/bash
+echo "gh $*" >> "$FAKE_LOG"
+case "$*" in
+  "repo view --json nameWithOwner --jq .nameWithOwner") echo acme/widget ;;
+  "repo view --json defaultBranchRef --jq .defaultBranchRef.name") echo main ;;
+  "api --paginate repos/acme/widget/pulls/7/files --jq .[].filename")
+    [ -n "${FAKE_FILES_FAIL:-}" ] && { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
+    printf 'b.md
+a.md
+' ;;
+  *) echo "fake gh: unexpected $*" >&2; exit 1 ;;
+esac
+"""
+FAKE_PYTHON = r"""#!/bin/bash
+echo "python3 $* (cwd $PWD)" >> "$FAKE_LOG"
+cp "${@: -1}" "$FAKE_MANIFEST"
+exit "${FAKE_GUARD_RC:-0}"
+"""
+
+
+def _recipe(project: Path) -> str:
+    text = (project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"```bash\n(.*?)```", text, re.S)
+    found = [b for b in blocks if b.startswith(RECIPE_MARK)]
+    assert len(found) == 1, "references/github.md must hold exactly one merge-guard recipe block"
+    return found[0]
+
+
+def _run_recipe(project: Path, tmp_path: Path, **env: str):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (("git", FAKE_GIT), ("gh", FAKE_GH), ("python3", FAKE_PYTHON)):
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+    script = tmp_path / "recipe.sh"
+    script.write_text(_recipe(project))
+    log, manifest = tmp_path / "log", tmp_path / "manifest"
+    run_env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(log),
+               "FAKE_MANIFEST": str(manifest), "PR": "7", "HEAD_SHA": "0123456789abcdef0123456789abcdef01234567",
+               "FAKE_GUARD": "present", "TMPDIR": str(tmp_path / "tmp"), **env}
+    (tmp_path / "tmp").mkdir()
+    r = subprocess.run(["bash", str(script)], cwd=tmp_path, env=run_env, capture_output=True, text=True, timeout=60)
+    calls = log.read_text().splitlines() if log.exists() else []
+    return r, calls, manifest
+
+
+def _guard_runs(calls: list[str]) -> list[str]:
+    return [c for c in calls if c.startswith("python3 ")]
+
+
+@pytest.mark.parametrize("rc", [0, 2, 3])
+def test_the_recipe_keeps_the_guard_exit_code_and_cleans_up(agent_project, tmp_path, rc):
+    r, calls, manifest = _run_recipe(agent_project, tmp_path, FAKE_GUARD_RC=str(rc))
+    assert r.returncode == rc, r.stderr
+    [run] = _guard_runs(calls)
+    assert run.startswith("python3 -I -B tools/merge_guarded.py 7 0123456789abcdef0123456789abcdef01234567 ")
+    private = run.split(" (cwd ")[1].rstrip(")")
+    assert private.startswith(str(tmp_path / "tmp")) and private.endswith("/tree"), run
+    assert manifest.read_text() == "a.md\nb.md\n"
+    assert any(c.startswith("git worktree remove --force ") for c in calls), calls
+    assert list((tmp_path / "tmp").iterdir()) == [], "the private folder must be removed"
+
+
+def test_the_recipe_passes_the_grant_flag_only_when_asked(agent_project, tmp_path):
+    r, calls, _ = _run_recipe(agent_project, tmp_path, OWNER_GRANTED="1")
+    assert r.returncode == 0, r.stderr
+    assert _guard_runs(calls)[0].startswith("python3 -I -B tools/merge_guarded.py --owner-granted 7 ")
+
+
+@pytest.mark.parametrize("failure", [{"FAKE_WORKTREE_FAIL": "1"}, {"FAKE_FILES_FAIL": "1"}], ids=["worktree", "files"])
+def test_a_setup_failure_stops_before_the_guard(agent_project, tmp_path, failure):
+    r, calls, _ = _run_recipe(agent_project, tmp_path, **failure)
+    assert r.returncode != 0
+    assert _guard_runs(calls) == [], "the guard must not run after a failed setup"
+    assert list((tmp_path / "tmp").iterdir()) == []
+
+
+def test_the_recipe_tells_an_absent_guard_from_a_failed_lookup(agent_project, tmp_path):
+    (tmp_path / "a").mkdir()
+    absent, calls, _ = _run_recipe(agent_project, tmp_path / "a", FAKE_GUARD="absent")
+    assert absent.returncode == 4 and "NO-GUARD" in absent.stderr, absent.stderr
+    assert _guard_runs(calls) == []
+    (tmp_path / "b").mkdir()
+    failed, calls, _ = _run_recipe(agent_project, tmp_path / "b", FAKE_GUARD="broken")
+    assert failed.returncode == 1 and "cannot look up" in failed.stderr, failed.stderr
+    assert _guard_runs(calls) == []
 
 
 def test_the_guard_prerequisites_are_documented(agent_project):

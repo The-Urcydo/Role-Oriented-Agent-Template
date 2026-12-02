@@ -8,7 +8,7 @@ Read this when the project is on GitHub. Nothing here is required elsewhere. `gh
 - State, base, head, origin and mergeability: `gh api repos/<o>/<r>/pulls/<n> --jq '{state, draft, base: .base.ref, head: .head.sha, fork: ((.head.repo.full_name // "") != .base.repo.full_name), mergeable_state}'`. `clean` can merge; `behind`, `blocked`, `dirty` and `unstable` cannot yet. `fork: true` means a pull request from a fork.
 - Checks on that head commit: `gh api repos/<o>/<r>/commits/<sha>/check-runs --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv'`, and commit statuses: `gh api repos/<o>/<r>/commits/<sha>/status --jq '.statuses[] | [.context, .state, .description] | @tsv'`. The `<sha>` must be the PR's current head.
 - Record the owner's grant on the PR (policy `owner`): `gh api repos/<o>/<r>/issues/<n>/comments -F body=@file`
-- Merge commit, only when the default branch has no `tools/merge_guarded.py`: `gh api -X PUT repos/<o>/<r>/pulls/<n>/merge -f merge_method=merge -f sha=<head sha>`. With `sha` set to the head you checked, GitHub refuses the merge if the branch moved after your checks.
+- Merge commit, under `agent` only when the default branch has no `tools/merge_guarded.py`, under `owner` after the grant: `gh api -X PUT repos/<o>/<r>/pulls/<n>/merge -f merge_method=merge -f sha=<head sha>`. With `sha` set to the head you checked, GitHub refuses the merge if the branch moved after your checks.
 
 ## The gate under policy `agent`
 
@@ -19,24 +19,55 @@ Right before step 8, read the live pull request and the head's checks and status
 - every check run is completed with `success`, `neutral` or `skipped`;
 - the `agent-review` status on that head is `success`, its description names a tier (`tier=<n>`) and a reviewer, and the tier is not below the floor from `python3 tools/review_tier.py --base origin/main`.
 
-Anything else: stop (step 7). When the default branch has `tools/merge_guarded.py`, the guard is the only merge route: use the next section, never the merge command above. Only without it, merge with the pinned merge commit above, and read the pull request again to see that it merged.
+Anything else: stop (step 7). Under `agent`, when the default branch has `tools/merge_guarded.py`, the merge-guard recipe below is the only merge route, never the merge command above. Only without the guard, merge with the pinned merge commit above, and read the pull request again to see that it merged.
+
+## Policy `owner`
+
+After the owner's grant and steps 2 to 6, merge with the pinned merge commit above. Running the merge-guard recipe with `OWNER_GRANTED=1` is an optional extra machine check: the guard refuses under a trusted `owner` policy unless it is told the grant exists, and it cannot check the grant itself.
 
 ## The merge guard
 
-With the `github` module the project has `tools/merge_guarded.py`. It checks the list above from GitHub itself, plus `check` completed `success`, and reads `merge_policy` and the sensitive-path list from the default branch's head commit, never from the pull request or your checkout. Then it merges with a merge commit pinned to the head, ending the message with `Merged-under: merge_policy=<policy>`, and verifies the result. It runs the same conditions under both policies; under `owner` it cannot see the grant, so run it only after the grant.
+With the `github` module the project has `tools/merge_guarded.py`. It checks the gate above from GitHub itself, plus `check` completed `success`, and reads `merge_policy` and the sensitive-path list from the default branch's head commit, never from the pull request or your checkout. Right before the merge it reads the default branch and the pull request again. Then it merges with a merge commit pinned to the head, ending the message with `Merged-under: merge_policy=<policy>`, and verifies the result.
 
-- Does the project have it? `git fetch origin && git cat-file -e origin/<default>:tools/merge_guarded.py` exits 0 when it does. The default branch decides, never the item branch: a pull request that adds, edits or removes the guard does not change how it is merged.
-- Reviewed files: `gh api --paginate repos/<o>/<r>/pulls/<n>/files --jq '.[].filename' | sort > /tmp/reviewed-files.txt`, taken when the reviewer reviewed. Keep it outside the checkout.
-- Run it from a clean checkout of the default branch's head, never from the item branch. The guard compares its own code with that head and refuses if they differ, so a pull request cannot change the code that judges it. `-B` keeps Python from writing bytecode into the checkout:
+The default branch decides whether the project has the guard, never the item branch: a pull request that adds, edits or removes it does not change how it is merged. Run the guard only through this recipe. It makes a fresh private folder, checks out the fetched default-branch commit there, writes the file list into that folder, runs the guard with `python3 -I -B` (no `PYTHONPATH`, user site or current folder; no bytecode), removes the folder and exits with the guard's own exit code. Set `PR` and `HEAD_SHA` (the head the reviewer reviewed); under `owner`, after the grant, also `OWNER_GRANTED=1`. Run it with `bash` from your clone:
 
-  ```
-  git fetch origin
-  git worktree add --detach ../merge-guard-<n> origin/<default>
-  (cd ../merge-guard-<n> && python3 -B tools/merge_guarded.py <n> <reviewed head sha> /tmp/reviewed-files.txt)
-  git worktree remove ../merge-guard-<n>
-  ```
-- Before the first run, the owner turns on **Automatically delete head branches** and keeps push CI on the default branch (`docs/dev/how-to/protect-the-repo.md`); otherwise the guard refuses before it merges.
-- Exit 0: merged; the merge commit has two parents, the branch is deleted and `check` is green on the merge commit. Exit 2: refused, nothing merged; the `REFUSE:` line says why: stop (step 7). Exit 1: a read or call failed; read the pull request before retrying, because a failed merge call may still have merged. Exit 3: merged, but a post-merge check failed; do not retry: check the branch and the default branch's CI by hand and tell the owner.
+```bash
+# merge-guard recipe: set PR and HEAD_SHA (and OWNER_GRANTED=1 under owner, after the grant).
+set -euo pipefail
+: "${PR:?set PR to the pull request number}" "${HEAD_SHA:?set HEAD_SHA to the reviewed head sha}"
+repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+default=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)
+git fetch --quiet origin "$default"
+base=$(git rev-parse --verify "refs/remotes/origin/$default^{commit}")
+if git cat-file -e "$base:tools/merge_guarded.py" 2>/dev/null; then
+  :
+elif listing=$(git ls-tree --name-only "$base" -- tools/merge_guarded.py) && [ -z "$listing" ]; then
+  echo "NO-GUARD: origin/$default has no tools/merge_guarded.py; merge through merge-work instead" >&2
+  exit 4
+else
+  echo "ERROR: cannot look up tools/merge_guarded.py at origin/$default" >&2
+  exit 1
+fi
+dir=$(mktemp -d "${TMPDIR:-/tmp}/merge-guard.XXXXXX")
+cleanup() { git worktree remove --force "$dir/tree" >/dev/null 2>&1 || true; rm -rf "$dir"; }
+trap cleanup EXIT
+git worktree add --quiet --detach "$dir/tree" "$base"
+gh api --paginate "repos/$repo/pulls/$PR/files" --jq '.[].filename' | sort > "$dir/reviewed-files.txt"
+rc=0
+(cd "$dir/tree" && python3 -I -B tools/merge_guarded.py ${OWNER_GRANTED:+--owner-granted} \
+  "$PR" "$HEAD_SHA" "$dir/reviewed-files.txt") || rc=$?
+trap - EXIT
+cleanup
+exit "$rc"
+```
+
+- Exit 0: merged; the PR reads merged into the default branch, the merge commit has two parents, the branch is deleted and `check` is green on the merge commit.
+- Exit 2: refused, nothing merged; the `REFUSE:` line says why: stop (step 7). If it says something moved during the checks, run the recipe again.
+- Exit 1: the setup or a read failed (for the guard: a read or call failed before the merge); read the pull request before retrying, because a failed merge call may still have merged.
+- Exit 3: the merge call went through, but a check after it failed or a response was unexpected. Do not retry: check the branch and the default branch's CI by hand and tell the owner.
+- Exit 4: the default branch has no guard: under `agent`, merge through `merge-work` as without the `github` module.
+- Prerequisites: the guard refuses before it merges when the default branch is not `main` (the shipped workflow runs push CI only there), and when **Automatically delete head branches** is off and the token can read that setting. It cannot see a hidden deletion setting or a disabled or edited push workflow: those show up only after the merge, as exit 3 (`docs/dev/how-to/protect-the-repo.md`).
+- Source consistency check: the guard compares its own file, `review_tier.py` and `_lib.py` with the default branch's head and refuses if they differ. It runs after Python imported them, so it detects a run from the wrong checkout; the fresh checkout of the trusted commit and `-I` are what keep a pull request's code out.
 - It never approves, never posts a status and never reads a secret. It cannot tell who posted `agent-review`, and it cannot see the owner's grant.
 
 ## Make the gate real (for the owner)
