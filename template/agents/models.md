@@ -2,12 +2,12 @@
 title: Model mapping
 type: reference
 status: active
-summary: The default model, effort and start method for each agent slot, described by capability, for the advisor skill and the agents it spawns.
+summary: The default model, effort and start method for each agent slot, described by capability, for the `advisor-partner` skill and the agents it spawns.
 owner_role: advisor
 ---
 # Model mapping
 
-Which model each agent slot uses. Lookup order: the owner's personal `~/.agents/models.md` if it exists, otherwise this file, otherwise judge by the model tiers in `skills/advisor/references/models.md`, which also gives each slot's minimum tier. This default names no model: replace the Model column with real names here, or copy this table to `~/.agents/models.md` to change models in every project. If a slot's model is below its minimum tier, use a stronger one and say so in the report.
+Which model each agent slot uses. Lookup order: the owner's personal `~/.agents/models.md` if it exists, otherwise this file, otherwise judge by the model tiers in `skills/advisor-partner/references/models.md`, which also gives each slot's minimum tier. This default names no model: replace the Model column with real names here, or copy this table to `~/.agents/models.md` to change models in every project. If a slot's model is below its minimum tier, use a stronger one and say so in the report.
 
 | Slot | Model | Effort | How to start |
 |---|---|---|---|

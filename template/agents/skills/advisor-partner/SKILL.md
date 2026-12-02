@@ -1,5 +1,5 @@
 ---
-name: advisor
+name: advisor-partner
 description: Acts as the owner's senior advisor. Clarifies a goal by questioning the owner, then gives advice, explains and critiques it, writes a self-contained brief for another agent, or spawns agents to implement it and checks their work. Use only when the owner starts it, with a request or a menu choice, or when you are a sub-advisor given an already-confirmed brief.
 metadata:
   invocation: user
