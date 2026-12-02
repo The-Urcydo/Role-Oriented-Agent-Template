@@ -9,7 +9,6 @@ repository's own bash guard (`.github/scripts/merge_guarded.sh`) on the same cha
 from __future__ import annotations
 
 import ast
-import shlex
 import json
 import os
 import re
@@ -106,8 +105,8 @@ def test_rule_8_names_the_guard_under_agent_and_keeps_the_owner_rule(agent_proje
                             "owner's own grant"), owner
     assert "merge_guarded" not in owner, "the owner rule keeps its meaning; merge-work says the guard is optional"
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
-    assert "merge only through the merge-guard recipe in `references/github.md`, taken from the default branch" in skill
-    assert "`git show origin/<default>:agents/skills/merge-work/references/github.md`), never the item branch's copy" in skill
+    assert "merge only through the merge-guard recipe in `references/github.md`, run through its bootstrap" in skill
+    assert "run through its bootstrap, which reads the recipe from the verified default-branch commit, never the item branch's copy" in skill
     assert "Under `owner`, after the grant, the recipe with `OWNER_GRANTED=1` is optional." in skill
 
 
@@ -115,10 +114,17 @@ def test_merge_work_reads_the_policy_from_the_default_branch(agent_project):
     # A PR that flips `owner` to `agent` in its own checkout must not pick the grant-free route for itself.
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
     policy = skill.split("**Policy.**", 1)[1].split("\n", 1)[0]
-    assert "never from the item branch's checkout: `git fetch origin`, check that `git rev-parse origin/<default>`" in policy
-    assert "`gh api repos/<o>/<r>/git/ref/heads/<default> --jq .object.sha` reports (else `origin` is not" in policy
-    assert "then `git show origin/<default>:.copier-answers.yml`" in policy
+    assert ("Read it from the trusted default branch with git, never from the item branch's checkout: "
+            "`git fetch origin && git show origin/<default>:.copier-answers.yml`") in policy
     assert "A pull request that changes the policy does not change how it is merged." in policy
+    # Forge-neutral: git alone; the GitHub check lives in the GitHub reference and applies only on GitHub.
+    assert "gh " not in policy.replace("through", "") and "gh api" not in policy, policy
+    assert ("On GitHub (the `github` module or a GitHub remote), first check that `origin/<default>` holds the commit "
+            "GitHub reports (`references/github.md`).") in policy
+    github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
+    check = github.split("## Check origin before reading the policy", 1)[1].split("\n## ", 1)[0]
+    assert "`git rev-parse origin/<default>` must equal `gh api repos/<o>/<r>/git/ref/heads/<default> --jq .object.sha`" in check
+    assert "A synchronized fork passes this check" in check
 
 
 def test_every_instruction_points_to_the_one_recipe(agent_project):
@@ -177,6 +183,7 @@ FAKE_GIT = r"""#!/bin/bash
 echo "git $*" >> "$FAKE_LOG"
 case "$1" in
   fetch) exit 0 ;;
+  show) [ -n "${FAKE_SHOW_FAIL:-}" ] && { echo "fatal: path does not exist" >&2; exit 128; }; cat "$FAKE_DOC" ;;
   rev-parse) echo "${FAKE_ORIGIN_SHA:-1234567890abcdef1234567890abcdef12345678}" ;;
   cat-file) [ "$FAKE_GUARD" = present ] && exit 0; echo "fatal: path does not exist" >&2; exit 128 ;;
   ls-tree)
@@ -214,9 +221,13 @@ MANIFEST = "a.md\nb.md\n"
 
 def _recipe(project: Path) -> str:
     text = (project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
-    blocks = re.findall(r"```bash\n(.*?)```", text, re.S)
-    found = [b for b in blocks if b.startswith(RECIPE_MARK)]
-    assert len(found) == 1, "references/github.md must hold exactly one merge-guard recipe block"
+    return _block(text, RECIPE_MARK)
+
+
+def _block(text: str, mark: str) -> str:
+    blocks = re.findall(r"^```bash\n(.*?)^```$", text, re.S | re.M)
+    found = [b for b in blocks if b.startswith(mark)]
+    assert len(found) == 1, f"references/github.md must hold exactly one {mark!r} block"
     return found[0]
 
 
@@ -247,14 +258,82 @@ def _guard_runs(calls: list[str]) -> list[str]:
     return [c for c in calls if c.startswith("python3 ")]
 
 
-def test_the_documented_extraction_yields_the_recipe(agent_project, tmp_path):
-    # The recipe is taken from the default branch with the sed line the reference shows; that line must yield it.
+BOOTSTRAP_MARK = "# merge-guard bootstrap:"
+
+
+def _run_bootstrap(project: Path, tmp_path: Path, doc: str | None = None, **env: str):
+    """Run the documented bootstrap with fake git and gh; `git show` prints `doc` (default: the real reference)."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    github = (project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
+    (tmp_path / "doc.md").write_text(github if doc is None else doc)
+    script = tmp_path / "bootstrap.sh"
+    script.write_text(_block(github, BOOTSTRAP_MARK))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (("git", FAKE_GIT), ("gh", FAKE_GH), ("python3", FAKE_PYTHON)):
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+    (tmp_path / "reviewed.txt").write_text(MANIFEST)
+    (tmp_path / "tmp").mkdir()
+    run_env = {**{k: v for k, v in os.environ.items() if k not in ("OWNER_GRANTED",)},
+               "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(tmp_path / "log"),
+               "FAKE_MANIFEST": str(tmp_path / "manifest"), "FAKE_DOC": str(tmp_path / "doc.md"), "PR": "7",
+               "HEAD_SHA": "0123456789abcdef0123456789abcdef01234567", "REVIEWED_FILES": str(tmp_path / "reviewed.txt"),
+               "FAKE_GUARD": "present", "TMPDIR": str(tmp_path / "tmp"), **env}
+    r = subprocess.run(["bash", str(script)], cwd=tmp_path, env=run_env, capture_output=True, text=True, timeout=60)
+    calls = (tmp_path / "log").read_text().splitlines() if (tmp_path / "log").exists() else []
+    return r, calls
+
+
+def _doc(*recipes: str) -> str:
+    return "# Some page\n\n" + "".join(f"```bash\n{body}```\n\n" for body in recipes)
+
+
+@pytest.mark.parametrize("rc", [0, 2, 3])
+def test_the_bootstrap_runs_the_real_recipe_and_keeps_its_exit_code(agent_project, tmp_path, rc):
+    r, calls = _run_bootstrap(agent_project, tmp_path, FAKE_GUARD_RC=str(rc))
+    assert r.returncode == rc, r.stderr
+    assert any(c.startswith("git show 1234567890abcdef1234567890abcdef12345678:agents/skills/merge-work/references/github.md")
+               for c in calls), calls
+    assert len(_guard_runs(calls)) == 1
+    assert list((tmp_path / "tmp").iterdir()) == [], "the bootstrap and the recipe must remove their private folders"
+
+
+@pytest.mark.parametrize("case,env,doc,needle", [
+    ("missing ref", {"FAKE_SHOW_FAIL": "1"}, None, "cannot read the recipe"),
+    ("no block", {}, "# Some page\nno recipe here\n", "holds 0 recipe blocks"),
+    ("two blocks", {}, None, "holds 2 recipe blocks"),
+    ("no closing fence", {}, "# page\n```bash\n# merge-guard recipe: x\nexit 0\n", "has no closing fence"),
+    ("mismatched sha", {"FAKE_ORIGIN_SHA": "9" * 40}, None, "but main on acme/widget is"),
+    ("gh needs a login", {"FAKE_GH_EXIT": "4", "FAKE_GH_FAIL_ON": "nameWithOwner"}, None, "cannot read the repository"),
+])
+def test_the_bootstrap_fails_closed(agent_project, tmp_path, case, env, doc, needle):
+    if case == "two blocks":
+        doc = _doc("# merge-guard recipe: a\nexit 0\n", "# merge-guard recipe: b\nexit 0\n")
+    r, calls = _run_bootstrap(agent_project, tmp_path, doc, **env)
+    assert r.returncode == 1 and needle in r.stderr, (r.returncode, r.stderr)
+    assert _guard_runs(calls) == []
+    assert list((tmp_path / "tmp").iterdir()) == []
+    if case in ("mismatched sha", "gh needs a login"):
+        assert not any(c.startswith("git show") for c in calls), "nothing may be read from an unverified commit"
+
+
+def test_the_bootstrap_passes_a_one_block_recipe_through(agent_project, tmp_path):
+    r, calls = _run_bootstrap(agent_project, tmp_path, _doc("# merge-guard recipe: x\nexit 3\n"))
+    assert r.returncode == 3, r.stderr
+    r, calls = _run_bootstrap(agent_project, tmp_path / "b", _doc("# merge-guard recipe: x\nexit 0\n"))
+    assert r.returncode == 0, r.stderr
+
+
+def test_the_bootstrap_is_short_and_says_so(agent_project):
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
-    assert 'git show "origin/<default>:agents/skills/merge-work/references/github.md"' in github
-    command = re.search(r"\| (sed -n '[^']+') > /tmp/merge-guard\.sh", github).group(1)
-    r = subprocess.run(["bash", "-c", f"{command} < {shlex.quote(str(agent_project / 'agents/skills/merge-work/references/github.md'))}"],
-                       capture_output=True, text=True, timeout=30)
-    assert r.returncode == 0 and r.stdout == _recipe(agent_project), r.stderr
+    bootstrap = _block(github, BOOTSTRAP_MARK)
+    assert len(bootstrap.splitlines()) <= 25
+    assert "It is the one part you do not take from the trusted commit, so it is kept short enough to read before you run it" in github
+    assert "/tmp/merge-guard.sh" not in github, "the old fixed-path launcher must be gone"
+    adr = next((TEMPLATE / "docs/decisions").glob("0021-*.md")).read_text(encoding="utf-8")
+    assert "a synchronized fork passes it" in adr and "a fork `origin` stops it" not in adr
+    assert "short enough\nto read before running it" in adr or "short enough to read before running it" in adr
 
 
 @pytest.mark.parametrize("rc", [0, 1, 2, 3])
@@ -318,9 +397,11 @@ def test_gh_exit_4_during_setup_is_exit_1(agent_project, tmp_path, step):
     assert _guard_runs(calls) == []
 
 
-def test_a_fork_origin_is_refused(agent_project, tmp_path):
+def test_an_origin_on_another_commit_is_refused(agent_project, tmp_path):
+    # An unsynchronized fork, another repository or a stale origin: the commits differ. A synchronized fork passes
+    # this check; the repository acted on is the one `gh repo view` names (the docs and ADR 0021 say so).
     r, calls, _ = _run_recipe(agent_project, tmp_path, FAKE_ORIGIN_SHA="9999999999999999999999999999999999999999")
-    assert r.returncode == 1 and "origin is not acme/widget" in r.stderr, r.stderr
+    assert r.returncode == 1 and "origin does not hold that commit" in r.stderr, r.stderr
     assert _guard_runs(calls) == []
     assert not any(c.startswith(("git cat-file", "git ls-tree", "git worktree")) for c in calls), calls
 
@@ -336,10 +417,15 @@ def test_the_recipe_tells_an_absent_guard_from_a_failed_lookup(agent_project, tm
 
 def test_the_reviewer_records_the_manifest_at_review_time(agent_project):
     tiers = (agent_project / "agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
-    assert "the reviewer also records the reviewed-files manifest" in tiers
-    assert "| sort > reviewed-files-<n>-<HEAD_SHA>.txt" in tiers and "nobody makes it again at merge time" in tiers
+    assert "the reviewer also records the reviewed-files manifest: the paths of the diff it reviewed" in tiers
+    assert ("`git -c core.quotePath=false diff --name-only <base sha>...<head sha> | sort > "
+            "reviewed-files-<n>-<base sha>-<head sha>.txt`") in tiers
+    assert "The two shas go in the file name, never in the file." in tiers
+    assert "if they differ, it reviews the difference first or does not post" in tiers
+    assert "nobody makes it at merge time" in tiers
     review = (agent_project / "agents/skills/review-work/SKILL.md").read_text(encoding="utf-8")
-    assert "also record the reviewed-files manifest and name it in your handoff" in review
+    assert ("also record the reviewed-files manifest from the diff you reviewed, reconcile it with the live file list, "
+            "and name it in your handoff") in review
 
 
 def test_the_docs_separate_the_local_floor_from_the_enforced_one(agent_project):
@@ -392,6 +478,13 @@ def test_a_project_without_the_github_module_has_no_guard(tmp_path, answers):
     for rel in GUARD_ROWS:
         assert "merge_guarded.py" not in (project / rel).read_text(encoding="utf-8"), rel
     assert py(project, "tools/check.py", "--strict").returncode == 0
+    # Without the github module merge-work still reads the policy with git alone.
+    skill = (project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
+    policy = skill.split("**Policy.**", 1)[1].split("\n", 1)[0]
+    assert "`git fetch origin && git show origin/<default>:.copier-answers.yml`" in policy
+    assert "gh api" not in policy and "gh repo" not in policy
+    answers = (project / ".copier-answers.yml").read_text(encoding="utf-8")
+    assert f"merge_policy: {answers.split('merge_policy: ', 1)[1].split()[0]}" in answers
 
 
 def test_cutting_the_github_module_removes_the_guard_and_its_rows(tmp_path):
