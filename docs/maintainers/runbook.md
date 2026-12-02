@@ -196,9 +196,8 @@ is part of the `github` module and takes effect only if a generated project's ow
    ship are merged and required checks passed on the exact `main` commit to be tagged. Record the golden
    fixture results and the status of live agent runs. The [eval guide](../../template/agents/evals/README.md)
    explains what each kind of evidence covers.
-2. Write the release notes in `release-notes/vX.Y.Z.md` (one file per tag; the notes of the next release,
-   [v0.2.0](release-notes/v0.2.0.md), are written before its tag exists). Put breaking changes first, with the
-   affected paths and the exact manual steps. For a breaking release, run those steps on a project generated
+2. Write the release notes in `release-notes/vX.Y.Z.md` (one file per tag, written before the tag exists). Put
+   breaking changes first, with the affected paths and the exact manual steps. For a breaking release, run those steps on a project generated
    from the previous tag before tagging, and paste the result in the PR that adds the notes. From the template
    checkout, with `probe` set to a new directory outside it (the absolute `"$PWD"` matters: a relative source
    path is recorded in the probe and breaks `copier update` there):
