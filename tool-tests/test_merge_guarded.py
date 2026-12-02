@@ -92,7 +92,7 @@ def tree_routes(files: dict) -> dict[str, list]:
 
 def pull_request(**over) -> dict:
     value = {"number": 7, "state": "open", "draft": False, "title": "Add the widget",
-             "base": {"ref": "main", "repo": {"full_name": REPO}},
+             "base": {"ref": "main", "sha": DEFAULT_SHA, "repo": {"full_name": REPO}},
              "head": {"sha": HEAD, "ref": BRANCH, "label": f"acme:{BRANCH}", "repo": {"full_name": REPO}},
              "mergeable_state": "clean"}
     value.update(over)
@@ -448,6 +448,22 @@ class TrustedSourceTests(GuardTestCase):
             with self.subTest(text=text):
                 self.assertRefused(self.guard(scenario(trusted={ANS: text})), "does not read")
 
+    def test_unsupported_top_level_key_forms_are_refused(self):
+        for text in ("merge_policy: agent\n!!str merge_policy: owner\n", "merge_policy: agent\n!x merge_policy: owner\n",
+                     '"merge\\u005fpolicy": owner\nmerge_policy: agent\n', '"merge\\x5fpolicy": owner\nmerge_policy: agent\n',
+                     "merge_policy: agent\n'merge''policy': owner\n", "&a merge_policy: agent\n",
+                     "merge_policy: agent\n*a : owner\n", "merge_policy: agent\n<<: *base\n", '"merge_policy: agent\n'):
+            with self.subTest(text=text):
+                self.assertRefused(self.guard(scenario(trusted={ANS: text})), ".copier-answers.yml")
+
+    def test_quoted_canonical_keys_and_the_copier_output_are_accepted(self):
+        for text in ('"merge_policy": agent\n', "'merge_policy': 'agent'\n", '"project_name": x\nmerge_policy: agent\n'):
+            with self.subTest(text=text):
+                self.assertMerged(self.guard(scenario(trusted={ANS: text})))
+        answers = ROOT / ".copier-answers.yml"
+        if answers.is_file():
+            self.assertIn(merge_guarded.parse_merge_policy(answers.read_text(encoding="utf-8")), ("agent", "owner"))
+
     def test_nested_keys_under_other_mappings_are_accepted(self):
         for text in ("settings:\n  merge_policy: owner\nmerge_policy: agent\n",
                      "merge_policy: agent\nsettings:\n  merge_policy: owner\n",
@@ -528,6 +544,14 @@ class TrustedSourceTests(GuardTestCase):
                 self.assertRefused(self.guard(routes), needle)
         routes = scenario(trusted={"agents/sensitive-paths.txt": "\ufeff" + SENSITIVE})
         self.assertRefused(self.guard(routes), "starts with a byte-order mark")
+
+    def test_a_carriage_return_that_ends_the_file_is_accepted(self):
+        # A CR before the end of the file ends the last line for every reader, as a CR before an LF does.
+        routes = scenario(files=[changed("tools/check.py")], trusted={"agents/sensitive-paths.txt": "docs/\ntools/\r"},
+                          statuses=[review(description="tier=1 reviewer=a/b")])
+        self.assertRefused(self.guard(routes), "below the computed floor 2")
+        self.assertIsNone(merge_guarded.sensitive_list_problem("docs/\ntools/\r"))
+        self.assertIsNotNone(merge_guarded.sensitive_list_problem("docs/\rtools/\n"))
 
     def test_plain_spacing_comments_and_crlf_are_accepted(self):
         text = "# comment\r\n\r\n  tools/ \t\r\nagents/  # trailing comment\r\n\t\n./docs/\n"
@@ -983,6 +1007,21 @@ class RecheckTests(GuardTestCase):
             with self.subTest(pr=pr):
                 self.assertRefused(self.guard(scenario(recheck_pr=pr)), "changed during the checks")
 
+    def test_a_base_that_advances_during_the_final_poll_is_refused(self):
+        advanced = pull_request(base={"ref": "main", "sha": OTHER})
+        routes = scenario(recheck_prs=[pull_request(mergeable_state="unknown"), advanced])
+        self.assertRefused(self.guard(routes), f"base commit {OTHER[:7]}, not the {DEFAULT_SHA[:7]} the policy was read at")
+        self.assertRefused(self.guard(scenario(recheck_pr=pull_request(base={"ref": "main"}))), "base commit None")
+
+    def test_the_default_branch_is_read_again_after_the_final_poll(self):
+        moved = {"ref": "refs/heads/main", "object": {"sha": OTHER, "type": "commit"}}
+        routes = scenario(recheck_prs=[pull_request(mergeable_state="unknown"), pull_request()], recheck_ref=moved)
+        code, out, err, fake = result = self.guard(routes)
+        self.assertRefused(result, "the default branch moved")
+        keys = [FakeGh.key(c) for c in fake.calls]
+        self.assertEqual(keys[-1], f"{API}/git/ref/heads/main")
+        self.assertEqual(keys[-3:-1], [f"{API}/pulls/7", f"{API}/pulls/7"])
+
     def test_a_final_read_that_is_no_longer_clean_is_refused(self):
         self.assertRefused(self.guard(scenario(recheck_pr=pull_request(mergeable_state="unstable"))),
                            "mergeable_state unstable")
@@ -1008,7 +1047,7 @@ class RecheckTests(GuardTestCase):
         self.assertMerged(result)
         keys = [FakeGh.key(c) for c in fake.calls]
         at = keys.index(f"{API}/pulls/7/merge")
-        self.assertEqual(keys[at - 2:at], [f"{API}/git/ref/heads/main", f"{API}/pulls/7"])
+        self.assertEqual(keys[at - 2:at], [f"{API}/pulls/7", f"{API}/git/ref/heads/main"])
 
 
 class StatusPaginationTests(GuardTestCase):

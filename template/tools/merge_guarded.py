@@ -33,8 +33,9 @@ settings hide it; and the source consistency check above. Then, in order (each r
      (mode 100644 or 100755, never a symlink) and is read as a blob, never from the PR or the local checkout.
      The list must use only the pattern forms `review_tier.py` documents: a pattern holding the reserved text
      `__DOUBLESTAR__` is not supported (write `**` to cross directories, or rename the path), and a line holding
-     whitespace other than spaces and tabs (a no-break space, a vertical tab, a form feed, a lone carriage
-     return), or a byte-order mark, is refused: retype the line with plain spaces. Under `owner`,
+     whitespace other than spaces and tabs (a no-break space, a vertical tab, a form feed, a carriage return
+     inside a line; a CR that ends a line or the file is fine), or a byte-order mark, is refused: retype the
+     line with plain spaces. Under `owner`,
      `--owner-granted` must be given; under `agent` it must not;
   5. the latest run of every check on the head is completed success, neutral or skipped, and the required
      check `check` from GitHub Actions is completed success;
@@ -103,7 +104,7 @@ GREEN = ("success", "neutral", "skipped")
 NOT_FOUND = "gh: Not Found (HTTP 404)"
 GH_TIMEOUT = 120
 SHA = re.compile(r"[0-9a-f]{40}")
-POLICY_LINE = re.compile(r"merge_policy: (agent|owner|'agent'|'owner'|\"agent\"|\"owner\")[ \t]*")
+POLICY_LINE = re.compile(r"""(?:merge_policy|"merge_policy"|'merge_policy'): (agent|owner|'agent'|'owner'|"agent"|"owner")[ \t]*""")
 POLLS = {
     "MERGEABLE_POLLS": 12, "MERGEABLE_SLEEP": 10, "MAIN_CI_POLLS": 60, "MAIN_CI_SLEEP": 10,
     "BRANCH_DELETE_POLLS": 10, "BRANCH_DELETE_SLEEP": 3,
@@ -171,7 +172,7 @@ def json_values(text: str) -> list:
 
 
 KEY_LINE = re.compile(r"""(["']?)merge_policy\1[ \t]*:""")
-UNSUPPORTED_TOP_LEVEL = ("---", "...", "%", "{", "[")
+UNSUPPORTED_TOP_LEVEL = ("---", "...", "%", "{", "[", "!", "&", "*", "<<", "|", ">", "@", "`")
 
 
 def parse_merge_policy(text: str) -> str:
@@ -183,8 +184,13 @@ def parse_merge_policy(text: str) -> str:
     if any(line == "?" or line.startswith(("? ", "?\t")) for line in lines):
         raise ValueError(f"{ANSWERS_FILE} uses a complex key (`? `), which the guard does not read")
     if any(line.startswith(UNSUPPORTED_TOP_LEVEL) for line in lines):
-        raise ValueError(f"{ANSWERS_FILE} uses a document marker, a directive or a flow collection at the top "
-                         "level, which the guard does not read")
+        raise ValueError(f"{ANSWERS_FILE} uses a document marker, a directive, a flow collection, a tag, an anchor, "
+                         "an alias or a merge key at the top level, which the guard does not read")
+    for line in lines:
+        quoted = re.match(r"""(["'])(.*?)\1[ \t]*:""", line)
+        if line[:1] and line[0] in "\"'" and (not quoted or "\\" in quoted.group(2) or "''" in line.split(":", 1)[0]):
+            raise ValueError(f"{ANSWERS_FILE} has a quoted top-level key with an escape ({line.split(':', 1)[0]!r}), "
+                             "which the guard does not read")
     candidates = [index for index, line in enumerate(lines) if KEY_LINE.match(line)]
     if len(candidates) != 1:
         raise ValueError(f"{ANSWERS_FILE} has {len(candidates)} top-level merge_policy keys, not exactly one")
@@ -632,12 +638,13 @@ class Guard:
         if mergeable != "clean":
             raise refuse(f"mergeable_state is {mergeable}, not clean")
 
-        # Right before the write: the trusted revision and the PR must still be the ones every check above read.
+        # Right before the write: the PR, polled to its final state, and then the default branch must still be the
+        # ones every check above read, so the policy and the sensitive paths cannot change during the last poll.
+        self.recheck_pr(api, number, repo, default, default_sha, head, head_ref, len(set(names)), knobs)
         ref = self.read_json(f"the default branch {default}", "api", f"{api}/git/ref/heads/{quote(default, safe='/')}")
         now_sha = _obj(_obj(ref).get("object")).get("sha")
         if now_sha != default_sha:
             raise refuse(f"the default branch moved from {default_sha[:7]} to {str(now_sha)[:7]} during the checks; rerun the guard")
-        self.recheck_pr(api, number, repo, default, head, head_ref, len(set(names)), knobs)
 
         # 7. Merge, pinned to the head, with the audit trailer.
         label = pr["head"].get("label") or f"{repo.split('/', 1)[0]}:{head_ref}"
@@ -664,8 +671,8 @@ class Guard:
         self.verify(api, number, default, head, head_ref, merge_sha, knobs)
         self.say(f"DONE: #{number} merged as {merge_sha}, branch deleted, {REQUIRED_CHECK} green on {default}")
 
-    def recheck_pr(self, api: str, number: str, repo: str, default: str, head: str, head_ref: str, count: int,
-                   knobs: dict) -> None:
+    def recheck_pr(self, api: str, number: str, repo: str, default: str, default_sha: str, head: str, head_ref: str,
+                   count: int, knobs: dict) -> None:
         """The PR, read right before the merge call, must pass every PR condition again; a change refuses."""
         for attempt in range(1, knobs["MERGEABLE_POLLS"] + 1):
             latest = self.read_json(f"PR #{number}", "api", f"{api}/pulls/{number}")
@@ -684,6 +691,8 @@ class Guard:
             (f"head branch {latest['head']['ref']}", latest["head"]["ref"] == head_ref),
             (f"head {latest['head']['sha'][:7]}", latest["head"]["sha"] == head),
             (f"base {latest['base']['ref']}", latest["base"]["ref"] == default),
+            (f"base commit {str(latest['base'].get('sha'))[:7]}, not the {default_sha[:7]} the policy was read at",
+             latest["base"].get("sha") == default_sha),
             (f"{latest['changed_files']} changed files, not {count}", latest["changed_files"] == count),
             (f"mergeable_state {state}", state == "clean"),
         ) if not ok]
