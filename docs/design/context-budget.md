@@ -16,7 +16,7 @@ The Claude adapter has a separate cost. A Claude subagent preloads the full text
 
 ## Fixed builder probe
 
-The inclusive ceiling is **16,000 B**, applied only to the full-profile, single-layout builder probe below. The startup measure adds four parts. Count the physical serialized `description:` line including its final LF for each source skill. Use one builder charter. Generated adapters, skill bodies, other charters and on-demand docs sit outside the total.
+The inclusive ceiling is **15,000 B**, applied only to the full-profile, single-layout builder probe below. The startup measure adds four parts. Count the physical serialized `description:` line including its final LF for each source skill. Use one builder charter. Generated adapters, skill bodies, other charters and on-demand docs sit outside the total.
 
 | Part | Frozen predecessor | Merged base and docs refresh |
 |---|---:|---:|
@@ -37,6 +37,8 @@ Six-state lifecycle ([lifecycle protocol](../../template/agents/protocols/lifecy
 Merge policy question ([ADR 0019](../decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md)): rule 8 of the generated root `AGENTS.md` and the `merge-work` description now depend on the policy. The same probe measures **14,997 B** with `merge_policy=agent` (root `AGENTS.md` 5,168 B, `agents/README.md` 4,447 B, 12 source skill descriptions 2,827 B and the builder charter 2,555 B) and **14,969 B** with `owner` (root `AGENTS.md` 5,140 B). That is 110 B and 82 B above the six-state tree. The `agent` rule is the longer one: it names the gate; both rules link the policy page. The ceiling stays at 15,000 B with 3 B of headroom for `agent`: the next change to startup text has to cut elsewhere first.
 
 Release cleanup before v0.2.0: with 3 B of headroom any startup addition would break the ceiling, so it is raised to 16,000 B. Startup text is unchanged (still 14,997 B with `agent`). Cutting pre-existing startup text to win back headroom is left to its own change.
+
+On 2026-12-02 the full builder probe measured **13,731 B** with `merge_policy=agent`, down 1,257 B from 14,988 B. Its root `AGENTS.md` was 5,056 B, `agents/README.md` was 3,302 B, the 12 source skill description lines were 2,818 B and the builder charter was 2,555 B. With `merge_policy=owner` it measured **13,703 B**, down 1,257 B from 14,960 B. Its root `AGENTS.md` was 5,028 B, `agents/README.md` was 3,302 B, the 12 source skill description lines were 2,818 B and the builder charter was 2,555 B. The root instructions are shorter, dispatch details live in the lifecycle protocol and role charters, and session setup lives in the adapter guide.
 
 ### Reproduce
 
@@ -78,8 +80,8 @@ total = sum(sizes.values()) + sum(descriptions.values())
 print("Startup files:", sizes)
 print("Description lines:", descriptions)
 print(f"Startup bytes: {total:,} ({total - 13269:+,} B from baseline)")
-if total > 16000:
-    raise SystemExit("Builder probe exceeds 16,000 B")
+if total > 15000:
+    raise SystemExit("Builder probe exceeds 15,000 B")
 PY
 ```
 

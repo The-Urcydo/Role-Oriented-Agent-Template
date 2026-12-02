@@ -22,6 +22,10 @@ A session ends and a fresh one starts with no memory. What it needs is in three 
 
 An item is created in `todo`, owned by the orchestrator, who writes the brief and then hands it on in place (`--owner builder`). The builder picks it up by moving it to `doing`. `review` goes back to `doing` for fixes, or to `todo` to re-plan. `done` means reviewed and accepted, docs included: its owner, the orchestrator, merges as the project's merge policy allows and archives it. `canceled` is for work dropped without shipping; give the reason in `--next`.
 
+If the brief calls for a design or ADR, the advisor provides it before the builder starts.
+
+The orchestrator resolves a `blocked` item or asks the human as `agents/protocols/escalation.md` directs.
+
 Idle is not a state. `python3 tools/check.py` prints a note for every active item (`todo`, `doing`, `review`, `blocked`) not updated for 14 days; the note never fails the check. Treat an idle item's claims as untrusted: re-verify them before acting, then continue, re-plan or cancel it.
 
 ## Rules enforced on every move
