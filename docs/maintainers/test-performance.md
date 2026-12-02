@@ -2,7 +2,7 @@
 
 ## Current baseline
 
-Measured on 2026-12-02 on the branch that removed the old-name scan's dead opt-in gate (base `6c862be6436418263b0dd1e10ea4eded172bfb56`), on arm64 macOS 27.3 with 15 logical CPUs. The environment used Python 3.14.7, Copier 9.19.1, pytest 9.2.0, pytest-xdist 3.8.0, PyYAML 6.0.4, actionlint 1.7.12 and zizmor 1.32.0. These are wall-clock times from one machine.
+Measured on 2026-12-02 on commit `a59469ac1f2a7a8e9bec1598c579a30acf46521c`, the change that removed the old-name scan's dead opt-in gate, on arm64 macOS 27.3 with 15 logical CPUs. The environment used Python 3.14.7, Copier 9.19.1, pytest 9.2.0, pytest-xdist 3.8.0, PyYAML 6.0.4, actionlint 1.7.12 and zizmor 1.32.0. These are wall-clock times from one machine.
 
 | Check | Result | Wall time |
 |---|---|---:|
@@ -10,7 +10,7 @@ Measured on 2026-12-02 on the branch that removed the old-name scan's dead opt-i
 | Synthetic tagged Copier update, serial | 1 passed | 15.87 s |
 | Full root suite, 8 workers | 309 passed | 177.12 s |
 
-Nothing is skipped: the old-name scan always runs. The full run included both workflow linters.
+The measured runs had no skips; the old-name scan ran in each. The full run included both workflow linters.
 The canonical generated-project tool test took 152.02 s within the parallel run. The
 update test took 22.09 s within that run. Compare these tests first when a full run slows down.
 

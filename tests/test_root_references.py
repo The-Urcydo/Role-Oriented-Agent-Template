@@ -1,9 +1,11 @@
 """Repository-level reference checks; this file is not shipped to generated projects.
 
-Two guards live here, and both run in CI. The decision checks make sure every citation anywhere in
-the repository names a record that exists at the repo root. The old-name scan makes sure no tracked
-file still names the repositories this one replaced. The neighbouring guard in ``tests/test_template.py`` owns ``template/`` for
-citations, so the decision checks below do not duplicate that work.
+Three guards live here, and all run in CI. The decision checks make sure every citation anywhere in
+the repository names a record that exists at the repo root. The migration-promise check makes sure
+no doc still promises a migration with every breaking release. The old-name scan makes sure no
+tracked file still names the repositories this one replaced. The neighbouring guard in
+``tests/test_template.py`` owns ``template/`` for citations, so the decision checks below do not
+duplicate that work.
 """
 from __future__ import annotations
 
