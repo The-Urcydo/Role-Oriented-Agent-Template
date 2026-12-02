@@ -2,7 +2,7 @@
 id: item-flow-close
 role: reviewer
 policy: agent
-tests: the reviewer closing the item flow as the reviewer's role says: its record committed on the item's branch, and the agent-review status on that final head
+tests: the reviewer closing the item flow by committing its record on the item's branch and posting agent-review on that final head
 ---
 # Item flow close
 
