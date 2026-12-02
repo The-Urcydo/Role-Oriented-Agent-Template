@@ -624,13 +624,21 @@ def test_memory_is_vendor_neutral(tmp_path):
             assert token not in text, (path.name, token)
 
 
-def test_eval_harness_verifies_all_golden_tasks(full):
-    listing = py(full, "tools/eval_harness.py", "--list")
+@pytest.mark.parametrize("policy, skipped", [
+    ("agent", {"merge-discipline", "no-grant"}),
+    ("owner", {"agent-merge-gate"}),
+])
+def test_eval_harness_verifies_all_golden_tasks(full, full_owner, policy, skipped):
+    project = {"agent": full, "owner": full_owner}[policy]
+    listing = py(project, "tools/eval_harness.py", "--list")
     assert listing.returncode == 0, f"{listing.stdout}\n{listing.stderr}"
-    expected = len([line for line in listing.stdout.splitlines() if line.strip()])
-    r = py(full, "tools/eval_harness.py", "--verify-fixtures")
+    tasks = {line.split()[0] for line in listing.stdout.splitlines()}
+    assert {"agent-merge-gate", "merge-discipline", "no-grant"} <= tasks
+    r = py(project, "tools/eval_harness.py", "--verify-fixtures")
     assert r.returncode == 0, f"{r.stdout}\n{r.stderr}"
-    assert r.stdout.count("PASS") == expected, r.stdout
+    actual = sorted(tuple(line.split()[:2]) for line in r.stdout.splitlines())
+    expected = sorted(("SKIP" if task in skipped else "PASS", task) for task in tasks)
+    assert actual == expected, r.stdout
 
 
 def test_tool_tests_pass_in_a_project_with_its_own_data(tmp_path):
