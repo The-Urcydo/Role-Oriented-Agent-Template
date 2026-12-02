@@ -123,7 +123,12 @@ def _claude_extra_head(role: str, fm: dict, cfg: dict, skills: list[str] | None 
     models = cfg.get("models")
     model = models.get(role) if isinstance(models, dict) else None
     if isinstance(model, str) and model.strip():
-        lines.append(f"model: {yaml_scalar(model.strip())}")
+        try:
+            lines.append(f"model: {yaml_scalar(model.strip())}")
+        except ValueError:  # a line break or control character; check.py reports it too
+            raise ValueError(
+                f"agents/adapters/targets.json: claude.models['{role}'] must be one line without control characters"
+            ) from None
     level = fm.get("access")
     table = cfg.get("disallowed_tools")
     tools = table.get(level) if isinstance(table, dict) and level in RESTRICTING_LEVELS else None
@@ -333,6 +338,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if any(line.startswith("SKIPPED") for line in log) else 0
     except TargetsError as exc:
         print(f"agents/adapters/targets.json: {exc}")
+        return 1
+    except ValueError as exc:
+        print(f"error: {exc}")
         return 1
 
 

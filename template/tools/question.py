@@ -84,8 +84,9 @@ def ask(root: Path, title: str, asked_by: str, recommended: str, if_no_answer: s
     roles = load_roles(root)
     if roles and asked_by not in roles:
         raise ValueError(f"unknown role '{asked_by}' for --asked-by; roles: {', '.join(sorted(roles))}")
-    for name, value in (("the title", title), ("--recommended", recommended), ("--if-no-answer", if_no_answer),
-                        ("--cost", cost), ("--options", options or ""), ("--item", item or "")):
+    for name, value in (("the title", title), ("--asked-by", asked_by), ("--recommended", recommended),
+                        ("--if-no-answer", if_no_answer), ("--cost", cost), ("--options", options or ""),
+                        ("--item", item or "")):
         require_one_line(value, name)  # the queue is read line by line: a line break would forge a field or a question
     with file_lock(root, "human-queue"):
         path, text = _load(root)

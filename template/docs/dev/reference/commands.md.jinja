@@ -7,7 +7,7 @@ related_code: [tools/check.py, tools/new_item.py, tools/transition.py, tools/ite
 ---
 # Command reference
 
-Run `python3 tools/<name>.py` with Python 3.13 or newer. The tools use only the standard library and support `--help`. Exit 0 means success, exit 2 means a usage error and exit 1 signals a failed check or a command-specific condition below. A free-text argument that a tool writes into a file (a title, `--next`, `--evidence`, a queue field) is one line: a line break or another control character is refused, because it would write a line of its own.
+Run `python3 tools/<name>.py` with Python 3.13 or newer. The tools use only the standard library and support `--help`. Exit 0 means success, exit 2 means a usage error and exit 1 signals a failed check or a command-specific condition below. A free-text argument that a tool writes into a file (a title, `--next`, `--evidence`, a queue field) is one line: a line break or a control character other than a tab is refused, because it would write a line of its own.
 
 | Command | Changes | Notes |
 |---|---|---|
