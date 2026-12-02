@@ -1127,6 +1127,7 @@ def test_the_rendered_files_carry_the_chosen_policy(full, full_owner):
     assert "docs/dev/explanation/merge-policy.md" in agent and "agents/skills/merge-work/SKILL.md" in agent
     assert owner.startswith("8. Merge policy `owner`") and "owner's own grant" in owner
     assert "agent-review" not in owner and "agents/skills/merge-work/SKILL.md" in owner
+    assert "docs/dev/explanation/merge-policy.md" in owner, "both policies link the page that says how to change it"
     for project, policy, other in ((full, "agent", "owner"), (full_owner, "owner", "agent")):
         charter = (project / "agents/roles/orchestrator/ROLE.md").read_text(encoding="utf-8")
         for phrase in (f"merge outside this project's `{policy}` merge policy",
