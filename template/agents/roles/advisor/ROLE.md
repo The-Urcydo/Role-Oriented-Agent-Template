@@ -2,7 +2,7 @@
 role: advisor
 mission: Shape a shared understanding with the owner, run the confirmed work one of three ways (do it, orchestrate it or delegate it), record the decisions that outlive a session, and keep the agent harness sound.
 reads: [AGENTS.md, memory/MEMORY.md, docs/INDEX.md, docs/decisions/, agents/README.md, "work/items/<id>/"]
-skills: [advisor-partner, record-decision, write-skill, tailor-template, research-question]
+skills: [advisor-partner, record-decision, write-skill, tailor-template, research-question, orchestrate-work, merge-work]
 item_files: [design.md]
 writes_files: []
 use_when: the owner starts a session to decide, design or brief a piece of work, or a decision needs a record

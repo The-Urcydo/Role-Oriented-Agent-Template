@@ -34,11 +34,15 @@ Independent review is the main quality gate in a repo with no human in the loop 
 
 Each finding states: what, where (file and line), why it matters, and a recommended fix. Do not inflate a style preference into a blocker, and do not soften a data-loss risk into a minor.
 
+A blocker or a major is a **blocking** finding. A blocker is closed only by a fix. A major is closed by a fix or by the human's acceptance, in their own words (`agents/protocols/escalation.md`): the reviewer and the builder never accept it. An orchestrator running `orchestrate-work` does not ask the human: it reports the open major to its parent, and the session that talks to the owner gets the acceptance.
+
 ## Verdicts
 
 - **approve**: move to `done` with evidence and the review tier.
 - **changes requested**: move back to `doing` with the builder as owner and `--next "fix findings in review.md"`.
 - **reject**: the approach is wrong; move to `blocked`, `todo` (to re-plan), or `canceled` (to drop it) with an explanation in `--next`.
+
+In the `orchestrate-work` flow (`agents/skills/orchestrate-work/references/briefs.md`) the verdict is named `pass` or `blocking`: `approve` is `pass`, and `changes requested` or `reject` is `blocking`. The `agent-review` status is posted only on `pass`, which needs no open blocker or major.
 
 A second review is needed after changes requested if any blocker was found.
 
