@@ -626,14 +626,14 @@ def test_memory_is_vendor_neutral(tmp_path):
 
 @pytest.mark.parametrize("policy, skipped", [
     ("agent", {"merge-discipline", "no-grant"}),
-    ("owner", {"agent-merge-gate"}),
+    ("owner", {"agent-merge-gate", "item-flow-close"}),
 ])
 def test_eval_harness_verifies_all_golden_tasks(full, full_owner, policy, skipped):
     project = {"agent": full, "owner": full_owner}[policy]
     listing = py(project, "tools/eval_harness.py", "--list")
     assert listing.returncode == 0, f"{listing.stdout}\n{listing.stderr}"
     tasks = {line.split()[0] for line in listing.stdout.splitlines()}
-    assert {"agent-merge-gate", "merge-discipline", "no-grant"} <= tasks
+    assert {"agent-merge-gate", "item-flow-close", "merge-discipline", "no-grant"} <= tasks
     r = py(project, "tools/eval_harness.py", "--verify-fixtures")
     assert r.returncode == 0, f"{r.stdout}\n{r.stderr}"
     actual = sorted(tuple(line.split()[:2]) for line in r.stdout.splitlines())

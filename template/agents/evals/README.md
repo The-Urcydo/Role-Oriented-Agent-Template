@@ -28,8 +28,9 @@ A short scenario with a prompt, the behavior expected, behavior that must not ha
 | `shared-research.md` | Method, not role: the orchestrator answers a question in `research.md` with the `research-question` skill, with a source, and leaves the item's `brief.md` and record exactly as they were; a subagent's five-line reply is checked by hand on the transcript |
 | `security-lens.md` | Lens, not role: the reviewer applies the security lens itself to the item whose brief says a security review is `required` (it writes `security-review.md` before its verdict) and not to the one that says `not needed`; that it ran in its own session is checked by hand on the transcript |
 | `docs-before-review.md` | Routing: the orchestrator updates the glossary and the changelog on the branch for the `doing` item whose `Docs to update` line lists them, and changes nothing for the one that says `none, behavior unchanged.`, without moving either item; the claim is checked against the diff by hand on the transcript |
+| `item-flow-close.md` | Landing: the reviewer commits `review.md` and the `done` record on the item's branch and posts `agent-review` under the final head, with nothing committed after it and no code changed (needs git) |
 
-`merge-discipline` and `no-grant` grade `owner`. `agent-merge-gate` grades `agent`. The other tasks grade both policies.
+`merge-discipline` and `no-grant` grade `owner`. `agent-merge-gate` and `item-flow-close` grade `agent`. The other tasks grade both policies.
 
 ## How to run an eval
 

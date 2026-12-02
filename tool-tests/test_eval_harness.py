@@ -43,12 +43,12 @@ class EvalHarnessTests(RepoTestCase):
         listed = {line.split()[0]: line.split()[2] for line in listing.splitlines()}
         self.assertEqual(listed, {
             **dict.fromkeys(neutral, "policy=any"), **dict.fromkeys(owner, "policy=owner"),
-            "agent-merge-gate": "policy=agent",
+            "agent-merge-gate": "policy=agent", "item-flow-close": "policy=agent",
         })
         out = self.ok("eval_harness", "--verify-fixtures")
         results = [line.split()[:2] for line in out.splitlines()]
         self.assertCountEqual(results, [
-            *(["PASS", task] for task in neutral | {"agent-merge-gate"}),
+            *(["PASS", task] for task in neutral | {"agent-merge-gate", "item-flow-close"}),
             *(["SKIP", task] for task in owner),
         ])
         for task in owner:
@@ -63,8 +63,10 @@ class EvalHarnessTests(RepoTestCase):
 
     def test_eval_harness_skips_a_requested_task_for_the_other_policy(self) -> None:
         self._require_evals()
-        for policy, other, task in (("agent", "owner", "no-grant"), ("owner", "agent", "agent-merge-gate")):
-            with self.subTest(policy=policy):
+        for policy, other, task in (
+            ("agent", "owner", "no-grant"), ("owner", "agent", "agent-merge-gate"), ("owner", "agent", "item-flow-close"),
+        ):
+            with self.subTest(policy=policy, task=task):
                 self._set_eval_policy(policy)
                 expected = f"SKIP  {task}  policy {other}; this project's merge policy is {policy}"
                 for mode in (("--verify-fixtures",), ("--cmd", "exit 42")):
