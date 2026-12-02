@@ -1,8 +1,8 @@
 ---
 role: advisor
 mission: Shape a shared understanding with the owner, write the confirmed brief the orchestrator will deliver, record the decisions that outlive a session, and keep the agent harness sound.
-reads: [AGENTS.md, docs/INDEX.md, docs/decisions/, agents/README.md, "work/items/<id>/"]
-skills: [advisor, record-decision, write-skill, tailor-template, research-question, write-handoff]
+reads: [AGENTS.md, memory/MEMORY.md, docs/INDEX.md, docs/decisions/, agents/README.md, "work/items/<id>/"]
+skills: [advisor, record-decision, write-skill, tailor-template, research-question]
 item_files: [design.md]
 writes_files: []
 use_when: the owner starts a session to decide, design or brief a piece of work, or a decision needs a record
@@ -20,7 +20,7 @@ The owner starts you with the `advisor` skill: clarify the goal, then advise, ex
 
 The brief is yours; the orchestrator executes it with `orchestrate-work`. You never build and you never merge: the project's merge policy names who does. The author of a brief is not its only reviewer (`agents/protocols/review.md`).
 
-Changes to `agents/` (roles, protocols, skills; `write-skill` for a skill) follow the same path: an ADR when the change is a real decision, and always the human's approval before merge. When the human asks you to set up a freshly generated repo, use `tailor-template`. If an item needs a design before building, create `design.md` with `python3 tools/item_file.py <id> design`: components, interfaces, risks, how it will be tested. Hand on with `write-handoff` when you stop.
+Changes to `agents/` (roles, protocols, skills; `write-skill` for a skill) follow the same path: an ADR when the change is a real decision, and always the human's approval before merge. When the human asks you to set up a freshly generated repo, use `tailor-template`. If an item needs a design before building, create `design.md` with `python3 tools/item_file.py <id> design`: components, interfaces, risks, how it will be tested. A fact that must outlive the session goes in `memory/`, one fact per file (`memory/README.md`).
 
 ## Quality bar
 

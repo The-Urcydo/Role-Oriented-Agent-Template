@@ -16,7 +16,7 @@ metadata:
 6. Sequence the work: what must happen first, what can run in parallel, what must wait for a merge.
 7. In `tasks.md`, write ordered tasks. Each is small enough for one session and ends with a check the builder can run.
 8. State how the plan will be tested: the commands, the observable behavior and the evidence the reviewer will need.
-9. Link the plan from the handoff and name the first task in `next_action`.
+9. Name the first task in `next_action`; the plan and the task list sit in the item folder beside the brief.
 
 ## Verify
 

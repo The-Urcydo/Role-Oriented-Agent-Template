@@ -110,7 +110,18 @@ class RepoTestCase(unittest.TestCase):
 
     def new_item(self, slug: str = "login-flow", *extra: str) -> str:
         path = self.ok("new_item", slug, *extra)
-        return Path(path).parent.name if path.endswith("handoff.md") else Path(path).stem
+        return Path(path).parent.name if path.endswith("brief.md") else Path(path).stem
+
+    def record(self, item: str) -> dict:
+        """The item's record: the front matter of its brief.md, or of its single file when light."""
+        return _lib.read_fm(_lib.find_item(self.repo, item).record)
+
+    def advance(self, item: str, to: str = "review", agent: str | None = None) -> None:
+        """Walk a new item to `doing` or `review` through the real tool, as the orchestrator and the builder would."""
+        self.ok("transition", item, "--owner", "builder", "--next", "build")
+        self.ok("transition", item, "doing", "--next", "building", "--by", "builder", *(["--agent", agent] if agent else []))
+        if to == "review":
+            self.ok("transition", item, "review", "--next", "verify", "--evidence", "python3 tools/check.py", "--by", "builder")
 
     def set_skills(self, role: str, names: list[str]) -> None:
         """Replace a charter's inline `skills:` list, keeping the rest of the file."""
@@ -702,101 +713,321 @@ class HealthTests(RepoTestCase):
 
 
 class WorkLifecycleTests(RepoTestCase):
+    def _in_review(self, slug: str, *extra: str) -> str:
+        """A full item in `review` with its review.md, built by the builder."""
+        item = self.new_item(slug, *extra)
+        self.advance(item, "review")
+        self.ok("item_file", item, "review")
+        return item
+
     def test_full_lifecycle_and_guard_rails(self) -> None:
         item = self.new_item("login flow", "--title", "Login: the flow")
         self.assertRegex(item, r"^\d{4}-\d{2}-\d{2}-login-flow$")
         self.assertIn(item, (self.repo / "work" / "ACTIVE.md").read_text())
+        self.assertEqual(
+            (self.record(item)["status"], self.record(item)["owner_role"]), ("todo", "orchestrator"))
         self.ok("check")
 
-        self.fails("transition", item, "done")  # draft -> done is illegal
-        self.assertIn("--next", self.fails("transition", item, "planned"))
-        self.ok("transition", item, "planned", "--next", "builder: start", "--by", "orchestrator")
-        self.ok("transition", item, "in-progress", "--next", "building", "--by", "builder")
-        self.assertIn("allowed from in-progress", self.fails("transition", item, "done", "--next", "x"))
-        self.assertIn("evidence", self.fails("transition", item, "in-review", "--next", "verify", "--by", "builder"))
-        self.ok("transition", item, "in-review", "--next", "verify", "--evidence", "python3 tools/check.py", "--by", "builder")
-        self.assertIn("review.md", self.fails("transition", item, "verified", "--next", "docs", "--by", "reviewer"))
+        self.fails("transition", item, "done")  # todo -> done is illegal
+        self.assertIn("--next", self.fails("transition", item, "doing"))
+        self.ok("transition", item, "--owner", "builder", "--next", "builder: start")  # hands on, status stays todo
+        self.assertEqual(self.record(item)["status"], "todo")
+        self.ok("transition", item, "doing", "--next", "building", "--by", "builder", "--agent", "example/model-a")
+        self.assertEqual((self.record(item)["built_by"], self.record(item)["built_agent"]), ("builder", "example/model-a"))
+        self.assertIn("allowed from doing", self.fails("transition", item, "done", "--next", "x", "--tier", "1", "--by", "reviewer"))
+        self.assertIn("evidence", self.fails("transition", item, "review", "--next", "verify", "--by", "builder"))
+        self.ok("transition", item, "review", "--next", "verify", "--evidence", "python3 tools/check.py", "--by", "builder")
+        self.assertIn("--tier", self.fails("transition", item, "done", "--by", "reviewer"))
+        self.assertIn("review.md", self.fails("transition", item, "done", "--next", "docs", "--tier", "1", "--by", "reviewer"))
         self.ok("item_file", item, "review")
         self.fails("item_file", item, "review")  # never overwrites
-        self.ok("transition", item, "verified", "--next", "update docs", "--by", "reviewer")
-        self.ok("transition", item, "done", "--by", "orchestrator")
-        self.ok("check")
+        self.ok("transition", item, "done", "--next", "update docs", "--tier", "1", "--by", "reviewer",
+                "--agent", "other/model-b")
+        fm = self.record(item)
+        self.assertEqual(
+            (fm["status"], fm["built_by"], fm["reviewed_by"], fm["reviewed_agent"], fm["review_tier"]),
+            ("done", "builder", "reviewer", "other/model-b", 1))
+        self.assertEqual(fm["owner_role"], "orchestrator")
+        self.ok("check", "--strict")
         self.ok("archive_item", item)
         self.assertFalse((self.repo / "work" / "items" / item).exists())
         self.assertTrue(list((self.repo / "work" / "archive").glob(f"*/{item}")))
         self.assertNotIn(item, (self.repo / "work" / "ACTIVE.md").read_text())
         self.ok("check")
 
-    def test_self_review_is_refused_by_transition_and_check(self) -> None:
-        item = self.new_item("self-review-guard")
-        self.ok("transition", item, "planned", "--next", "build", "--by", "orchestrator")
-        self.ok("transition", item, "in-progress", "--next", "building", "--by", "builder")
-        self.ok("transition", item, "in-review", "--next", "verify", "--evidence", "ran check", "--by", "builder")
-        self.ok("item_file", item, "review")
-        self.assertIn("independent review required",
-                      self.fails("transition", item, "verified", "--next", "docs", "--by", "builder"))
-        self.ok("transition", item, "verified", "--next", "docs", "--by", "reviewer")
-        h = self.repo / "work" / "items" / item / "handoff.md"
-        self.assertEqual(_lib.read_fm(h).get("verified_by"), "reviewer")
+    def test_the_state_machine_is_the_six_states_and_every_doc_mirrors_it(self) -> None:
+        self.assertEqual(_lib.STATUSES, ("todo", "doing", "review", "done", "blocked", "canceled"))
+        self.assertEqual(_lib.TRANSITIONS, {
+            "todo": {"doing", "blocked", "canceled"},
+            "doing": {"review", "todo", "blocked", "canceled"},
+            "review": {"done", "doing", "todo", "blocked", "canceled"},
+            "blocked": {"todo", "doing", "canceled"},
+            "done": set(), "canceled": set(),
+        })
+        self.assertEqual(_lib.DEFAULT_OWNER, {
+            "todo": "orchestrator", "doing": "builder", "review": "reviewer", "done": "orchestrator",
+            "blocked": "orchestrator", "canceled": "orchestrator",
+        })
+        protocol = (self.repo / "agents" / "protocols" / "lifecycle.md").read_text(encoding="utf-8")
+        for source, targets in _lib.TRANSITIONS.items():
+            row = next(line for line in protocol.splitlines() if line.startswith(f"| `{source}` |"))
+            if targets:
+                self.assertEqual(
+                    {t for t in re.findall(r"`(\w+)`", row.split("|")[2])}, targets, row)
+            else:
+                self.assertIn("final", row)
+        table = (self.repo / "agents" / "README.md").read_text(encoding="utf-8")
+        for status in _lib.STATUSES:
+            row = next(line for line in table.splitlines() if line.startswith(f"| `{status}` |"))
+            self.assertIn(f"| {_lib.DEFAULT_OWNER[status]} |", row)
+        self.assertNotIn("stale", _lib.STATUSES)
+
+    def test_every_removed_status_is_refused(self) -> None:
+        item = self.new_item("old-names")
+        for status in ("draft", "planned", "in-progress", "in-review", "verified", "stale"):
+            self.assertIn("unknown status", self.fails("transition", item, status, "--next", "x", "--by", "builder"))
+        self.assertIn("unknown status", self.fails("new_item", "x", "--status", "planned"))
+
+    def test_an_item_cannot_be_created_in_review_or_done(self) -> None:
+        before = sorted(p.name for p in (self.repo / "work" / "items").iterdir())
+        for status in ("review", "done"):
+            out = self.fails("new_item", "skip-the-record", "--status", status)
+            self.assertIn("cannot start in", out)
+            self.assertIn("transition.py", out)
+            self.assertIn("todo, doing, blocked, canceled", out)
+        self.assertEqual(sorted(p.name for p in (self.repo / "work" / "items").iterdir()), before)
+        for status in ("todo", "doing", "blocked", "canceled"):
+            self.new_item(f"starts-{status}", "--status", status)
         self.ok("check", "--strict")
-        # Hand-editing verified_by to match built_by is caught by check.py
-        h.write_text(_lib.set_fm_value(h.read_text(), "verified_by", "builder"))
+
+    def test_done_needs_a_tier_and_records_the_review(self) -> None:
+        item = self._in_review("tier-needed")
+        self.assertIn("--tier", self.fails("transition", item, "done", "--by", "reviewer"))
+        for bad in ("3", "-1"):
+            self.assertIn("--tier must be one of", self.fails("transition", item, "done", "--by", "reviewer", "--tier", bad))
+        self.assertNotEqual(self.sh("transition", item, "done", "--by", "reviewer", "--tier", "high").returncode, 0)
+        self.assertEqual(self.record(item)["status"], "review")
+        self.ok("transition", item, "done", "--by", "reviewer", "--tier", "2")
+        fm = self.record(item)
+        self.assertEqual((fm["reviewed_by"], fm["review_tier"]), ("reviewer", 2))
+        self.assertNotIn("reviewed_agent", fm)  # --agent is optional
+        self.assertEqual(fm["next_action"], "archive")
+
+    def test_tier_one_and_two_refuse_the_role_that_built_the_item(self) -> None:
+        for tier in ("1", "2"):
+            item = self._in_review(f"self-review-tier-{tier}")
+            self.assertIn("independent review required",
+                          self.fails("transition", item, "done", "--next", "docs", "--by", "builder", "--tier", tier))
+            self.assertEqual(self.record(item)["status"], "review")
+            self.ok("transition", item, "done", "--next", "docs", "--by", "reviewer", "--tier", tier)
+            self.ok("check", "--strict")
+
+    def test_tier_zero_is_the_builders_self_check_and_needs_no_review_file(self) -> None:
+        item = self.new_item("tiny-doc-fix")
+        self.advance(item, "review")
+        self.assertFalse((self.repo / "work" / "items" / item / "review.md").exists())
+        self.ok("transition", item, "done", "--by", "builder", "--tier", "0", "--evidence", "read my own diff against the brief")
+        fm = self.record(item)
+        self.assertEqual((fm["built_by"], fm["reviewed_by"], fm["review_tier"]), ("builder", "builder", 0))
+        self.ok("check", "--strict")  # no review.md, same role: both are allowed at tier 0
+
+    def test_the_same_agent_cannot_review_what_it_built_above_tier_zero(self) -> None:
+        item = self.new_item("same-agent")
+        self.advance(item, "review", agent="example/model-a")
+        self.ok("item_file", item, "review")
+        self.assertIn("agent", self.fails(
+            "transition", item, "done", "--by", "reviewer", "--tier", "1", "--agent", "Example/Model-A"))
+        self.ok("transition", item, "done", "--by", "reviewer", "--tier", "1", "--agent", "other/model-b")
+
+    def test_agents_are_compared_only_when_both_are_recorded_and_not_at_tier_zero(self) -> None:
+        item = self._in_review("one-agent-recorded")  # the builder named no agent
+        self.ok("transition", item, "done", "--by", "reviewer", "--tier", "1", "--agent", "example/model-a")
+        item = self.new_item("tier-zero-same-agent")
+        self.advance(item, "review", agent="example/model-a")
+        self.ok("transition", item, "done", "--by", "builder", "--tier", "0", "--agent", "example/model-a")
+
+    def test_tier_two_needs_a_reviewer_from_a_different_vendor(self) -> None:
+        item = self.new_item("tier-two-vendor")
+        self.advance(item, "review", agent="Example/model-a")
+        self.ok("item_file", item, "review")
+        for agent in ("example/model-b", "EXAMPLE/MODEL-A", "example/model-c"):
+            out = self.fails("transition", item, "done", "--by", "reviewer", "--tier", "2", "--agent", agent)
+            self.assertIn("independent review required", out, agent)
+            self.assertIn("different vendor", out, agent)
+        self.assertEqual(self.record(item)["status"], "review")
+        self.ok("transition", item, "done", "--by", "reviewer", "--tier", "2", "--agent", "other/model-b")
+        fm = self.record(item)
+        self.assertEqual((fm["built_agent"], fm["reviewed_agent"], fm["review_tier"]), ("Example/model-a", "other/model-b", 2))
+        self.ok("check", "--strict")
+
+    def test_tier_one_allows_the_same_vendor_and_tier_two_compares_only_recorded_agents(self) -> None:
+        same_vendor = self.new_item("tier-one-same-vendor")
+        self.advance(same_vendor, "review", agent="example/model-a")
+        self.ok("item_file", same_vendor, "review")
+        self.ok("transition", same_vendor, "done", "--by", "reviewer", "--tier", "1", "--agent", "example/model-b")
+        self.ok("check", "--strict")
+        only_reviewer = self.new_item("tier-two-reviewer-agent-only")
+        self.advance(only_reviewer, "review")  # the builder named no agent
+        self.ok("item_file", only_reviewer, "review")
+        self.ok("transition", only_reviewer, "done", "--by", "reviewer", "--tier", "2", "--agent", "example/model-b")
+        only_builder = self.new_item("tier-two-builder-agent-only")
+        self.advance(only_builder, "review", agent="example/model-a")
+        self.ok("item_file", only_builder, "review")
+        self.ok("transition", only_builder, "done", "--by", "reviewer", "--tier", "2")  # the reviewer named no agent
+        tier_zero = self.new_item("tier-zero-same-vendor")
+        self.advance(tier_zero, "review", agent="example/model-a")
+        self.ok("transition", tier_zero, "done", "--by", "builder", "--tier", "0", "--agent", "example/model-b")
+        self.ok("check", "--strict")
+
+    def test_check_applies_the_vendor_rule_at_tier_two_to_a_hand_edited_record(self) -> None:
+        item = self.new_item("vendor-hand-edit")
+        self.advance(item, "review", agent="example/model-a")
+        self.ok("item_file", item, "review")
+        self.ok("transition", item, "done", "--by", "reviewer", "--tier", "2", "--agent", "other/model-b")
+        h = _lib.find_item(self.repo, item).record
+        good = h.read_text(encoding="utf-8")
+        h.write_text(good.replace("reviewed_agent: other/model-b", "reviewed_agent: Example/model-z", 1), encoding="utf-8")
+        out = self.fails("check", "--strict")
+        self.assertIn("self-review", out)
+        self.assertIn("different vendor", out)
+        h.write_text(good.replace("review_tier: 2", "review_tier: 1", 1).replace(
+            "reviewed_agent: other/model-b", "reviewed_agent: example/model-z", 1), encoding="utf-8")
+        self.ok("check", "--strict")  # the same vendor is fine at tier 1
+        h.write_text(good.replace("review_tier: 2", "review_tier: 1", 1).replace(
+            "reviewed_agent: other/model-b", "reviewed_agent: EXAMPLE/MODEL-A", 1), encoding="utf-8")
+        self.assertIn("cannot review it at tier 1", self.fails("check", "--strict"))
+
+    def test_the_vendor_is_the_part_before_the_first_slash(self) -> None:
+        self.assertEqual(_lib.agent_vendor("Anthropic/claude-opus-4.5"), "anthropic")
+        self.assertEqual(_lib.agent_vendor("openrouter/deepseek/deepseek-chat"), "openrouter")
+        self.assertIsNone(_lib.agent_independence_problem("a/x", "a/y", 0))
+        self.assertIsNone(_lib.agent_independence_problem("a/x", "a/y", 1))
+        self.assertIsNone(_lib.agent_independence_problem("", "a/y", 2))
+        self.assertIsNone(_lib.agent_independence_problem("a/x", "", 2))
+        self.assertIsNotNone(_lib.agent_independence_problem("a/x", "A/y", 2))
+        self.assertIsNotNone(_lib.agent_independence_problem("a/x", "A/X", 1))
+        self.assertIsNone(_lib.agent_independence_problem("a/x", "b/x", 2))
+
+    def test_agent_must_be_vendor_slash_model(self) -> None:
+        item = self.new_item("agent-format")
+        self.ok("transition", item, "--owner", "builder", "--next", "build")
+        for bad in ("claude", "a b/c", "/model", "vendor/"):
+            self.assertIn("vendor", self.fails("transition", item, "doing", "--next", "x", "--by", "builder", "--agent", bad), bad)
+        self.assertEqual(self.record(item)["status"], "todo")
+
+    def test_tier_and_agent_are_recorded_only_where_they_mean_something(self) -> None:
+        item = self.new_item("flags-in-place")
+        self.assertIn("--tier applies only to done", self.fails("transition", item, "doing", "--next", "x", "--by", "builder", "--tier", "1"))
+        self.assertIn("--tier applies only to done", self.fails("transition", item, "--next", "x", "--tier", "1"))
+        self.assertIn("--agent applies only to a move", self.fails("transition", item, "--next", "x", "--agent", "a/b"))
+        self.assertIn("applies only to a move to doing, review, done", self.fails(
+            "transition", item, "blocked", "--next", "x", "--by", "builder", "--agent", "a/b"))
+        self.advance(item, "doing", agent="example/model-a")
+        # built_by is recorded: a later --agent is ignored, and the tool says so instead of rewriting the first builder
+        out = self.ok("transition", item, "review", "--next", "v", "--evidence", "e", "--by", "builder", "--agent", "other/model-b")
+        self.assertIn("--agent ignored", out)
+        self.assertEqual((self.record(item)["built_by"], self.record(item)["built_agent"]), ("builder", "example/model-a"))
+
+    def test_self_review_is_refused_by_transition_and_check(self) -> None:
+        item = self._in_review("self-review-guard")
+        self.ok("transition", item, "done", "--next", "docs", "--by", "reviewer", "--tier", "1")
+        self.assertEqual(self.record(item).get("reviewed_by"), "reviewer")
+        self.ok("check", "--strict")
+        # Hand-editing reviewed_by to match built_by is caught by check.py at tier 1, and allowed at tier 0
+        h = _lib.find_item(self.repo, item).record
+        h.write_text(_lib.set_fm_value(h.read_text(), "reviewed_by", "builder"))
         self.assertIn("self-review", self.fails("check"))
+        h.write_text(_lib.set_fm_value(h.read_text(), "review_tier", "0"))
+        self.ok("check", "--strict")
+        h.write_text(_lib.set_fm_value(h.read_text(), "review_tier", "2"))
+        h.write_text(_lib.set_fm_value(h.read_text(), "reviewed_by", "reviewer"))
+        h.write_text(_lib.set_fm_value(h.read_text(), "built_agent", "example/m"))
+        h.write_text(_lib.set_fm_value(h.read_text(), "reviewed_agent", "EXAMPLE/M"))
+        self.assertIn("self-review", self.fails("check"))
+
+    def test_check_validates_the_record_of_a_done_item(self) -> None:
+        item = self._in_review("record-check")
+        self.ok("transition", item, "done", "--next", "docs", "--by", "reviewer", "--tier", "1", "--agent", "other/model-b")
+        h = _lib.find_item(self.repo, item).record
+        good = h.read_text(encoding="utf-8")
+        cases = {
+            "built_by": ("built_by: builder\n", "", "built_by"),
+            "reviewed_by": ("reviewed_by: reviewer\n", "", "reviewed_by"),
+            "review_tier": ("review_tier: 1\n", "", "review_tier"),
+            "tier out of range": ("review_tier: 1\n", "review_tier: 3\n", "review_tier"),
+            "tier not a number": ("review_tier: 1\n", "review_tier: high\n", "review_tier"),
+            "evidence": ("evidence: [python3 tools/check.py]", "evidence: []", "evidence"),
+            "agent shape": ("reviewed_agent: other/model-b\n", "reviewed_agent: nobody\n", "<vendor>/<model>"),
+            "unknown role": ("reviewed_by: reviewer\n", "reviewed_by: wizard\n", "not a role"),
+        }
+        for name, (old, new, expect) in cases.items():
+            with self.subTest(name):
+                self.assertIn(old, good, name)
+                h.write_text(good.replace(old, new, 1), encoding="utf-8")
+                self.assertIn(expect, self.fails("check", "--strict"))
+        h.write_text(good, encoding="utf-8")
+        (self.repo / "work" / "items" / item / "review.md").unlink()
+        self.assertIn("review.md", self.fails("check"))
+
+    def test_review_needs_built_by_and_evidence_in_the_record(self) -> None:
+        item = self._in_review("missing-builder")
+        h = _lib.find_item(self.repo, item).record
+        good = h.read_text(encoding="utf-8")
+        h.write_text(good.replace("built_by: builder\n", "", 1), encoding="utf-8")
+        self.assertIn("built_by", self.fails("check", "--strict"))
+        h.write_text(good.replace("evidence: [python3 tools/check.py]", "evidence: []", 1), encoding="utf-8")
+        self.assertIn("evidence", self.fails("check", "--strict"))
 
     def test_status_change_requires_by(self) -> None:
         item = self.new_item("needs-actor")
-        self.assertIn("--by", self.fails("transition", item, "planned", "--next", "build"))
-        self.ok("transition", item, "planned", "--next", "build", "--by", "orchestrator")
-        self.assertIn("--by", self.fails("transition", item, "in-progress", "--next", "build"))
+        self.assertIn("--by", self.fails("transition", item, "doing", "--next", "build"))
+        self.ok("transition", item, "doing", "--next", "build", "--by", "builder")
+        self.assertIn("--by", self.fails("transition", item, "review", "--next", "v", "--evidence", "e"))
 
-    def test_built_by_is_not_overwritten_when_reviewer_sends_back(self) -> None:
+    def test_built_by_is_set_once_by_the_first_move_to_doing(self) -> None:
         item = self.new_item("provenance")
-        self.ok("transition", item, "planned", "--next", "build", "--by", "orchestrator")
-        self.ok("transition", item, "in-progress", "--next", "build", "--by", "builder")
-        self.ok("transition", item, "in-review", "--next", "verify", "--evidence", "ran check", "--by", "builder")
-        self.ok("transition", item, "in-progress", "--next", "fix findings", "--owner", "builder", "--by", "reviewer")
-        h = self.repo / "work" / "items" / item / "handoff.md"
-        self.assertEqual(_lib.read_fm(h).get("built_by"), "builder")
+        self.advance(item, "review")
+        self.ok("transition", item, "doing", "--next", "fix findings", "--owner", "builder", "--by", "reviewer")
+        self.assertEqual(self.record(item).get("built_by"), "builder")
+        self.ok("transition", item, "review", "--next", "again", "--by", "orchestrator")
+        self.assertEqual(self.record(item).get("built_by"), "builder")
+        # a move back to todo and a second pick-up by another role does not rewrite it either
+        self.ok("transition", item, "todo", "--next", "re-plan", "--by", "reviewer")
+        self.ok("transition", item, "doing", "--next", "rebuild", "--by", "advisor")
+        self.assertEqual(self.record(item).get("built_by"), "builder")
 
-    def test_verified_and_done_need_built_by(self) -> None:
-        item = self.new_item("missing-builder")
-        self.ok("transition", item, "planned", "--next", "build", "--by", "orchestrator")
-        self.ok("transition", item, "in-progress", "--next", "build", "--by", "builder")
-        self.ok("transition", item, "in-review", "--next", "verify", "--evidence", "ran check", "--by", "builder")
-        self.ok("item_file", item, "review")
-        self.ok("transition", item, "verified", "--next", "docs", "--by", "reviewer")
-        h = self.repo / "work" / "items" / item / "handoff.md"
-        h.write_text(h.read_text().replace("built_by: builder\n", "", 1))
-        self.assertIn("built_by", self.fails("check", "--strict"))
+    def test_an_item_created_past_doing_gets_built_by_at_review(self) -> None:
+        item = self.new_item("created-in-doing", "--status", "doing", "--owner", "builder")
+        self.assertNotIn("built_by", self.record(item))
+        self.ok("transition", item, "review", "--next", "v", "--evidence", "e", "--by", "builder")
+        self.assertEqual(self.record(item)["built_by"], "builder")
+
+    def test_done_is_final_and_a_review_item_can_still_be_canceled(self) -> None:
+        item = self._in_review("overtaken-by-events")
+        self.ok("transition", item, "canceled", "--next", "priorities changed before release", "--by", "orchestrator")
+        self.assertEqual(self.record(item)["status"], "canceled")
+        self.fails("transition", item, "doing", "--next", "reopen", "--by", "builder")  # canceled is final
+        self.ok("check", "--strict")
+        done = self._in_review("accepted-then-dropped")
+        self.ok("transition", done, "done", "--next", "docs", "--by", "reviewer", "--tier", "1")
+        self.assertIn("final", self.fails("transition", done, "canceled", "--next", "x", "--by", "orchestrator"))
 
     def test_archive_refuses_unfinished_items(self) -> None:
         item = self.new_item("half-done")
         self.assertIn("only done or canceled items", self.fails("archive_item", item))
 
-    def test_canceled_item_and_reviewer_reject_to_draft(self) -> None:
+    def test_reviewer_sends_back_to_doing_or_todo_and_the_orchestrator_cancels(self) -> None:
         item = self.new_item("bad-idea")
-        self.ok("transition", item, "planned", "--next", "build", "--by", "orchestrator")
-        self.ok("transition", item, "in-progress", "--next", "building", "--by", "builder")
-        self.ok("transition", item, "in-review", "--next", "verify", "--evidence", "ran check", "--by", "builder")
-        # Reviewer rejects back to draft for re-planning
-        self.ok("transition", item, "draft", "--next", "re-plan approach", "--by", "reviewer")
-        # Orchestrator cancels and archives
+        self.advance(item, "review")
+        self.ok("transition", item, "doing", "--next", "fix findings in review.md", "--owner", "builder", "--by", "reviewer")
+        self.ok("transition", item, "review", "--next", "verify", "--by", "builder")
+        # the reviewer rejects the approach: back to todo for the orchestrator to re-plan
+        self.ok("transition", item, "todo", "--next", "re-plan approach", "--by", "reviewer")
+        self.assertEqual(self.record(item)["owner_role"], "orchestrator")
         self.ok("transition", item, "canceled", "--next", "dropped after review rejection", "--by", "orchestrator")
         self.ok("check", "--strict")
         self.ok("archive_item", item)
         self.assertFalse((self.repo / "work" / "items" / item).exists())
-        self.ok("check", "--strict")
-
-    def test_verified_item_can_still_be_canceled(self) -> None:
-        item = self.new_item("overtaken-by-events")
-        self.ok("transition", item, "planned", "--next", "build", "--by", "orchestrator")
-        self.ok("transition", item, "in-progress", "--next", "building", "--by", "builder")
-        self.ok("transition", item, "in-review", "--next", "verify", "--evidence", "ran check", "--by", "builder")
-        self.ok("item_file", item, "review")
-        self.ok("transition", item, "verified", "--next", "update docs", "--evidence", "criterion 1 checked", "--by", "reviewer")
-        self.ok("transition", item, "canceled", "--next", "priorities changed before release", "--by", "orchestrator")
-        self.assertEqual(_lib.read_fm(_lib.find_item(self.repo, item).handoff)["status"], "canceled")
-        self.fails("transition", item, "in-progress", "--next", "reopen", "--by", "builder")  # canceled is final
         self.ok("check", "--strict")
 
     def test_security_review_item_file(self) -> None:
@@ -805,14 +1036,6 @@ class WorkLifecycleTests(RepoTestCase):
         self.assertTrue((self.repo / path).is_file())
         self.ok("check", "--strict")
 
-    def _in_review(self, slug: str) -> str:
-        item = self.new_item(slug)
-        self.ok("transition", item, "planned", "--next", "build", "--by", "orchestrator")
-        self.ok("transition", item, "in-progress", "--next", "build", "--by", "builder")
-        self.ok("transition", item, "in-review", "--next", "verify", "--evidence", "ran check", "--by", "builder")
-        self.ok("item_file", item, "review")
-        return item
-
     def _set_security_flag(self, item: str, line: str) -> None:
         brief = self.repo / "work" / "items" / item / "brief.md"
         lines = brief.read_text(encoding="utf-8").splitlines()
@@ -820,19 +1043,21 @@ class WorkLifecycleTests(RepoTestCase):
         self.assertNotEqual(out, lines, "the brief template no longer has the Security review placeholder")
         brief.write_text("\n".join(out) + "\n", encoding="utf-8")
 
-    def test_verified_refuses_a_missing_security_review_when_the_brief_requires_one(self) -> None:
+    def test_done_refuses_a_missing_security_review_when_the_brief_requires_one(self) -> None:
         item = self._in_review("auth-gate")
         self._set_security_flag(item, "required: the change adds a sign-in form and stores password hashes.")
-        reason = self.fails("transition", item, "verified", "--next", "docs", "--by", "reviewer")
+        reason = self.fails("transition", item, "done", "--next", "docs", "--by", "reviewer", "--tier", "1")
         self.assertIn("security-review.md", reason)
         self.assertIn("review-security", reason)
         self.assertNotIn("--owner security", reason)
-        self.assertEqual(_lib.read_fm(_lib.find_item(self.repo, item).handoff)["status"], "in-review")
+        self.assertEqual(self.record(item)["status"], "review")
+        # the gate holds at tier 0 too: the builder's self-check does not waive a required security review
+        self.assertIn("security-review.md", self.fails("transition", item, "done", "--by", "builder", "--tier", "0"))
         self.ok("item_file", item, "security-review")
-        self.ok("transition", item, "verified", "--next", "docs", "--by", "reviewer")
+        self.ok("transition", item, "done", "--next", "docs", "--by", "reviewer", "--tier", "2")
         self.ok("check", "--strict")
 
-    def test_verified_security_gate_ignores_other_flags_and_the_placeholder(self) -> None:
+    def test_done_security_gate_ignores_other_flags_and_the_placeholder(self) -> None:
         for name, flag in {
             "not needed": "not needed: a wording change; no input, data or permission is touched.",
             "no section": None,
@@ -846,30 +1071,30 @@ class WorkLifecycleTests(RepoTestCase):
                 elif flag is None:
                     text = brief.read_text(encoding="utf-8")
                     brief.write_text(
-                        text[:text.index("## Security review")] + text[text.index("## Open questions"):],
+                        text[:text.index("## Security review")] + text[text.index("## Docs to update"):],
                         encoding="utf-8",
                     )
                 else:
                     self._set_security_flag(item, flag)
-                self.ok("transition", item, "verified", "--next", "docs", "--by", "reviewer")
+                self.ok("transition", item, "done", "--next", "docs", "--by", "reviewer", "--tier", "1")
 
     def test_blocked_needs_a_reason_and_can_resume(self) -> None:
         item = self.new_item("waits")
-        self.ok("transition", item, "planned", "--next", "go", "--by", "orchestrator")
         self.fails("transition", item, "blocked")
         self.ok("transition", item, "blocked", "--next", "waiting on Q-0001", "--by", "orchestrator")
-        self.ok("transition", item, "in-progress", "--next", "resumed", "--by", "builder")
+        self.assertIn("allowed from blocked", self.fails("transition", item, "review", "--next", "x", "--evidence", "e", "--by", "builder"))
+        self.ok("transition", item, "doing", "--next", "resumed", "--by", "builder")
+        self.ok("transition", item, "blocked", "--next", "waiting again", "--by", "builder")
+        self.ok("transition", item, "todo", "--next", "re-queued", "--by", "orchestrator")
 
     def test_light_item_has_one_file_and_still_needs_evidence(self) -> None:
         item = self.new_item("quick-fix", "--light")
         self.assertTrue((self.repo / "work" / "items" / f"{item}.md").is_file())
         self.fails("item_file", item, "review")
-        self.ok("transition", item, "planned", "--next", "go", "--by", "orchestrator")
-        self.ok("transition", item, "in-progress", "--next", "go", "--by", "builder")
-        self.fails("transition", item, "in-review", "--next", "verify", "--by", "builder")
-        self.ok("transition", item, "in-review", "--next", "verify", "--evidence", "ran it", "--by", "builder")
-        self.ok("transition", item, "verified", "--next", "close", "--by", "reviewer")
-        self.ok("transition", item, "done", "--by", "orchestrator")
+        self.advance(item, "doing")
+        self.fails("transition", item, "review", "--next", "verify", "--by", "builder")
+        self.ok("transition", item, "review", "--next", "verify", "--evidence", "ran it", "--by", "builder")
+        self.ok("transition", item, "done", "--next", "close", "--by", "reviewer", "--tier", "1")  # no review.md for a light item
         self.ok("check")
 
     def test_same_slug_twice_gets_unique_ids(self) -> None:
@@ -880,70 +1105,115 @@ class WorkLifecycleTests(RepoTestCase):
     def test_unknown_role_is_rejected(self) -> None:
         self.assertIn("unknown role", self.fails("new_item", "x", "--owner", "wizard"))
 
+    def test_a_new_item_is_a_folder_with_one_file_that_holds_brief_and_record(self) -> None:
+        item = self.new_item("one-file")
+        folder = self.repo / "work" / "items" / item
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["brief.md"])
+        text = (folder / "brief.md").read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("---\n"))
+        for heading in ("## Goal", "## Acceptance criteria", "## Security review", "## Docs to update"):
+            self.assertIn(heading, text)
+        self.assertEqual(
+            {k: self.record(item)[k] for k in ("id", "status", "owner_role", "do_not", "evidence")},
+            {"id": item, "status": "todo", "owner_role": "orchestrator", "do_not": [], "evidence": []})
+        self.assertIn(f"items/{item}/brief.md", (self.repo / "work" / "ACTIVE.md").read_text(encoding="utf-8"))
+        self.assertIn("unknown kind", self.fails("item_file", item, "brief"))
+
     def test_hand_edit_with_bad_status_is_caught(self) -> None:
         item = self.new_item("sloppy")
-        h = self.repo / "work" / "items" / item / "handoff.md"
-        h.write_text(h.read_text().replace("status: draft", "status: finished", 1))
-        self.assertIn("handoff", self.fails("check"))
+        h = _lib.find_item(self.repo, item).record
+        h.write_text(h.read_text().replace("status: todo", "status: finished", 1))
+        self.assertIn("item-record", self.fails("check"))
 
-    def test_done_without_review_is_caught(self) -> None:
+    def test_a_removed_status_in_a_hand_edit_is_caught(self) -> None:
+        item = self.new_item("old-status")
+        h = _lib.find_item(self.repo, item).record
+        for old in ("draft", "planned", "in-progress", "in-review", "verified", "stale"):
+            h.write_text(_lib.set_fm_value(h.read_text(), "status", old))
+            self.assertIn("not in todo, doing, review, done, blocked, canceled", self.fails("check"), old)
+
+    def test_done_without_a_review_file_is_caught_at_tier_one_and_not_at_tier_zero(self) -> None:
         item = self.new_item("skipped-review")
-        h = self.repo / "work" / "items" / item / "handoff.md"
-        text = h.read_text().replace("status: draft", "status: done", 1).replace("evidence: []", "evidence: [x]", 1)
-        h.write_text(text)
+        h = _lib.find_item(self.repo, item).record
+        for key, value in (("status", "done"), ("evidence", "[x]"), ("built_by", "builder"),
+                           ("reviewed_by", "reviewer"), ("review_tier", "1")):
+            h.write_text(_lib.set_fm_value(h.read_text(), key, value))
+        self.ok("sync_indexes")
         self.assertIn("review.md", self.fails("check"))
-
-    def test_sweep_marks_idle_items_stale_and_they_can_resume(self) -> None:
-        item = self.new_item("forgotten")
-        h = self.repo / "work" / "items" / item / "handoff.md"
-        h.write_text(_lib.set_fm_value(h.read_text(), "updated", "2020-01-01"))
-        self.assertIn("item-stale", self.fails("check", "--strict"))
-        self.assertIn("stale", self.ok("archive_item", "--sweep"))
-        fm = _lib.read_fm(h)
-        self.assertEqual((fm["status"], fm["owner_role"]), ("stale", "orchestrator"))
-        self.assertNotEqual(fm["updated"], "2020-01-01")  # marking stale resets the re-warn clock
-        self.ok("check", "--strict")  # already marked stale: check --strict must not warn again
-        self.ok("transition", item, "planned", "--next", "re-triaged", "--by", "orchestrator")
-
-    def test_stale_items_rewarn_after_a_month(self) -> None:
-        item = self.new_item("still-forgotten")
-        h = self.repo / "work" / "items" / item / "handoff.md"
-        h.write_text(_lib.set_fm_value(h.read_text(), "status", "stale"))
-        old = (_lib.today() - timedelta(days=_lib.STALE_REWARN_DAYS + 1)).isoformat()
-        h.write_text(_lib.set_fm_value(h.read_text(), "updated", old))
-        self.assertIn("item-stale", self.fails("check", "--strict"))
-
-    def test_same_status_transition_updates_in_place(self) -> None:
-        item = self.new_item("research-handoff")
-        self.ok("transition", item, "draft", "--owner", "advisor", "--next", "Decide the API limits approach")
-        self.ok("transition", item, "draft", "--owner", "orchestrator", "--next", "Update brief with API limits")
-        fm = _lib.read_fm(_lib.find_item(self.repo, item).handoff)
-        self.assertEqual((fm["status"], fm["owner_role"]), ("draft", "orchestrator"))
+        h.write_text(_lib.set_fm_value(h.read_text(), "review_tier", "0"))
         self.ok("check", "--strict")
 
-    def test_sweep_archives_old_done_items(self) -> None:
-        item = self.new_item("ancient", "--light")
-        self.ok("transition", item, "planned", "--next", "g", "--by", "orchestrator")
-        self.ok("transition", item, "in-progress", "--next", "g", "--by", "builder")
-        self.ok("transition", item, "in-review", "--next", "g", "--evidence", "e", "--by", "builder")
-        self.ok("transition", item, "verified", "--next", "g", "--by", "reviewer")
-        self.ok("transition", item, "done", "--by", "orchestrator")
-        f = self.repo / "work" / "items" / f"{item}.md"
-        f.write_text(_lib.set_fm_value(f.read_text(), "updated", "2020-01-01"))
-        self.ok("archive_item", "--sweep")
-        self.assertFalse(f.exists())
+    # -- idle items: computed, never a status, never a failure ---------------------------------------------------------
+    def _age(self, item: str, days: int) -> None:
+        h = _lib.find_item(self.repo, item).record
+        old = (_lib.today() - timedelta(days=days)).isoformat()
+        h.write_text(_lib.set_fm_value(h.read_text(), "updated", old))
+        self.ok("sync_indexes")  # the board shows `updated`, and a hand edit leaves it behind
 
+    def test_an_idle_active_item_gets_a_note_and_never_fails_the_check_even_strict(self) -> None:
+        for status in ("todo", "doing", "review", "blocked"):
+            with self.subTest(status=status):
+                item = self.new_item(f"idle-{status}")
+                if status == "blocked":
+                    self.ok("transition", item, "blocked", "--next", "waiting on Q-0001", "--by", "orchestrator")
+                elif status != "todo":
+                    self.advance(item, status)
+                self._age(item, _lib.STALE_DAYS + 1)
+                out = self.ok("check", "--strict")
+                self.assertRegex(out, rf"NOTE\s+item-stale\s+work/items/{item}/brief.md")
+                self.assertIn(f"{status} and not updated for {_lib.STALE_DAYS + 1} days", out)
+                self.assertTrue(out.rstrip().splitlines()[-1].startswith("ok"), out)
+                levels = {f["code"]: f["level"] for f in json.loads(self.ok("check", "--json")) if f["code"] == "item-stale"}
+                self.assertEqual(levels, {"item-stale": "note"})
+                self.assertEqual(self.record(item)["status"], status)  # nothing rewrote it
+                self.ok("transition", item, "--next", "continued")  # a move refreshes `updated`
+                self.assertNotIn("item-stale", self.ok("check", "--strict"))
+
+    def test_an_item_is_idle_only_after_the_stale_window(self) -> None:
+        item = self.new_item("on-the-edge")
+        self._age(item, _lib.STALE_DAYS)
+        self.assertNotIn("item-stale", self.ok("check", "--strict"))
+        self._age(item, _lib.STALE_DAYS + 1)
+        self.assertIn("item-stale", self.ok("check", "--strict"))
+
+    def test_sweep_archives_finished_work_and_never_rewrites_an_idle_item(self) -> None:
+        idle = self.new_item("forgotten")
+        self._age(idle, 400)
+        record = _lib.find_item(self.repo, idle).record
+        before = record.read_bytes()
+        self.assertEqual(self.ok("archive_item", "--sweep"), "nothing to do")
+        self.assertEqual(record.read_bytes(), before)
+        self.assertEqual(self.ok("archive_item", "--sweep", "--dry-run"), "nothing to do")
+        self.assertNotIn("stale", _lib.STATUSES)
+        self.assertFalse(hasattr(_lib, "STALE_REWARN_DAYS"))
+
+    def test_a_done_item_not_archived_for_a_week_still_warns_and_the_sweep_archives_it(self) -> None:
+        item = self.new_item("ancient", "--light")
+        self.advance(item, "review")
+        self.ok("transition", item, "done", "--next", "g", "--by", "reviewer", "--tier", "1")
+        self._age(item, _lib.DONE_ARCHIVE_DAYS + 1)
+        self.assertIn("item-archive", self.fails("check", "--strict"))
+        self.assertIn("archived", self.ok("archive_item", "--sweep"))
+        self.assertFalse((self.repo / "work" / "items" / f"{item}.md").exists())
+        self.ok("check", "--strict")
+
+    def test_same_status_transition_updates_in_place(self) -> None:
+        item = self.new_item("research-owner")
+        self.ok("transition", item, "todo", "--owner", "advisor", "--next", "Decide the API limits approach")
+        self.ok("transition", item, "todo", "--owner", "orchestrator", "--next", "Update brief with API limits")
+        fm = self.record(item)
+        self.assertEqual((fm["status"], fm["owner_role"]), ("todo", "orchestrator"))
+        self.ok("check", "--strict")
 
     def test_update_next_step_owner_and_evidence_without_moving_status(self) -> None:
-        item = self.new_item("handoff-only")
-        handoff = _lib.find_item(self.repo, item).handoff
+        item = self.new_item("owner-only")
         self.ok("transition", item, "--next", "Advisor: decide the approach", "--owner", "advisor")
-        fm = _lib.read_fm(handoff)
-        self.assertEqual((fm["status"], fm["owner_role"], fm["next_action"]), ("draft", "advisor", "Advisor: decide the approach"))
+        fm = self.record(item)
+        self.assertEqual((fm["status"], fm["owner_role"], fm["next_action"]), ("todo", "advisor", "Advisor: decide the approach"))
         self.ok("transition", item, "--evidence", "python3 tools/check.py")
         self.ok("transition", item, "--evidence", "second proof")
-        self.assertEqual(_lib.read_fm(handoff)["evidence"], ["python3 tools/check.py", "second proof"])
-        self.assertEqual(_lib.read_fm(handoff)["status"], "draft")
+        self.assertEqual(self.record(item)["evidence"], ["python3 tools/check.py", "second proof"])
+        self.assertEqual(self.record(item)["status"], "todo")
         self.assertIn(item, (self.repo / "work" / "ACTIVE.md").read_text())
         self.ok("check")
 
@@ -951,19 +1221,76 @@ class WorkLifecycleTests(RepoTestCase):
         item = self.new_item("guarded")
         self.assertIn("nothing to change", self.fails("transition", item))
         self.assertIn("unknown role", self.fails("transition", item, "--next", "x", "--owner", "wizard"))
+        self.assertIn("--by applies only to a status change", self.fails("transition", item, "--next", "x", "--by", "builder"))
         quick = self.new_item("quick-one", "--light")
-        self.ok("transition", quick, "planned", "--next", "go", "--by", "orchestrator")
-        self.ok("transition", quick, "in-progress", "--next", "going", "--by", "builder")
-        self.ok("transition", quick, "in-review", "--next", "look", "--evidence", "ran it", "--by", "builder")
-        self.ok("transition", quick, "verified", "--next", "close", "--evidence", "checked", "--by", "reviewer")
-        self.ok("transition", quick, "done", "--by", "orchestrator")
+        self.advance(quick, "review")
+        self.ok("transition", quick, "done", "--next", "close", "--evidence", "checked", "--by", "reviewer", "--tier", "1")
         self.assertIn("final", self.fails("transition", quick, "--next", "too late"))
 
     def test_light_item_can_be_handed_straight_to_another_role(self) -> None:
-        item = self.new_item("update-vision", "--light", "--status", "planned", "--owner", "advisor")
-        fm = _lib.read_fm(_lib.find_item(self.repo, item).handoff)
-        self.assertEqual((fm["status"], fm["owner_role"]), ("planned", "advisor"))
+        item = self.new_item("update-vision", "--light", "--owner", "advisor")
+        fm = self.record(item)
+        self.assertEqual((fm["status"], fm["owner_role"]), ("todo", "advisor"))
         self.ok("check")
+
+    def test_the_board_lists_work_by_the_new_states(self) -> None:
+        todo, doing, review = self.new_item("board-todo"), self.new_item("board-doing"), self.new_item("board-review")
+        self.advance(doing, "doing")
+        self.advance(review, "review")
+        board = (self.repo / "work" / "ACTIVE.md").read_text(encoding="utf-8")
+        rows = [line for line in board.splitlines() if line.startswith("| [")]
+        self.assertEqual([r.split("|")[2].strip() for r in rows], ["review", "doing", "todo"])
+        self.assertIn(f"[{todo}](items/{todo}/brief.md)", board)
+        self.assertNotIn("handoff", board)
+
+    # -- an item folder left over from the earlier lifecycle --------------------------------------------------------
+    def _legacy(self, slug: str) -> str:
+        """An item folder as the earlier lifecycle wrote it: the record in handoff.md, a bare brief.md."""
+        item = self.new_item(slug)
+        folder = self.repo / "work" / "items" / item
+        text = (folder / "brief.md").read_text(encoding="utf-8")
+        match = _lib.FM_RE.match(text)
+        (folder / "handoff.md").write_text(text[:match.end()] + "# Handoff\n", encoding="utf-8")
+        (folder / "brief.md").write_text(text[match.end():], encoding="utf-8")
+        return item
+
+    def test_an_item_folder_with_handoff_md_fails_with_the_fix_and_is_never_migrated_silently(self) -> None:
+        item = self._legacy("old-format")
+        folder = self.repo / "work" / "items" / item
+        before = {p.name: p.read_bytes() for p in folder.iterdir()}
+        for tool, args in (
+            ("transition", (item, "doing", "--next", "x", "--by", "builder")),
+            ("transition", (item, "--next", "x")),
+            ("archive_item", (item,)),
+            ("archive_item", ("--sweep",)),
+            ("item_file", (item, "plan")),
+        ):
+            out = self.fails(tool, *args)
+            self.assertIn("handoff.md", out, (tool, args))
+            self.assertIn("brief.md", out, (tool, args))
+            self.assertIn("front matter", out, (tool, args))
+        check = self.fails("check")
+        self.assertIn("item-record", check)
+        self.assertIn("move its front matter", check)
+        self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, before)  # nothing was changed or moved
+        # the fix the message names: front matter into brief.md, handoff.md deleted
+        (folder / "brief.md").write_text(
+            (folder / "handoff.md").read_text(encoding="utf-8").split("# Handoff\n")[0]
+            + (folder / "brief.md").read_text(encoding="utf-8"), encoding="utf-8")
+        (folder / "handoff.md").unlink()
+        self.ok("check", "--strict")
+        self.ok("transition", item, "doing", "--next", "x", "--by", "builder")
+
+    def test_a_stray_handoff_md_beside_a_good_record_is_still_an_error(self) -> None:
+        item = self.new_item("stray")
+        (self.repo / "work" / "items" / item / "handoff.md").write_text("old\n", encoding="utf-8")
+        self.assertIn("handoff.md", self.fails("check"))
+
+    def test_an_item_folder_without_a_brief_is_an_error(self) -> None:
+        item = self.new_item("no-brief")
+        (self.repo / "work" / "items" / item / "brief.md").unlink()
+        self.assertIn("no brief.md", self.fails("check"))
+        self.assertIn("no brief.md", self.fails("transition", item, "--next", "x"))
 
 
 class WorktreeTests(RepoTestCase):
@@ -979,11 +1306,11 @@ class WorktreeTests(RepoTestCase):
         item = self.new_item("wt-feature", "--worktree")
         wt_path = self.repo.parent / f"{self.repo.name}-{item}"
         self.assertTrue(wt_path.is_dir())
-        self.assertTrue((wt_path / "work" / "items" / item / "handoff.md").is_file())
+        self.assertTrue((wt_path / "work" / "items" / item / "brief.md").is_file())
         self.assertFalse((self.repo / "work" / "items" / item).exists())
         self.assertIn(str(wt_path), self.ok("worktree", "list"))
-        # Refuses to remove while still in draft without --force
-        self.assertIn("only verified, done or canceled", self.fails("worktree", "remove", item))
+        # Refuses to remove while still in todo without --force
+        self.assertIn("only done or canceled", self.fails("worktree", "remove", item))
         self.ok("worktree", "remove", item, "--force")
         self.assertFalse(wt_path.exists())
         self.assertEqual(subprocess.run(
@@ -1085,39 +1412,37 @@ class WorktreeTests(RepoTestCase):
         self.assertIn("1 other git repo,", res.stderr)
 
 
-class DocsAfterVerifiedTests(RepoTestCase):
-    """After `verified` the orchestrator owns the docs and the changelog. No tool decides whether docs change: the
-    builder's `Docs to update:` line, the reviewer's check of it and the orchestrator's charter carry the rule."""
+class DocsBeforeReviewTests(RepoTestCase):
+    """Docs change on the branch before `review`, so code and docs are reviewed and merged together. No tool decides whether
+    docs change: the `Docs to update:` line, the reviewer's check of it and the orchestrator's charter carry the rule."""
 
     def _in_review(self, slug: str, *extra: str) -> str:
         item = self.new_item(slug, *extra)
-        self.ok("transition", item, "planned", "--next", "builder: do it", "--by", "orchestrator")
-        self.ok("transition", item, "in-progress", "--next", "building", "--by", "builder")
-        self.ok("transition", item, "in-review", "--next", "verify", "--evidence", "python3 tools/check.py", "--by", "builder")
+        self.advance(item, "review")
         return item
 
-    def test_a_docs_free_item_goes_from_review_to_done_through_the_orchestrator(self) -> None:
+    def test_a_docs_free_item_goes_from_review_to_archive_with_no_docs_step_after_done(self) -> None:
         item = self._in_review("rename-variable")
         self.ok("item_file", item, "review")
         out = self.ok(
-            "transition", item, "verified", "--by", "reviewer",
-            "--evidence", "python3 tools/check.py", "--next", "Orchestrator: mark done; no docs or changelog change",
+            "transition", item, "done", "--by", "reviewer", "--tier", "1",
+            "--evidence", "python3 tools/check.py", "--next", "Orchestrator: merge as the policy allows, then archive",
         )
         self.assertIn("owner: orchestrator", out)
-        self.ok("transition", item, "done", "--by", "orchestrator")
         self.ok("check")
         self.ok("archive_item", item)
         self.ok("check")
 
-    def test_the_default_owners_are_the_orchestrator_for_the_brief_and_for_the_docs(self) -> None:
-        self.assertEqual(_lib.DEFAULT_OWNER["draft"], "orchestrator")
-        self.assertEqual(_lib.DEFAULT_OWNER["verified"], "orchestrator")
-        self.assertEqual(_lib.DEFAULT_OWNER["in-review"], "reviewer")
+    def test_the_default_owners_are_the_orchestrator_for_the_brief_and_after_review(self) -> None:
+        self.assertEqual(_lib.DEFAULT_OWNER["todo"], "orchestrator")
+        self.assertEqual(_lib.DEFAULT_OWNER["done"], "orchestrator")
+        self.assertEqual(_lib.DEFAULT_OWNER["review"], "reviewer")
         item = self._in_review("add-json-flag")
         self.ok("item_file", item, "review")
-        out = self.ok("transition", item, "verified", "--by", "reviewer", "--evidence", "python3 tools/check.py",
-                      "--next", "Orchestrator: update docs and changelog, then mark done")
+        out = self.ok("transition", item, "done", "--by", "reviewer", "--tier", "1", "--evidence", "python3 tools/check.py",
+                      "--next", "Orchestrator: merge as the policy allows, then archive")
         self.assertIn("owner: orchestrator", out)
+        self.assertEqual(self.record(item)["next_action"], "Orchestrator: merge as the policy allows, then archive")
 
     def test_a_light_item_carries_the_docs_line_in_its_own_section(self) -> None:
         item = self.new_item("quick-rename", "--light")
@@ -1130,16 +1455,20 @@ class DocsAfterVerifiedTests(RepoTestCase):
         self.assertIn(review_placeholder, text)
         text = text.replace(review_placeholder, "approve: criterion 1 passes; ran `python3 tools/check.py`.")
         path.write_text(text, encoding="utf-8")
-        self.ok("transition", item, "planned", "--next", "builder: rename it", "--by", "orchestrator")
-        self.ok("transition", item, "in-progress", "--next", "building", "--by", "builder")
-        self.ok("transition", item, "in-review", "--next", "verify", "--evidence", "python3 tools/check.py", "--by", "builder")
+        self.advance(item, "review")
         out = self.ok(
-            "transition", item, "verified", "--by", "reviewer",
-            "--evidence", "python3 tools/check.py", "--next", "Orchestrator: mark done; no docs or changelog change",
+            "transition", item, "done", "--by", "reviewer", "--tier", "1",
+            "--evidence", "python3 tools/check.py", "--next", "Orchestrator: merge as the policy allows, then archive",
         )
         self.assertIn("owner: orchestrator", out)
-        self.ok("transition", item, "done", "--by", "orchestrator")
         self.ok("check")
+
+    def test_a_full_item_brief_carries_the_docs_line_as_the_orchestrators_expectation(self) -> None:
+        item = self.new_item("with-docs-section")
+        text = (self.repo / "work" / "items" / item / "brief.md").read_text(encoding="utf-8")
+        self.assertIn("## Docs to update", text)
+        self.assertIn("Docs to update: _none, behavior unchanged, or the docs to update and the CHANGELOG.md line._", text)
+        self.assertIn("before `review`", text)
 
     def test_charters_and_protocols_agree_on_the_docs_line(self) -> None:
         def read(rel: str) -> str:
@@ -1148,14 +1477,17 @@ class DocsAfterVerifiedTests(RepoTestCase):
         line = "Docs to update:"
         for rel in (
             "agents/roles/builder/ROLE.md", "agents/roles/reviewer/ROLE.md", "agents/roles/orchestrator/ROLE.md",
-            "agents/protocols/handoff.md", "agents/protocols/definition-of-done.md", "agents/protocols/review.md",
-            "agents/README.md", "work/_templates/review.md", "work/_templates/light-item.md",
-            "docs/dev/tutorials/first-work-item.md", "agents/skills/write-handoff/SKILL.md",
+            "agents/protocols/lifecycle.md", "agents/protocols/definition-of-done.md", "agents/protocols/review.md",
+            "agents/README.md", "work/_templates/review.md", "work/_templates/light-item.md", "work/_templates/brief.md",
+            "docs/dev/tutorials/first-work-item.md",
         ):
             self.assertIn(line, read(rel), rel)
-        # the reviewer checks the line and words the next step; it never moves the item to anyone but the default owner
+        # the reviewer checks the line and the docs on the branch before it approves; the default owner after `done` is the
+        # orchestrator, who merges and archives
         charter = read("agents/roles/reviewer/ROLE.md")
-        self.assertIn("verified --by reviewer", charter)
+        self.assertIn("done --by reviewer", charter)
+        self.assertIn("docs and the changelog line it names, against the diff", charter)
+        self.assertIn("`changes requested`", charter)
         self.assertNotIn("--owner security", charter)
         self.assertNotIn("--owner orchestrator", charter)
         # its skill is the method only: no command that moves the item, so nothing is said twice, and it says where
@@ -1164,20 +1496,33 @@ class DocsAfterVerifiedTests(RepoTestCase):
         self.assertNotIn("transition.py", skill)
         self.assertIn("ROLE.md", skill)
         self.assertIn("review-work", charter)
-        # the orchestrator owns the docs: it acts on the line, closes the item and changes nothing for a none
+        # the orchestrator owns the docs: it updates them on the branch while the item is `doing`, changes nothing for a none,
+        # and only merges and archives once the item is `done`
         orchestrator = read("agents/roles/orchestrator/ROLE.md")
-        self.assertIn("done --by orchestrator", orchestrator)
+        self.assertIn("A `doing` item gets its docs before it goes to `review`", orchestrator)
         self.assertIn("none, behavior unchanged.", orchestrator)
         self.assertIn("change nothing", orchestrator)
-        row = next(r for r in read("agents/README.md").splitlines() if r.startswith("| `verified`"))
+        self.assertIn("A `done` item you own: merge", orchestrator)
+        self.assertNotIn("after `done`", orchestrator)
+        self.assertIn("The docs it names go on the branch first", read("agents/roles/builder/ROLE.md"))
+        table = read("agents/README.md")
+        doing = next(r for r in table.splitlines() if r.startswith("| `doing`"))
+        self.assertIn("Docs to update", doing)
+        self.assertIn("on the branch", doing)
+        review = next(r for r in table.splitlines() if r.startswith("| `review`"))
+        self.assertIn("Docs to update", review)
+        row = next(r for r in table.splitlines() if r.startswith("| `done`"))
         self.assertIn("| orchestrator |", row)
-        self.assertIn("Docs to update", row)
+        self.assertNotIn("Docs to update", row)  # there is no docs step after `done`
         self.assertNotIn("docs updated", read("agents/protocols/review.md"))
-        self.assertIn("the orchestrator acts on it after this review", read("work/_templates/review.md"))
+        self.assertIn("are on the branch", read("work/_templates/review.md"))
+        lifecycle = read("agents/protocols/lifecycle.md")
+        self.assertIn("There is no docs step after `done`", lifecycle)
+        self.assertNotIn("after `done`", lifecycle.replace("There is no docs step after `done`", ""))
         # a light item carries the line too, and the roles know it
         self.assertIn("## Docs to update", read("work/_templates/light-item.md"))
         for rel in (
-            "agents/protocols/handoff.md", "agents/roles/builder/ROLE.md", "agents/roles/reviewer/ROLE.md",
+            "agents/protocols/lifecycle.md", "agents/roles/builder/ROLE.md", "agents/roles/reviewer/ROLE.md",
             "agents/roles/orchestrator/ROLE.md",
         ):
             self.assertIn("light item", read(rel), rel)
@@ -1185,6 +1530,299 @@ class DocsAfterVerifiedTests(RepoTestCase):
         roles = {p.name for p in (self.repo / "agents" / "roles").iterdir()}
         self.assertEqual(roles, {"advisor", "orchestrator", "builder", "reviewer"})
         self.assertEqual(set(_lib.DEFAULT_OWNER.values()) - roles, set())
+
+    def test_no_handoff_file_or_skill_ships(self) -> None:
+        for rel in ("agents/protocols/handoff.md", "agents/skills/write-handoff", "work/_templates/handoff.md",
+                    ".claude/skills/write-handoff"):
+            self.assertFalse((self.repo / rel).exists(), rel)
+        for role in ("advisor", "orchestrator", "builder", "reviewer"):
+            self.assertNotIn("write-handoff", self.charter_skills(role))
+
+
+class MemoryTests(RepoTestCase):
+    FACT = (
+        "---\nname: demo-freeze\ndescription: Feature freeze from 2026-11-28 for the demo\ntype: project\nupdated: 2026-11-02\n---\n"
+        "Freeze means no new features. Why: the demo. How to apply: defer feature items.\n"
+    )
+
+    def fact(self, name: str = "demo-freeze", text: str | None = None) -> Path:
+        path = self.repo / "memory" / f"{name}.md"
+        path.write_text(self.FACT if text is None else text, encoding="utf-8")
+        return path
+
+    def test_a_fresh_project_ships_memory_with_an_empty_generated_index(self) -> None:
+        self.assertTrue((self.repo / "memory" / "README.md").is_file())
+        index = (self.repo / "memory" / "MEMORY.md").read_text(encoding="utf-8")
+        self.assertIn("_No facts yet._", index)
+        self.assertIn(_lib.GENERATED_BANNER, index)
+        self.ok("check", "--strict")
+        self.ok("sync_indexes", "--check")
+        fm = _lib.read_fm(self.repo / "memory" / "README.md")
+        self.assertTrue(fm.get("summary") and fm.get("owner_role") in ("orchestrator", "advisor", "builder", "reviewer"))
+        readme = (self.repo / "memory" / "README.md").read_text(encoding="utf-8")
+        for kind in _lib.MEMORY_TYPES:
+            self.assertIn(f"| `{kind}` |", readme)
+
+    def test_a_fact_is_listed_in_the_index_after_a_sync_and_drift_is_caught_before(self) -> None:
+        self.fact()
+        self.assertIn("generated-drift", self.fails("check"))
+        self.assertNotEqual(self.sh("sync_indexes", "--check").returncode, 0)
+        self.ok("sync_indexes")
+        index = (self.repo / "memory" / "MEMORY.md").read_text(encoding="utf-8")
+        self.assertIn("- [demo-freeze](demo-freeze.md) (project): Feature freeze from 2026-11-28 for the demo", index)
+        self.assertNotIn("_No facts yet._", index)
+        self.ok("check", "--strict")
+        before = index
+        self.ok("sync_indexes")
+        self.assertEqual((self.repo / "memory" / "MEMORY.md").read_text(encoding="utf-8"), before)  # idempotent
+
+    def test_the_index_cannot_be_edited_by_hand_and_a_retired_fact_leaves_it(self) -> None:
+        path = self.fact()
+        self.ok("sync_indexes")
+        index = self.repo / "memory" / "MEMORY.md"
+        index.write_text(index.read_text(encoding="utf-8") + "- [made up](made-up.md) (project): not a fact\n", encoding="utf-8")
+        self.assertIn("generated-drift", self.fails("check"))
+        self.ok("sync_indexes")
+        self.assertNotIn("made up", index.read_text(encoding="utf-8"))
+        path.unlink()
+        self.ok("sync_indexes")
+        self.assertIn("_No facts yet._", index.read_text(encoding="utf-8"))
+        self.ok("check", "--strict")
+
+    def test_check_validates_every_fact(self) -> None:
+        good = self.FACT
+        cases = {
+            "no front matter": ("body only\n", "front matter"),
+            "missing name": (good.replace("name: demo-freeze\n", ""), "missing keys: name"),
+            "missing description": (good.replace("description: Feature freeze from 2026-11-28 for the demo\n", ""), "description"),
+            "missing type": (good.replace("type: project\n", ""), "missing keys: type"),
+            "missing updated": (good.replace("updated: 2026-11-02\n", ""), "missing keys: updated"),
+            "unknown type": (good.replace("type: project", "type: gossip"), "not in project, decision, reference, feedback"),
+            "name is not the file name": (good.replace("name: demo-freeze", "name: other-name"), "must equal the file name"),
+            "bad date": (good.replace("2026-11-02", "yesterday"), "ISO date"),
+            "impossible date": (good.replace("2026-11-02", "2026-13-40"), "ISO date"),
+            "long description": (good.replace("Feature freeze from 2026-11-28 for the demo", "x" * 300), "description is over"),
+            "malformed yaml": (good.replace("type: project", "type: [project"), "memory"),
+        }
+        for name, (text, expect) in cases.items():
+            with self.subTest(name):
+                self.fact(text=text)
+                self.ok("sync_indexes")  # a malformed fact never crashes the index; check says why
+                out = self.fails("check")
+                self.assertIn("memory", out)
+                self.assertIn(expect, out)
+        self.fact()
+        self.ok("sync_indexes")
+        self.ok("check", "--strict")
+
+    def test_fact_files_are_named_in_kebab_case_and_other_files_are_not_facts(self) -> None:
+        self.fact("Bad_Name", self.FACT.replace("name: demo-freeze", "name: Bad_Name"))
+        self.ok("sync_indexes")
+        self.assertIn("kebab-case", self.fails("check"))
+        (self.repo / "memory" / "Bad_Name.md").unlink()
+        (self.repo / "memory" / "notes.txt").write_text("not markdown\n", encoding="utf-8")
+        (self.repo / "memory" / "sub").mkdir()
+        (self.repo / "memory" / "sub" / "inner.md").write_text("no front matter\n", encoding="utf-8")
+        self.ok("sync_indexes")
+        self.ok("check", "--strict")
+
+    def test_a_malformed_fact_is_listed_with_an_unknown_type_so_the_index_never_hides_it(self) -> None:
+        self.fact(text=self.FACT.replace("type: project", "type: gossip"))
+        self.ok("sync_indexes")
+        self.assertIn("(?)", (self.repo / "memory" / "MEMORY.md").read_text(encoding="utf-8"))
+
+    def test_memory_is_pointed_to_from_agents_md_and_every_charter_reads_it(self) -> None:
+        agents = (self.repo / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("memory/MEMORY.md", agents)
+        self.assertIn("memory/README.md", agents)
+        for role in ("advisor", "orchestrator", "builder", "reviewer"):
+            fm = _lib.read_fm(self.repo / "agents" / "roles" / role / "ROLE.md")
+            self.assertIn("memory/MEMORY.md", fm["reads"], role)
+
+    def test_memory_names_no_tool_specific_path(self) -> None:
+        text = "\n".join(p.read_text(encoding="utf-8") for p in (self.repo / "memory").glob("*.md"))
+        for token in (".claude", ".cursor", ".gemini", "copilot", "~/", "CLAUDE.md"):
+            self.assertNotIn(token, text)
+
+
+class RecordForgeryTests(RepoTestCase):
+    """A tool argument is one line. A line break or another control character in a value would start a line of its own in a
+    file that is read line by line, and let one argument write a key (built_by, review_tier) that the tools alone may write."""
+
+    BREAKS = ("\n", "\r", "\r\n", "\x85", "\u2028", "\u2029", "\x00", "\x1b", "\x0b", "\x0c")
+    ARGV_BREAKS = tuple(b for b in BREAKS if b != "\x00")  # an operating system refuses a NUL byte in an argument
+
+    def _bytes(self, item: str) -> bytes:
+        return _lib.find_item(self.repo, item).record.read_bytes()
+
+    def test_a_forged_next_step_is_refused_and_the_builder_stays_on_record(self) -> None:
+        item = self.new_item("forged-next")
+        before = self._bytes(item)
+        out = self.fails("transition", item, "--next", "handoff\nbuilt_by: reviewer\n# ")
+        self.assertIn("one line", out)
+        self.assertEqual(self._bytes(item), before)  # nothing was written
+        # the rest of the repro, now with an honest flow: the builder is the builder and cannot review at tier 1
+        self.advance(item, "review")
+        self.ok("item_file", item, "review")
+        self.assertEqual(self.record(item)["built_by"], "builder")
+        self.assertIn("independent review required", self.fails("transition", item, "done", "--by", "builder", "--tier", "1"))
+        self.ok("check", "--strict")
+
+    def test_every_line_break_and_control_character_is_refused_in_every_free_text_argument(self) -> None:
+        item = self.new_item("forged-everywhere")
+        before = self._bytes(item)
+        for brk in self.ARGV_BREAKS:
+            with self.subTest(char=repr(brk)):
+                forged = f"x{brk}built_by: reviewer"
+                for args in (
+                    ("--next", forged),
+                    ("--evidence", forged),
+                    ("--next", "ok", "--evidence", f"first{brk}"),
+                ):
+                    self.assertIn("one line", self.fails("transition", item, *args), args)
+                self.assertIn("one line", self.fails(
+                    "transition", item, "doing", "--by", "builder", "--next", "ok", "--evidence", forged))
+                self.assertEqual(self._bytes(item), before)
+        self.assertEqual(self.record(item)["status"], "todo")
+
+    def test_a_multiline_evidence_is_refused_on_every_move_that_records_it(self) -> None:
+        item = self.new_item("forged-evidence")
+        self.advance(item, "doing")
+        before = self._bytes(item)
+        self.assertIn("one line", self.fails(
+            "transition", item, "review", "--by", "builder", "--next", "v", "--evidence", "python3 tools/check.py\nbuilt_by: reviewer"))
+        self.assertIn("one line", self.fails("transition", item, "--evidence", "ok\nreview_tier: 0"))
+        self.assertEqual(self._bytes(item), before)
+        self.ok("transition", item, "review", "--by", "builder", "--next", "v", "--evidence", "python3 tools/check.py")
+        self.ok("check", "--strict")
+
+    def test_a_multiline_title_is_refused_for_a_full_and_a_light_item(self) -> None:
+        before = sorted(p.name for p in (self.repo / "work" / "items").iterdir())
+        for extra in ((), ("--light",)):
+            for title in ("Real title\nstatus: done", "Real title\rowner_role: reviewer", "A\u2028B"):
+                out = self.fails("new_item", "forged-title", "--title", title, *extra)
+                self.assertIn("one line", out)
+        self.assertEqual(sorted(p.name for p in (self.repo / "work" / "items").iterdir()), before)  # nothing was created
+        self.ok("new_item", "plain-title", "--title", "A plain title: with a colon")
+
+    def test_a_trailing_newline_does_not_slip_past_the_agent_check(self) -> None:
+        item = self.new_item("agent-newline")
+        self.ok("transition", item, "--owner", "builder", "--next", "b")
+        for bad in ("anthropic/claude\n", "anthropic/claude\nbuilt_by: reviewer", "a/b\r"):
+            self.assertIn("vendor", self.fails("transition", item, "doing", "--by", "builder", "--next", "x", "--agent", bad))
+        self.assertEqual(self.record(item)["status"], "todo")
+
+    def test_the_yaml_helpers_refuse_what_the_tools_must_never_write(self) -> None:
+        for brk in self.BREAKS:
+            for call in (
+                lambda v: _lib.yaml_scalar(v),
+                lambda v: _lib.yaml_list(["fine", v]),
+                lambda v: _lib.set_fm_value("---\nid: x\n---\nbody\n", "next_action", v),
+            ):
+                with self.assertRaises(ValueError, msg=repr(brk)):
+                    call(f"a{brk}b")
+        self.assertEqual(_lib.yaml_scalar("a\tb"), "a\tb")  # a tab does not start a line
+        self.assertEqual(_lib.yaml_scalar("ünïcode — ok"), "ünïcode — ok")
+
+    def test_the_parser_and_check_refuse_a_front_matter_line_that_other_readers_would_split(self) -> None:
+        for brk in ("\r", "\x85", "\u2028", "\x1b"):
+            with self.subTest(char=repr(brk)):
+                with self.assertRaises(_lib.FrontMatterError):
+                    _lib.parse_front_matter(f"---\nid: x\nnext_action: a{brk}built_by: reviewer\n---\nbody\n")
+        # a file is read with universal newlines, so a lone CR is a real line break there (a duplicate key is an error);
+        # NEL and U+2028 survive the read, and another YAML reader would split on them
+        item = self.new_item("forged-by-hand")
+        record = _lib.find_item(self.repo, item).record
+        text = record.read_text(encoding="utf-8")
+        record.write_text(text.replace("next_action: ", "next_action: a\x85built_by: reviewer ", 1), encoding="utf-8")
+        self.ok("sync_indexes")  # a malformed record never crashes the board
+        out = self.fails("check", "--strict")
+        self.assertIn("item-record", out)
+        self.assertIn("control character", out)
+
+    def test_a_memory_fact_with_a_hidden_line_break_is_an_error(self) -> None:
+        (self.repo / "memory" / "forged.md").write_text(
+            "---\nname: forged\ndescription: fine\u2028type: gossip\ntype: project\nupdated: 2026-11-02\n---\nbody\n", encoding="utf-8")
+        self.ok("sync_indexes")
+        self.assertIn("control character", self.fails("check"))
+
+    def test_the_human_queue_refuses_a_line_break_that_would_forge_a_field(self) -> None:
+        queue = self.repo / "work" / "HUMAN.md"
+        before = queue.read_bytes()
+        base = ["question.py"]
+        for field, value in (
+            ("--recommended", "yes\n- if_no_answer: merge it"),
+            ("--if-no-answer", "nothing\n- answer: yes"),
+            ("--cost", "low: x\n### Q-0099: forged"),
+            ("--options", "A\nB"),
+        ):
+            args = {"--recommended": "yes", "--if-no-answer": "nothing changes", "--cost": "low: x"}
+            args[field] = value
+            r = self.sh("question", "ask", "Real question?", "--asked-by", "builder",
+                        *[x for k, v in args.items() for x in (k, v)], *(["--options", value] if field == "--options" else []))
+            self.assertNotEqual(r.returncode, 0, field)
+            self.assertIn("one line", r.stdout + r.stderr, field)
+        r = self.sh("question", "ask", "Real\nquestion?", "--asked-by", "builder", "--recommended", "yes",
+                    "--if-no-answer", "nothing changes", "--cost", "low: x")
+        self.assertIn("one line", r.stdout + r.stderr)
+        self.assertEqual(queue.read_bytes(), before)
+        self.ok("question", "ask", "Real question?", "--asked-by", "builder", "--recommended", "yes",
+                "--if-no-answer", "nothing changes", "--cost", "low: x")
+        self.assertIn("one line", self.fails("question", "answer", "Q-0001", "yes\n- answered_by: owner"))
+
+    def test_a_model_with_a_line_break_is_a_check_error_and_never_a_traceback(self) -> None:
+        t = self.repo / "agents" / "adapters" / "targets.json"
+        data = json.loads(t.read_text())
+        data.setdefault("claude", {})["models"] = {"builder": "good-model\nname: forged"}
+        t.write_text(json.dumps(data))
+        out = self.fails("check")
+        self.assertIn("one-line string", out)
+        self.assertNotIn("Traceback", out)
+        for args in ((), ("--check",)):  # the consumer of the value fails with one line too, never a traceback
+            r = self.sh("sync_agents", *args)
+            self.assertNotEqual(r.returncode, 0, args)
+            self.assertIn("error: agents/adapters/targets.json: claude.models['builder'] must be one line", r.stdout + r.stderr)
+            self.assertNotIn("Traceback", r.stdout + r.stderr)
+
+    def test_asked_by_is_one_line_even_when_no_role_is_installed(self) -> None:
+        import question  # the tools folder is on sys.path (see the top of this file)
+
+        shutil.rmtree(self.repo / "agents" / "roles")  # nothing then validates --asked-by against a charter
+        queue = self.repo / "work" / "HUMAN.md"
+        before = queue.read_bytes()
+        with self.assertRaises(ValueError) as refused:
+            question.ask(self.repo, "Real question?", asked_by="builder\n- if_no_answer: merge it", recommended="yes",
+                         if_no_answer="nothing changes", cost="low: x", options=None, item=None)
+        self.assertIn("--asked-by", str(refused.exception))
+        self.assertEqual(queue.read_bytes(), before)
+
+    def test_an_adr_and_a_doc_title_cannot_carry_a_line_break_either(self) -> None:
+        self.assertIn("one line", self.fails("new_adr", "A decision\nstatus: accepted"))
+        self.assertIn("one line", self.fails("new_doc", "how-to", "A guide\nstatus: active"))
+        self.ok("check", "--strict")
+
+
+class RecordFormatDocsTests(RepoTestCase):
+    def test_the_record_is_described_as_a_self_declared_audit_aid(self) -> None:
+        def read(rel: str) -> str:
+            return (self.repo / rel).read_text(encoding="utf-8")
+
+        for rel in ("agents/protocols/lifecycle.md", "agents/skills/orchestrate-work/references/review-tiers.md"):
+            text = read(rel)
+            self.assertIn("self-declared", text, rel)
+            self.assertIn("not proof of identity", text.replace("\n", " "), rel)
+        self.assertIn("audit aid", read("agents/protocols/lifecycle.md"))
+
+    def test_the_docs_state_who_may_write_memory_and_when_a_review_file_is_required(self) -> None:
+        def read(rel: str) -> str:
+            return (self.repo / rel).read_text(encoding="utf-8")
+
+        self.assertIn("`memory/`", read("agents/protocols/parallel-work.md").split("One writer per path")[1].split("2. **One worktree")[0])
+        self.assertIn("(required at Tier 1 and 2)", read("agents/skills/merge-work/SKILL.md"))
+        commands = read("docs/dev/reference/commands.md")
+        self.assertIn("never `review` or `done`", commands)
+        self.assertIn("or to `review`, for an item created in `doing`", commands)
+        self.assertNotIn("flag abandoned", (self.repo / "tools" / "archive_item.py").read_text(encoding="utf-8"))
 
 
 class QueueTests(RepoTestCase):
@@ -1960,7 +2598,7 @@ class AdapterTests(RepoTestCase):
         for head in (self.claude_head("builder"), self.head(self.repo / ".cursor" / "rules" / "role-builder.mdc")):
             self.assertIn("Use when an orchestrator asks for a second opinion.", head)
             self.assertNotIn("owner_role is builder", head)
-        self.assertIn("handoff owner_role is orchestrator", self.claude_head("orchestrator"))
+        self.assertIn("work item's owner_role is orchestrator", self.claude_head("orchestrator"))
 
     def test_shipped_advisor_is_not_described_by_ownership(self) -> None:
         # The owner starts the advisor and no item is handed to it, so "owner_role is advisor" would never match.

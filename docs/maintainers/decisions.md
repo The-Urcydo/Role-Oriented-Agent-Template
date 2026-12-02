@@ -2,7 +2,8 @@
 
 [Root rules](../../AGENTS.md) govern work on this repository. The [runbook](runbook.md) has the
 procedures. [Decision records](../decisions/) capture the governing outcomes, and git preserves
-the decision history. Pending work belongs in the repository's issues.
+the decision history. Pending work belongs in the repository's issues; the [backlog](backlog.md) holds
+decided work that is not yet scheduled.
 
 Only `template/` supplies generated projects. A project writes its own ADRs from 0000 using the
 scaffold described in [ADR 0004](../decisions/0004-organize-docs-by-audience-and-type.md).

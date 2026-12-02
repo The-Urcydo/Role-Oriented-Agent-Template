@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
@@ -35,29 +36,40 @@ if sys.version_info < MIN_PYTHON:
 
 TOOLS_DIR = Path(__file__).resolve().parent
 
-# --- work-item state machine (single source of truth; protocol doc mirrors it) ---
-STATUSES = ("draft", "planned", "in-progress", "in-review", "verified", "done", "blocked", "stale", "canceled")
+# --- work-item state machine (single source of truth; agents/protocols/lifecycle.md mirrors it) ---
+STATUSES = ("todo", "doing", "review", "done", "blocked", "canceled")
 TRANSITIONS: dict[str, set[str]] = {
-    "draft": {"planned", "blocked", "canceled"},
-    "planned": {"in-progress", "blocked", "draft", "canceled"},
-    "in-progress": {"in-review", "blocked", "planned", "canceled"},
-    "in-review": {"verified", "in-progress", "blocked", "draft", "canceled"},
-    "verified": {"done", "in-progress", "canceled"},
-    "blocked": {"draft", "planned", "in-progress", "canceled"},
-    "stale": {"draft", "planned", "in-progress", "in-review", "canceled"},
+    "todo": {"doing", "blocked", "canceled"},
+    "doing": {"review", "todo", "blocked", "canceled"},
+    "review": {"done", "doing", "todo", "blocked", "canceled"},
+    "blocked": {"todo", "doing", "canceled"},
     "done": set(),
     "canceled": set(),
 }
-NEEDS_EVIDENCE = {"in-review", "verified", "done"}
-# Who acts next by default after a transition (mirrored in agents/protocols/handoff.md).
+# An item in one of these is still in flight. `done` and `canceled` are final and wait to be archived.
+ACTIVE_STATUSES = ("todo", "doing", "review", "blocked")
+NEEDS_EVIDENCE = {"review", "done"}
+# Who acts next by default after a transition (mirrored in agents/README.md and agents/protocols/lifecycle.md).
 DEFAULT_OWNER = {
-    "draft": "orchestrator", "planned": "builder", "in-progress": "builder", "in-review": "reviewer",
-    "verified": "orchestrator", "done": "orchestrator", "blocked": "orchestrator", "stale": "orchestrator",
-    "canceled": "orchestrator",
+    "todo": "orchestrator", "doing": "builder", "review": "reviewer", "done": "orchestrator",
+    "blocked": "orchestrator", "canceled": "orchestrator",
 }
+# The review tier recorded on `done` (tools/review_tier.py computes the minimum from the diff).
+REVIEW_TIERS = (0, 1, 2)
+# A tier at or above this needs a reviewer who is not the builder.
+INDEPENDENT_TIER = 1
+# A tier at or above this also needs a reviewer from a different vendor than the builder (when both agents are recorded).
+CROSS_VENDOR_TIER = 2
+# Stale is computed, never stored: an active item whose `updated` is older than this gets a note from check.py.
 STALE_DAYS = 14
-STALE_REWARN_DAYS = 30
 DONE_ARCHIVE_DAYS = 7
+# memory/: one fact per file. `type` is one of these (memory/README.md says what each is for).
+MEMORY_TYPES = ("project", "decision", "reference", "feedback")
+MEMORY_DIR = "memory"
+MEMORY_INDEX = "MEMORY.md"
+FACT_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+# What `--agent` records: "<vendor>/<model>", no spaces.
+AGENT_RE = re.compile(r"[^\s/]+/\S+")  # use fullmatch: `$` would let a trailing newline through
 
 DOC_TYPES = ("tutorial", "how-to", "reference", "explanation", "decision", "index", "meta")
 DOC_STATUSES = ("placeholder", "draft", "active", "deprecated", "generated")
@@ -162,6 +174,18 @@ class FrontMatterError(ValueError):
     pass
 
 
+def has_control_chars(text: str) -> bool:
+    """True when text holds a line break or another control character (a tab is allowed). Such a character in a value
+    would start a new line in a file that is read line by line, and let one tool argument write a key of its own."""
+    return any(unicodedata.category(c) in ("Zl", "Zp") or (unicodedata.category(c) == "Cc" and c != "\t") for c in text)
+
+
+def require_one_line(text: str, what: str) -> None:
+    """Refuse a value that is not one line of plain characters (see has_control_chars)."""
+    if has_control_chars(text):
+        raise ValueError(f"{what} must be one line without control characters or line breaks, got {text[:40]!r}")
+
+
 def _strip_comment(s: str) -> str:
     """Drop a trailing ' # comment'. A quote only opens a quoted scalar at the start of a
     value or right after '[' or ',' (YAML rules), so an apostrophe inside a word is literal."""
@@ -258,6 +282,8 @@ def parse_front_matter(text: str, map_keys: tuple[str, ...] = ()) -> tuple[dict[
     data: dict[str, Any] = {}
     key: str | None = None
     for offset, raw in enumerate(m.group(1).split("\n"), start=2):
+        if has_control_chars(raw):  # a lone CR, NEL or U+2028 is a line break to other YAML readers, not to this one
+            raise FrontMatterError(f"line {offset}: control character or line break inside a line")
         if not raw.strip() or raw.lstrip().startswith("#"):
             continue
         stripped = raw.strip()
@@ -328,6 +354,7 @@ def yaml_scalar(value: Any) -> str:
     if isinstance(value, int):
         return str(value)
     s = str(value)
+    require_one_line(s, "a front matter value")
     needs_quote = (
         s == ""
         or s != s.strip()
@@ -347,6 +374,7 @@ def yaml_list(items: list[Any]) -> str:
 
 def set_fm_value(text: str, key: str, value: str) -> str:
     """Set a top-level key to an already-formatted YAML value. Inserts it if missing."""
+    require_one_line(value, f"the front matter value of '{key}'")
     m = FM_RE.match(text)
     if not m:
         raise FrontMatterError("file has no front matter")
@@ -681,6 +709,25 @@ def load_targets(root: Path) -> dict[str, dict[str, Any]]:
     return targets
 
 
+def agent_vendor(agent: str) -> str:
+    """The vendor of an `<vendor>/<model>` agent: the part before the first `/`, lowercased."""
+    return agent.split("/", 1)[0].strip().lower()
+
+
+def agent_independence_problem(built_agent: str, reviewed_agent: str, tier: int) -> str | None:
+    """Why the two recorded agents cannot be builder and reviewer at this tier, or None. Tier 1: not the same agent.
+    Tier 2: not the same vendor. Both must be recorded for the rule to apply; tier 0 has no rule."""
+    if not built_agent or not reviewed_agent or tier < INDEPENDENT_TIER:
+        return None
+    if tier >= CROSS_VENDOR_TIER:
+        if agent_vendor(built_agent) == agent_vendor(reviewed_agent):
+            return f"vendor '{agent_vendor(reviewed_agent)}' built this item, and tier {tier} needs a reviewer from a different vendor"
+        return None
+    if built_agent.strip().lower() == reviewed_agent.strip().lower():
+        return f"agent '{reviewed_agent}' built this item and cannot review it at tier {tier}"
+    return None
+
+
 ITEM_ID_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
@@ -688,7 +735,7 @@ ITEM_ID_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$")
 class Item:
     id: str
     path: Path
-    handoff: Path
+    record: Path  # the file whose front matter is the item's record: brief.md in a folder, the item file when light
     light: bool
 
 
@@ -700,9 +747,22 @@ def iter_items(root: Path) -> Iterator[Item]:
         if p.name.startswith((".", "_")) or p.name.lower() == "readme.md":
             continue
         if p.is_dir():
-            yield Item(p.name, p, p / "handoff.md", False)
+            yield Item(p.name, p, p / "brief.md", False)
         elif p.suffix == ".md":
             yield Item(p.stem, p, p, True)
+
+
+def legacy_handoff(item: Item) -> bool:
+    """True for a full item folder that still holds handoff.md, the record file of the earlier lifecycle."""
+    return not item.light and (item.path / "handoff.md").is_file()
+
+
+def legacy_handoff_fix(item: Item) -> str:
+    """The one-line manual fix for an item folder left over from the earlier lifecycle (no automatic migration)."""
+    return (
+        f"{item.id}/handoff.md is the earlier item record: move its front matter (the block between the --- lines) to the "
+        f"top of {item.id}/brief.md, use the statuses {', '.join(STATUSES)}, then delete handoff.md"
+    )
 
 
 def find_item(root: Path, query: str) -> Item:

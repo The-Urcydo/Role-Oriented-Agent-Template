@@ -11,7 +11,7 @@ updated: __DATE__
 ---
 # __TITLE__
 
-Light item: one file for a task under about an hour. Same lifecycle and evidence rules as a full item.
+Light item: one file for a task under about an hour, holding the brief and the record. The front matter is written by `tools/transition.py`, never by hand. Same lifecycle and evidence rules as a full item.
 
 ## Goal
 

@@ -4,9 +4,10 @@
 Usage:
   python3 tools/item_file.py <item-id-or-unique-fragment> <kind>
 
-Kinds: brief | plan | tasks | review | research | design | security-review
+Kinds: plan | tasks | review | research | design | security-review
 Creates work/items/<id>/<kind>.md from work/_templates/ with the id and title filled in.
-Refuses to overwrite an existing file. Light (single-file) items have no extra files.
+Refuses to overwrite an existing file. Light (single-file) items have no extra files. The brief is created by
+new_item.py: it also holds the item's record, so it is never added afterwards.
 """
 from __future__ import annotations
 
@@ -15,11 +16,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _lib import apply_tokens, find_item, read_fm, read_text, repo_root, today, write_text  # noqa: E402
+from _lib import (  # noqa: E402
+    apply_tokens, find_item, legacy_handoff, legacy_handoff_fix, read_fm, read_text, repo_root, today, write_text,
+)
 
 # kind -> (template file in work/_templates, file written in the item folder)
 KINDS = {
-    "brief": ("brief.md", "brief.md"),
     "plan": ("plan.md", "plan.md"),
     "tasks": ("tasks.md", "tasks.md"),
     "review": ("review.md", "review.md"),
@@ -35,6 +37,8 @@ def add_file(root: Path, query: str, kind: str) -> Path:
     item = find_item(root, query)
     if item.light:
         raise ValueError(f"{item.id} is a light item (one file); put the content in that file")
+    if legacy_handoff(item) and not read_fm(item.record):
+        raise ValueError(legacy_handoff_fix(item))
     tpl_name, out_name = KINDS[kind]
     tpl = root / "work" / "_templates" / tpl_name
     if not tpl.exists():
@@ -42,7 +46,7 @@ def add_file(root: Path, query: str, kind: str) -> Path:
     target = item.path / out_name
     if target.exists():
         raise FileExistsError(f"{target.relative_to(root).as_posix()} already exists")
-    title = str(read_fm(item.handoff).get("title") or item.id)
+    title = str(read_fm(item.record).get("title") or item.id)
     write_text(target, apply_tokens(read_text(tpl), {
         "__ID__": item.id, "__TITLE__": title, "__DATE__": today().isoformat(),
     }))

@@ -7,7 +7,8 @@ Usage:
   python3 tools/check.py --json     machine-readable findings
   python3 tools/check.py --stubs    list unfilled placeholders (never fails)
 
-Levels: error (must fix), warn (should fix), info (placeholders: fill or delete).
+Levels: error (must fix), warn (should fix; --strict fails on it), note (worth a look; printed, never fails, also
+under --strict: an idle work item is a note), info (placeholders: fill or delete).
 Standard library only. Findings look like:  ERROR  <code>  <path>[:line]  <message>
 """
 from __future__ import annotations
@@ -25,12 +26,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sync_agents  # noqa: E402
 import sync_indexes  # noqa: E402
 from _lib import (  # noqa: E402
-    ACCESS_LEVELS, ADR_STATUSES, AUDIENCES, DEFAULT_OWNER, DIATAXIS_DIRS, DOC_STATUSES, DOC_TYPES, ITEM_ID_RE, NEEDS_EVIDENCE,
-    RESTRICTING_LEVELS, ROLE_FILE, SKIP_DIRS, STALE_DAYS, STALE_REWARN_DAYS, STATUSES, TOOL_NAME_RE, TYPE_FOLDERS,
-    SKILL_MAP_KEYS, SKILL_METADATA, SKILLS_DIR, FrontMatterError, TargetsError, doc_type_dir, folder_owners,
-    git_last_change, iter_docs, iter_items, iter_markdown, load_catalog, load_modules, load_roles, load_targets,
-    md_links, module_of, module_present, parse_date, parse_front_matter, parse_queue, read_fm, read_text,
-    repo_root, resolve_link, skill_folders, check_task_role, today,
+    ACCESS_LEVELS, ACTIVE_STATUSES, ADR_STATUSES, AGENT_RE, AUDIENCES, DEFAULT_OWNER, DIATAXIS_DIRS, DOC_STATUSES,
+    DOC_TYPES, FACT_NAME_RE, INDEPENDENT_TIER, ITEM_ID_RE, MEMORY_DIR, MEMORY_INDEX, MEMORY_TYPES, NEEDS_EVIDENCE,
+    RESTRICTING_LEVELS, REVIEW_TIERS, ROLE_FILE, SKIP_DIRS, STALE_DAYS, STATUSES, TOOL_NAME_RE, TYPE_FOLDERS,
+    SKILL_MAP_KEYS, SKILL_METADATA, SKILLS_DIR, FrontMatterError, TargetsError, agent_independence_problem,
+    doc_type_dir, folder_owners, git_last_change, iter_docs, iter_items, iter_markdown, legacy_handoff,
+    legacy_handoff_fix, load_catalog, load_modules, load_roles, load_targets, md_links, module_of, module_present,
+    parse_date, parse_front_matter, parse_queue, read_fm, read_text, repo_root, resolve_link, skill_folders,
+    check_task_role, has_control_chars, today,
 )
 
 ROOT_AGENTS_MAX_LINES = 100
@@ -68,6 +71,9 @@ class Report:
 
     def warn(self, code: str, where: str, msg: str) -> None:
         self.add("warn", code, where, msg)
+
+    def note(self, code: str, where: str, msg: str) -> None:
+        self.add("note", code, where, msg)
 
     def info(self, code: str, where: str, msg: str) -> None:
         self.add("info", code, where, msg)
@@ -273,7 +279,7 @@ def check_roles(root: Path, rep: Report) -> None:
         if "skills" not in fm or listed is None:
             rep.error("role", p, "missing 'skills' (a list of skill names; use [] for none)")
         elif not isinstance(listed, list) or not all(isinstance(s, str) and s for s in listed):
-            rep.error("role", p, "skills must be a list of skill names, for example [write-handoff]")
+            rep.error("role", p, "skills must be a list of skill names, for example [review-work]")
         else:
             for s in sorted(set(listed)):
                 if listed.count(s) > 1:
@@ -534,59 +540,117 @@ def check_skills(root: Path, rep: Report) -> None:
 def check_items(root: Path, rep: Report) -> None:
     roles = set(load_roles(root))
     for item in iter_items(root):
-        r = rel(root, item.handoff if item.handoff.exists() else item.path)
+        r = rel(root, item.record if item.record.exists() else item.path)
         if not ITEM_ID_RE.match(item.id):
             rep.error("item-id", r, "item ids look like YYYY-MM-DD-kebab-slug")
-        if not item.handoff.exists():
-            rep.error("item", rel(root, item.path), "work item folder has no handoff.md")
+        if legacy_handoff(item):
+            rep.error("item-record", rel(root, item.path / "handoff.md"), legacy_handoff_fix(item))
+        if not item.record.exists():
+            rep.error("item", rel(root, item.path), "work item folder has no brief.md: it carries the item's record")
             continue
         try:
-            fm, _ = parse_front_matter(read_text(item.handoff))
+            fm, _ = parse_front_matter(read_text(item.record))
         except FrontMatterError as exc:
-            rep.error("handoff", r, str(exc))
+            rep.error("item-record", r, str(exc))
             continue
         if not fm:
-            rep.error("handoff", r, "missing front matter")
+            if not legacy_handoff(item):  # a legacy folder already has its one clear line above
+                rep.error("item-record", r, "missing front matter: the record of a work item")
             continue
         for k in ("id", "title", "status", "owner_role", "created", "updated"):
             if not str(fm.get(k) or "").strip():
-                rep.error("handoff", r, f"missing '{k}'")
+                rep.error("item-record", r, f"missing '{k}'")
         if fm.get("id") != item.id:
-            rep.error("handoff", r, f"id '{fm.get('id')}' must equal the item name '{item.id}'")
+            rep.error("item-record", r, f"id '{fm.get('id')}' must equal the item name '{item.id}'")
         status = str(fm.get("status", ""))
         if status not in STATUSES:
-            rep.error("handoff", r, f"status '{status}' not in {', '.join(STATUSES)}")
+            rep.error("item-record", r, f"status '{status}' not in {', '.join(STATUSES)}")
             continue
         if roles and str(fm.get("owner_role")) not in roles:
-            rep.error("handoff", r, f"owner_role '{fm.get('owner_role')}' is not a role")
-        built_by = str(fm.get("built_by") or "").strip()
-        verified_by = str(fm.get("verified_by") or "").strip()
-        if roles and built_by and built_by not in roles:
-            rep.error("handoff", r, f"built_by '{built_by}' is not a role")
-        if roles and verified_by and verified_by not in roles:
-            rep.error("handoff", r, f"verified_by '{verified_by}' is not a role")
-        if status in ("verified", "done") and not built_by:
-            rep.error("handoff", r, f"status {status} needs built_by; move the item through in-progress with transition.py --by <builder>")
-        if status in ("verified", "done") and not verified_by:
-            rep.error("handoff", r, f"status {status} needs verified_by; mark it verified with transition.py --by <reviewer>")
-        if verified_by and built_by and verified_by == built_by:
-            rep.error("self-review", r, f"verified_by '{verified_by}' cannot be the same role that built the item")
+            rep.error("item-record", r, f"owner_role '{fm.get('owner_role')}' is not a role")
+        _check_record(item, fm, status, roles, r, rep)
         if status != "done" and not str(fm.get("next_action") or "").strip():
-            rep.error("handoff", r, "next_action is empty: say what the next role should do")
+            rep.error("item-record", r, "next_action is empty: say what the next role should do")
         evidence = fm.get("evidence") or []
-        if status in NEEDS_EVIDENCE and not (evidence if isinstance(evidence, list) else [evidence]):
-            rep.error("handoff", r, f"status {status} needs evidence (commands run, links)")
-        if status in ("verified", "done") and not item.light and not (item.path / "review.md").exists():
-            rep.error("handoff", r, f"status {status} needs review.md in {item.id}/")
+        evidence = [e for e in (evidence if isinstance(evidence, list) else [evidence]) if str(e).strip()]
+        if status in NEEDS_EVIDENCE and not evidence:
+            rep.error("item-record", r, f"status {status} needs evidence (commands run, links)")
         updated = parse_date(fm.get("updated"))
         if updated is None:
-            rep.error("handoff", r, "updated must be an ISO date")
-        elif status == "stale" and (today() - updated).days > STALE_REWARN_DAYS:
-            rep.warn("item-stale", r, f"stale for {(today() - updated).days} days; re-triage or close it")
-        elif status not in ("done", "canceled", "stale") and (today() - updated).days > STALE_DAYS:
-            rep.warn("item-stale", r, f"not updated for {(today() - updated).days} days; run tools/archive_item.py --sweep")
-        elif status in ("done", "canceled") and (today() - updated).days > 7:
-            rep.warn("item-archive", r, f"{status} for over a week; run tools/archive_item.py --sweep")
+            rep.error("item-record", r, "updated must be an ISO date")
+        else:
+            age = (today() - updated).days
+            if status in ACTIVE_STATUSES and age > STALE_DAYS:
+                # Stale is computed, never a status, and only a note: an idle item must not fail CI (--strict).
+                rep.note("item-stale", r, f"{status} and not updated for {age} days: continue it, re-plan it or cancel it")
+            elif status in ("done", "canceled") and age > 7:
+                rep.warn("item-archive", r, f"{status} for over a week; run tools/archive_item.py --sweep")
+
+
+def _check_record(item, fm: dict, status: str, roles: set[str], r: str, rep: Report) -> None:
+    """The machine record transition.py writes: who built it, who reviewed it, at which tier."""
+    built_by = str(fm.get("built_by") or "").strip()
+    reviewed_by = str(fm.get("reviewed_by") or "").strip()
+    built_agent = str(fm.get("built_agent") or "").strip()
+    reviewed_agent = str(fm.get("reviewed_agent") or "").strip()
+    raw_tier = fm.get("review_tier")
+    tier = raw_tier if isinstance(raw_tier, int) and not isinstance(raw_tier, bool) and raw_tier in REVIEW_TIERS else None
+    if raw_tier not in (None, "") and tier is None:
+        rep.error("item-record", r, f"review_tier '{raw_tier}' must be one of: {', '.join(map(str, REVIEW_TIERS))}")
+    for key, value in (("built_by", built_by), ("reviewed_by", reviewed_by)):
+        if roles and value and value not in roles:
+            rep.error("item-record", r, f"{key} '{value}' is not a role")
+    for key, value in (("built_agent", built_agent), ("reviewed_agent", reviewed_agent)):
+        if value and not AGENT_RE.fullmatch(value):
+            rep.error("item-record", r, f"{key} '{value}' must look like <vendor>/<model>")
+    if status in ("review", "done") and not built_by:
+        rep.error("item-record", r, f"status {status} needs built_by; move the item through doing with transition.py --by <builder>")
+    if status == "done":
+        if not reviewed_by:
+            rep.error("item-record", r, "status done needs reviewed_by; move the item from review with transition.py --by <reviewer> --tier <0|1|2>")
+        if tier is None:
+            rep.error("item-record", r, f"status done needs review_tier, one of: {', '.join(map(str, REVIEW_TIERS))}")
+    if tier is not None and tier >= INDEPENDENT_TIER:
+        if reviewed_by and built_by and reviewed_by == built_by:
+            rep.error("self-review", r, f"reviewed_by '{reviewed_by}' cannot be the role that built the item at tier {tier}")
+        problem = agent_independence_problem(built_agent, reviewed_agent, tier)
+        if problem:
+            rep.error("self-review", r, f"reviewed_agent '{reviewed_agent}': {problem}")
+        if status == "done" and not item.light and not (item.path / "review.md").exists():
+            rep.error("item-record", r, f"status done at tier {tier} needs review.md in {item.id}/")
+
+
+# ---------------------------------------------------------------------- memory
+def check_memory(root: Path, rep: Report) -> None:
+    """memory/<name>.md: one fact per file, with name (the file stem), description, type and updated."""
+    base = root / MEMORY_DIR
+    if not base.is_dir():
+        return
+    for p in sorted(base.glob("*.md")):
+        if p.name in ("README.md", MEMORY_INDEX):
+            continue
+        r = rel(root, p)
+        try:
+            fm, _ = parse_front_matter(read_text(p))
+        except FrontMatterError as exc:
+            rep.error("memory", r, str(exc))
+            continue
+        if not fm:
+            rep.error("memory", r, "missing front matter (name, description, type, updated)")
+            continue
+        missing = [k for k in ("name", "description", "type", "updated") if not str(fm.get(k) or "").strip()]
+        if missing:
+            rep.error("memory", r, f"missing keys: {', '.join(missing)}")
+        if not FACT_NAME_RE.match(p.stem):
+            rep.error("memory", r, "fact files are named in lowercase kebab-case")
+        if fm.get("name") and str(fm["name"]) != p.stem:
+            rep.error("memory", r, f"name '{fm['name']}' must equal the file name '{p.stem}'")
+        if fm.get("type") and str(fm["type"]) not in MEMORY_TYPES:
+            rep.error("memory", r, f"type '{fm['type']}' not in {', '.join(MEMORY_TYPES)}")
+        if fm.get("updated") and parse_date(fm.get("updated")) is None:
+            rep.error("memory", r, "updated must be an ISO date")
+        if len(str(fm.get("description") or "")) > SUMMARY_MAX:
+            rep.error("memory", r, f"description is over {SUMMARY_MAX} characters: one line, the index shows it")
 
 
 def check_queue(root: Path, rep: Report) -> None:
@@ -680,8 +744,8 @@ def _check_claude_extras(root: Path, claude: dict, rep: Report) -> bool:
     ok = True
     models = claude.get("models", {})
     if not isinstance(models, dict) or any(
-            not isinstance(v, str) or not v.strip() for v in models.values()):
-        rep.error("adapters", where, "claude.models must map a role name to a model alias or id (a non-empty string)")
+            not isinstance(v, str) or not v.strip() or has_control_chars(v) for v in models.values()):
+        rep.error("adapters", where, "claude.models must map a role name to a model alias or id (a non-empty one-line string)")
         ok = False
     else:
         roles = load_roles(root)
@@ -718,6 +782,7 @@ def run_all(root: Path) -> Report:
     check_workspace_packages(root, rep)
     check_skills(root, rep)
     check_items(root, rep)
+    check_memory(root, rep)
     check_queue(root, rep)
     check_modules(root, rep)
     check_eval_tasks(root, rep)
@@ -744,14 +809,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps([asdict(f) for f in rep.items], indent=2))
     else:
-        order = {"error": 0, "warn": 1, "info": 2}
+        order = {"error": 0, "warn": 1, "note": 2, "info": 3}
         for f in sorted(rep.items, key=lambda f: (order[f.level], f.code, f.where)):
             if f.level == "info":
                 continue
             print(f"{f.level.upper():<5}  {f.code:<16} {f.where}  {f.msg}")
-        e, w, i = rep.count("error"), rep.count("warn"), rep.count("info")
+        e, w, n, i = rep.count("error"), rep.count("warn"), rep.count("note"), rep.count("info")
         if e or w:
-            print(f"-- {e} error(s), {w} warning(s), {i} placeholder(s)")
+            print(f"-- {e} error(s), {w} warning(s), {n} note(s), {i} placeholder(s)")
         else:
             print(f"ok ({i} placeholder(s); list them with: python3 tools/check.py --stubs)")
     failed = rep.count("error") > 0 or (args.strict and rep.count("warn") > 0)

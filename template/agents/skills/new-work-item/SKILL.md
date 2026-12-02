@@ -15,12 +15,13 @@ A one-off change with no follow-up needs no item. A decision that needs the huma
    python3 tools/new_item.py <slug> --title "Human readable title"          # full
    python3 tools/new_item.py <slug> --title "Human readable title" --light  # one file
    ```
-   The tool prints the path to `handoff.md` (or the single file). The id is `<date>-<slug>`.
-2. Write the brief (full items): open `brief.md` in the item folder. Fill goal, why now, acceptance criteria, constraints, out of scope, starting from the requester's own words. Every acceptance criterion must be observable and checkable by someone who was not there: a command, a file or a behavior, not an adjective.
+   The tool prints the path to `brief.md` (or the single file). It starts in `todo`, owned by you. The id is `<date>-<slug>`.
+2. Write the brief (full items): open `brief.md` in the item folder; its front matter is the item's record, so write below it. Fill goal, why now, acceptance criteria, constraints, out of scope, starting from the requester's own words. Every acceptance criterion must be observable and checkable by someone who was not there: a command, a file or a behavior, not an adjective.
 3. Fill the Security review section with `required` or `not needed` and the reason. Required when the work touches authentication or authorization, secrets or personal data, dependencies, infrastructure, or anything exposed to users. The reviewer routes on this line: never leave the placeholder.
 4. Check the repo already says nothing on it: skim `docs/INDEX.md`, `docs/decisions/` and `work/ACTIVE.md` for related docs, ADRs and items. Link them in the brief; do not create a duplicate item.
-5. Set the first move. With a complete brief, move the item to `planned`: `python3 tools/transition.py <id> planned --by orchestrator --next "Builder: <what to do first>"`. Without one, leave it `draft` and say what is missing: `python3 tools/transition.py <id> --next "Orchestrator: write brief.md"`.
-6. Confirm it shows on `work/ACTIVE.md` and run `python3 tools/check.py`.
+5. Fill the Docs to update section with your expectation: `none, behavior unchanged.`, or the docs and the changelog line the change should touch. The builder states its own line in the pull request.
+6. Set the first move. With a complete brief, hand the item to a builder without changing its status: `python3 tools/transition.py <id> --owner builder --next "Builder: <what to do first>"`. Without one, say what is missing: `python3 tools/transition.py <id> --next "Orchestrator: write brief.md"`.
+7. Confirm it shows on `work/ACTIVE.md` and run `python3 tools/check.py`.
 
 Do not invent ids by hand; `new_item.py` handles dates and collisions.
 
