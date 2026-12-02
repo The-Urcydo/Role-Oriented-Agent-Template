@@ -29,7 +29,7 @@ The reviewer is a fresh session that did not write the change. Give it:
 
 ## Blocking findings
 
-Rank each finding blocker, major or minor, as `agents/protocols/review.md` defines them. A finding is a blocker when CI is red, the change does not match the spec, or it is a security issue, data loss or a broken contract. A blocker or a major is blocking; a finding that is neither is minor.
+Rank each finding blocker, major or minor, as `agents/protocols/review.md` defines them. A red CI or a broken contract is always a blocker. A blocker or a major is blocking.
 
 ## Fix loop
 

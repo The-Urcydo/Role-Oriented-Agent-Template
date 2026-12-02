@@ -42,9 +42,9 @@ A blocker or a major is a **blocking** finding. A blocker is closed only by a fi
 - **changes requested**: move back to `doing` with the builder as owner and `--next "fix findings in review.md"`.
 - **reject**: the approach is wrong; move to `blocked`, `todo` (to re-plan), or `canceled` (to drop it) with an explanation in `--next`.
 
-In the `orchestrate-work` flow (`agents/skills/orchestrate-work/references/briefs.md`) the verdict is named `pass` or `blocking`: `approve` is `pass`, and `changes requested` or `reject` is `blocking`. The `agent-review` status is posted only on `pass`, which needs no open blocker or major.
+In the `orchestrate-work` flow (`agents/skills/orchestrate-work/references/briefs.md`) the verdict is named `pass` or `blocking`: `approve` is `pass`, and `changes requested` or `reject` is `blocking`. The success `agent-review` status is posted only on `pass`, which needs no open blocker or major; on `blocking` the reviewer posts `state=failure` or nothing (`agents/skills/orchestrate-work/references/review-tiers.md`).
 
-A second review is needed after changes requested if any blocker was found.
+A second review is needed after changes requested if any blocker or major was found.
 
 ## Routing
 
