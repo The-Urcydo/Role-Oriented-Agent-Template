@@ -64,6 +64,12 @@ test, which stays in force with role hats and fresh independent review.
 library and checked lists. [ADR 0008](../decisions/0008-separate-charter-routing-from-skill-method.md)
 separates charter routing from skill method.
 
+[ADR 0020](../decisions/0020-let-the-advisor-do-orchestrate-or-delegate.md) lets the advisor run
+confirmed work one of three ways: do small work itself, orchestrate medium work itself, or delegate
+large work to an orchestrator. It supersedes only the advisor's rule of ADR 0018 that it builds nothing
+and merges nothing. The review tiers, the guard and the permissions do not change: whoever builds never
+reviews their own work above Tier 0, the advisor included.
+
 [ADR 0019](../decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md) adds the
 `merge_policy` Copier question (`agent` by default, or `owner`) that rule 8 of a generated project's
 root `AGENTS.md`, its orchestrator charter, its default-branch ruleset and its merge docs follow. A
