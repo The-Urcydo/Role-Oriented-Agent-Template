@@ -7,6 +7,7 @@ with a fake `gh` (the guard's one call wrapper), so no test reaches GitHub and n
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 import os
@@ -34,15 +35,59 @@ DEFAULT_SHA = "1234567890abcdef1234567890abcdef12345678"
 BRANCH = "feature/x"
 SENSITIVE = (ROOT / "agents" / "sensitive-paths.txt").read_text(encoding="utf-8")
 ANSWERS = "_commit: v1.0.0\n_src_path: gh:example/template\nmerge_policy: {policy}\nprofile: full\nproject_name: x\n"
+ANS = ".copier-answers.yml"
 NOT_FOUND = {"__status__": 1, "__stderr__": "gh: Not Found (HTTP 404)\n"}
 WRITE_FLAGS = ("-X", "--method", "-f", "-F", "--field", "--raw-field", "--input")
 
 
-def contents(path: str, text: str, **over) -> dict:
-    value = {"type": "file", "path": path, "encoding": "base64",
-             "content": base64.encodebytes(text.encode("utf-8")).decode("ascii")}
-    value.update(over)
-    return value
+def blob_sha(data: bytes) -> str:
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def self_files() -> dict[str, bytes]:
+    """The guard's own three files as this process loaded them: the default branch must hold the same bytes."""
+    return {rel: path.read_bytes() for rel, path in merge_guarded.loaded_self_files().items()}
+
+
+def default_files(policy: str = "agent") -> dict:
+    """The default branch's files the guard reads: path -> text, bytes, or (mode, bytes)."""
+    return {".copier-answers.yml": ANSWERS.format(policy=policy), "agents/sensitive-paths.txt": SENSITIVE,
+            **self_files()}
+
+
+def tree_routes(files: dict) -> dict[str, list]:
+    """Fake `git/trees` and `git/blobs` routes for a commit holding `files`; the root tree is DEFAULT_SHA.
+    A value is text, bytes or (mode, bytes); None leaves the path out."""
+    root: dict = {}
+    for path, value in files.items():
+        if value is None:
+            continue
+        mode, data = value if isinstance(value, tuple) else ("100644", value)
+        data = data.encode("utf-8") if isinstance(data, str) else data
+        node = root
+        *dirs, name = path.split("/")
+        for d in dirs:
+            node = node.setdefault(d, {})
+        node[name] = (mode, data)
+    routes: dict[str, list] = {}
+
+    def build(prefix: str, node: dict) -> str:
+        entries = []
+        for name, child in sorted(node.items()):
+            if isinstance(child, dict):
+                entries.append({"path": name, "mode": "040000", "type": "tree", "sha": build(prefix + name + "/", child)})
+            else:
+                mode, data = child
+                sha = blob_sha(data)
+                entries.append({"path": name, "mode": mode, "type": "commit" if mode == "160000" else "blob", "sha": sha})
+                routes[f"{API}/git/blobs/{sha}"] = [{"sha": sha, "encoding": "base64",
+                                                      "content": base64.encodebytes(data).decode("ascii")}]
+        sha = DEFAULT_SHA if not prefix else hashlib.sha1(prefix.encode()).hexdigest()
+        routes[f"{API}/git/trees/{sha}"] = [{"sha": sha, "tree": entries, "truncated": False}]
+        return sha
+
+    build("", root)
+    return routes
 
 
 def pull_request(**over) -> dict:
@@ -113,22 +158,20 @@ class FakeGh:
         return out
 
 
-def scenario(*, policy: str = "agent", prs=None, files=None, checks=None, statuses=None, merge=None,
-             commit=None, main_checks=None, branch=None, answers=None, sensitive=None,
-             github_sensitive=None, default_ref=None) -> dict[str, list]:
+def scenario(*, policy: str = "agent", prs=None, after_pr=None, files=None, checks=None, statuses=None, merge=None,
+             commit=None, main_checks=None, branch=None, trusted: dict | None = None, default_ref=None,
+             settings=None, default_branch: str = "main") -> dict[str, list]:
     files = files if files is not None else [changed()]
+    merged_pr = after_pr if after_pr is not None else pull_request(state="closed", merged=True, merge_commit_sha=MERGE)
     return {
-        "repo view": [{"nameWithOwner": REPO, "defaultBranchRef": {"name": "main"}}],
-        f"{API}/pulls/7": prs if prs is not None else [pull_request()],
+        "repo view": [{"nameWithOwner": REPO, "defaultBranchRef": {"name": default_branch}}],
+        API: [settings if settings is not None else {"full_name": REPO, "delete_branch_on_merge": True}],
+        f"{API}/pulls/7": (prs if prs is not None else [pull_request()]) + [merged_pr],
         f"{API}/pulls/7/files?per_page=100": [[files]],
-        f"{API}/git/ref/heads/main": [default_ref if default_ref is not None
-                                      else {"ref": "refs/heads/main", "object": {"sha": DEFAULT_SHA, "type": "commit"}}],
-        f"{API}/contents/.copier-answers.yml?ref={DEFAULT_SHA}": [
-            answers if answers is not None else contents(".copier-answers.yml", ANSWERS.format(policy=policy))],
-        f"{API}/contents/.github/sensitive-paths.txt?ref={DEFAULT_SHA}": [
-            github_sensitive if github_sensitive is not None else NOT_FOUND],
-        f"{API}/contents/agents/sensitive-paths.txt?ref={DEFAULT_SHA}": [
-            sensitive if sensitive is not None else contents("agents/sensitive-paths.txt", SENSITIVE)],
+        f"{API}/git/ref/heads/{default_branch}": [
+            default_ref if default_ref is not None
+            else {"ref": f"refs/heads/{default_branch}", "object": {"sha": DEFAULT_SHA, "type": "commit"}}],
+        **tree_routes({**default_files(policy), **(trusted or {})}),
         f"{API}/commits/{HEAD}/check-runs?per_page=100": [[{"total_count": 1, "check_runs": checks or [run()]}]],
         f"{API}/commits/{HEAD}/status?per_page=100": [{"state": "success",
                                                        "statuses": statuses if statuses is not None else [review()]}],
@@ -204,7 +247,7 @@ class HappyPathTests(GuardTestCase):
         code, out, err, fake = result = self.guard()
         self.assertMerged(result)
         self.assertEqual(fake.calls[0], ["repo", "view", "--json", "nameWithOwner,defaultBranchRef"])
-        self.assertTrue(all(FakeGh.key(c).startswith(f"{API}/") for c in fake.calls[1:]), fake.calls)
+        self.assertTrue(all(FakeGh.key(c).startswith(API) for c in fake.calls[1:]), fake.calls)
 
     def test_the_guard_never_posts_a_status_or_approves(self):
         code, out, err, fake = result = self.guard()
@@ -267,10 +310,8 @@ class PullRequestTests(GuardTestCase):
         self.assertRefused(self.guard(scenario(prs=[pull_request(base={"ref": "develop"})])), "not the default branch main")
 
     def test_the_default_branch_comes_from_gh_repo_view(self):
-        routes = scenario(prs=[pull_request(base={"ref": "trunk"})])
-        routes["repo view"] = [{"nameWithOwner": REPO, "defaultBranchRef": {"name": "trunk"}}]
-        routes[f"{API}/git/ref/heads/trunk"] = routes.pop(f"{API}/git/ref/heads/main")
-        self.assertMerged(self.guard(routes))
+        routes = scenario(default_branch="trunk", prs=[pull_request(base={"ref": "trunk"})])
+        self.assertRefused(self.guard(routes), "the default branch is trunk")
 
     def test_a_moved_head_is_refused(self):
         pr = pull_request(head={"sha": OTHER, "ref": BRANCH, "repo": {"full_name": REPO}})
@@ -280,10 +321,10 @@ class PullRequestTests(GuardTestCase):
         code, out, err, fake = result = self.guard(scenario(prs=[pull_request(mergeable_state="unknown"),
                                                                  pull_request(mergeable_state="clean")]))
         self.assertMerged(result)
-        self.assertEqual(fake.counts[f"{API}/pulls/7"], 2)
+        self.assertEqual(fake.counts[f"{API}/pulls/7"], 3)  # two polls, then the read after the merge
 
     def test_mergeable_state_that_stays_unknown_is_refused(self):
-        self.assertRefused(self.guard(scenario(prs=[pull_request(mergeable_state=None)])), "mergeable_state is null")
+        self.assertRefused(self.guard(scenario(prs=[pull_request(mergeable_state=None)] * 2)), "mergeable_state is null")
 
     def test_a_dirty_or_blocked_mergeable_state_is_refused(self):
         for state in ("dirty", "blocked", "behind", "unstable"):
@@ -335,9 +376,11 @@ class TrustedSourceTests(GuardTestCase):
             os.chdir(cwd)
         self.assertMerged(result)
         self.assertIn("merge_policy=agent", out)
-        reads = [FakeGh.key(c) for c in fake.calls if "/contents/" in FakeGh.key(c)]
-        self.assertTrue(reads and all(r.endswith(f"?ref={DEFAULT_SHA}") for r in reads), reads)
-        self.assertFalse(any(HEAD in r for r in reads))
+        keys = [FakeGh.key(c) for c in fake.calls]
+        trees = [k for k in keys if "/git/trees/" in k]
+        self.assertEqual(trees[0], f"{API}/git/trees/{DEFAULT_SHA}", trees)
+        self.assertFalse(any("/contents/" in k for k in keys), keys)
+        self.assertFalse(any(HEAD in k for k in keys if "/git/" in k), keys)
 
     def test_the_trusted_tier_floor_ignores_a_weakened_list_in_the_pr(self):
         # The PR empties the sensitive list; the floor still comes from the default branch, so tier=1 is too low.
@@ -346,50 +389,135 @@ class TrustedSourceTests(GuardTestCase):
                            "below the computed floor 2")
 
     def test_a_missing_answers_file_is_refused(self):
-        self.assertRefused(self.guard(scenario(answers=NOT_FOUND)), "merge policy is unknown")
+        self.assertRefused(self.guard(scenario(trusted={ANS: None})), "merge policy is unknown")
 
     def test_an_invalid_policy_is_refused(self):
         bad = ("merge_policy: anyone\n", "merge_policy:\n", "project_name: x\n", "  merge_policy: agent\n",
                "merge_policy: agent\nmerge_policy: owner\n", "merge_policy: agent # comment\n",
-               "merge_policy: Agent\n")
+               "merge_policy: Agent\n", "merge_policy:agent\n", "merge_policy:  agent\n",
+               "merge_policy: agent\n\"merge_policy\": owner\n", "merge_policy: agent\n'merge_policy': owner\n",
+               "merge_policy: agent\n? merge_policy\n: owner\n", "merge_policy: agent\n  merge_policy: owner\n",
+               "merge_policy: 'agent\n", "merge_policy: \"agent'\n")
         for text in bad:
-            routes = scenario(answers=contents(".copier-answers.yml", text))
-            self.assertRefused(self.guard(routes), "merge_policy")
+            with self.subTest(text=text):
+                self.assertRefused(self.guard(scenario(trusted={ANS: text})), "merge_policy")
 
     def test_a_quoted_policy_is_accepted(self):
-        self.assertMerged(self.guard(scenario(answers=contents(".copier-answers.yml", "merge_policy: 'agent'\n"))))
+        for text in ("merge_policy: 'agent'\n", 'merge_policy: "agent"\n', "merge_policy: agent  \n"):
+            self.assertMerged(self.guard(scenario(trusted={ANS: "_commit: v1\n" + text})))
 
-    def test_an_answers_path_that_is_not_a_regular_file_is_refused(self):
-        for item in (contents(".copier-answers.yml", "merge_policy: agent\n", type="symlink"),
-                     contents("other.yml", "merge_policy: agent\n"),
-                     [contents(".copier-answers.yml", "merge_policy: agent\n")]):
-            self.assertRefused(self.guard(scenario(answers=item)), "not a regular file")
+    def test_a_symlink_is_refused_even_when_the_contents_api_says_file(self):
+        # GitHub's contents API reports a symlink to a regular file as type=file; the git tree says mode 120000.
+        routes = scenario(trusted={ANS: ("120000", b"merge_policy: agent\n")})
+        routes[f"{API}/contents/.copier-answers.yml?ref={DEFAULT_SHA}"] = [
+            {"type": "file", "path": ".copier-answers.yml", "encoding": "base64",
+             "content": base64.encodebytes(b"merge_policy: agent\n").decode("ascii")}]
+        code, out, err, fake = result = self.guard(routes)
+        self.assertRefused(result, ".copier-answers.yml on the default branch is not a regular file (mode 120000)")
+        self.assertFalse(any("/contents/" in FakeGh.key(c) for c in fake.calls))
+
+    def test_a_trusted_path_that_is_not_a_regular_file_is_refused(self):
+        for trusted, needle in (({ANS: None, ".copier-answers.yml/x": "y"}, "mode 040000"),
+                                ({ANS: ("160000", b"sub")}, "mode 160000"),
+                                ({"agents/sensitive-paths.txt": ("120000", b"tools/\n")}, "mode 120000"),
+                                ({"agents/sensitive-paths.txt": None, "agents": ("120000", b"elsewhere")},
+                                 "agents is mode 120000")):
+            with self.subTest(needle=needle):
+                self.assertRefused(self.guard(scenario(trusted=trusted)), needle)
+
+    def test_a_directory_entry_with_another_mode_is_refused(self):
+        routes = scenario()
+        root = routes[f"{API}/git/trees/{DEFAULT_SHA}"][0]["tree"]
+        next(e for e in root if e["path"] == "agents")["mode"] = "120000"
+        self.assertRefused(self.guard(routes), "agents is mode 120000")
+
+    def test_an_executable_trusted_file_is_a_regular_file(self):
+        self.assertMerged(self.guard(scenario(trusted={ANS: ("100755", ANSWERS.format(policy="agent").encode())})))
+
+    def test_a_blob_that_does_not_match_its_sha_is_refused(self):
+        routes = scenario()
+        blob = next(k for k in routes if k.startswith(f"{API}/git/blobs/")
+                    and base64.b64decode(routes[k][0]["content"]) == ANSWERS.format(policy="agent").encode())
+        routes[blob] = [{"encoding": "base64", "content": base64.encodebytes(b"merge_policy: owner\n").decode()}]
+        self.assertRefused(self.guard(routes), "does not match its blob sha")
+
+    def test_a_truncated_tree_is_refused(self):
+        routes = scenario()
+        routes[f"{API}/git/trees/{DEFAULT_SHA}"][0]["truncated"] = True
+        self.assertRefused(self.guard(routes), "malformed or truncated")
 
     def test_an_empty_sensitive_list_is_refused(self):
         for text in ("", "# only a comment\n\n"):
-            routes = scenario(sensitive=contents("agents/sensitive-paths.txt", text))
-            self.assertRefused(self.guard(routes), "is empty")
+            self.assertRefused(self.guard(scenario(trusted={"agents/sensitive-paths.txt": text})), "is empty")
 
     def test_a_missing_sensitive_list_is_refused(self):
-        self.assertRefused(self.guard(scenario(sensitive=NOT_FOUND)), "no sensitive-path list")
+        self.assertRefused(self.guard(scenario(trusted={"agents/sensitive-paths.txt": None})), "no sensitive-path list")
 
     def test_a_github_sensitive_list_wins_as_in_review_tier(self):
         routes = scenario(files=[changed("docs/x.md")], statuses=[review(description="tier=0 reviewer=a/b")],
-                          github_sensitive=contents(".github/sensitive-paths.txt", "docs/\n"))
+                          trusted={".github/sensitive-paths.txt": "docs/\n"})
         self.assertRefused(self.guard(routes), "below the computed floor 2")
 
     def test_a_failed_trusted_read_exits_1(self):
-        failure = {"__status__": 1, "__stderr__": "gh: Server Error (HTTP 500)\n"}
-        for key in ("answers", "sensitive"):
-            code, out, err, fake = self.guard(scenario(**{key: failure}))
-            self.assertEqual(code, 1, err)
-            self.assertIn("HTTP 500", err)
-            self.assertEqual(fake.writes, [])
+        failure = [{"__status__": 1, "__stderr__": "gh: Server Error (HTTP 500)\n"}]
+        routes = scenario()
+        routes[f"{API}/git/trees/{DEFAULT_SHA}"] = failure
+        code, out, err, fake = self.guard(routes)
+        self.assertEqual((code, fake.writes), (1, []), err)
+        routes = scenario()
+        for key in [k for k in routes if "/git/blobs/" in k]:
+            routes[key] = failure
+        code, out, err, fake = self.guard(routes)
+        self.assertEqual((code, fake.writes), (1, []), err)
+        self.assertIn("HTTP 500", err)
 
     def test_an_unresolvable_default_branch_exits_1(self):
         code, out, err, fake = self.guard(scenario(default_ref={"object": {"sha": "nope"}}))
         self.assertEqual(code, 1, err)
         self.assertEqual(fake.writes, [])
+
+
+class SelfIntegrityTests(GuardTestCase):
+    """The guard runs only as the default branch's code: a pull request cannot edit the guard that judges it."""
+
+    def test_the_guard_compares_its_three_files_before_it_reads_the_pr(self):
+        code, out, err, fake = result = self.guard()
+        self.assertMerged(result)
+        self.assertIn("guard code: equal to the default branch", out)
+        keys = [FakeGh.key(c) for c in fake.calls]
+        before = keys[:keys.index(f"{API}/pulls/7")]
+        self.assertEqual(sum("/git/blobs/" in k for k in before), len(merge_guarded.SELF_FILES), before)
+
+    def test_a_changed_guard_file_is_refused(self):
+        for rel in merge_guarded.SELF_FILES:
+            with self.subTest(rel=rel):
+                code, out, err, fake = result = self.guard(scenario(trusted={rel: self_files()[rel] + b"# edited\n"}))
+                self.assertRefused(result, f"differs from {rel} on the default branch")
+                self.assertNotIn(f"{API}/pulls/7", [FakeGh.key(c) for c in fake.calls])
+
+    def test_a_guard_file_missing_on_the_default_branch_is_refused(self):
+        for rel in merge_guarded.SELF_FILES:
+            with self.subTest(rel=rel):
+                self.assertRefused(self.guard(scenario(trusted={rel: None})), f"{rel} is not on the default branch")
+
+    def test_a_guard_file_that_is_a_symlink_on_the_default_branch_is_refused(self):
+        rel = "tools/review_tier.py"
+        self.assertRefused(self.guard(scenario(trusted={rel: ("120000", self_files()[rel])})), "mode 120000")
+
+
+class SetupTests(GuardTestCase):
+    def test_a_default_branch_without_push_ci_is_refused_before_anything_else(self):
+        code, out, err, fake = result = self.guard(scenario(default_branch="trunk",
+                                                            prs=[pull_request(base={"ref": "trunk"})]))
+        self.assertRefused(result, "runs push CI only on main")
+        self.assertEqual(len(fake.calls), 1, fake.calls)
+
+    def test_a_repository_that_keeps_merged_branches_is_refused(self):
+        self.assertRefused(self.guard(scenario(settings={"delete_branch_on_merge": False})),
+                           "Automatically delete head branches")
+
+    def test_hidden_branch_settings_fall_back_to_the_post_merge_check(self):
+        self.assertMerged(self.guard(scenario(settings={"full_name": REPO})))
 
 
 class CheckTests(GuardTestCase):
@@ -467,6 +595,16 @@ class ReviewStatusTests(GuardTestCase):
         for description in ("tier=2", "tier=2 reviewer=", "tier=2 reviewer=openai", "tier=2 by openai/gpt-5"):
             self.assertRefused(self.guard(scenario(statuses=[review(description=description)])),
                                "reviewer=<vendor>/<model>")
+
+    def test_a_tier_field_must_match_whole(self):
+        for description in ("tier=2pending reviewer=a/b", "tier=2, reviewer=a/b", "tier=2 reviewer=a/b,x/y,",
+                            "xtier=2 reviewer=a/b", "tier=2 xreviewer=a/b"):
+            with self.subTest(description=description):
+                result = self.guard(scenario(statuses=[review(description=description)]))
+                if description.startswith("tier=2 ") and "xreviewer" not in description:
+                    self.assertMerged(result)
+                else:
+                    self.assertRefused(result, "tier=0" if "reviewer=a/b" in description.split() else "reviewer=")
 
     def test_the_description_is_read_without_case(self):
         self.assertMerged(self.guard(scenario(statuses=[review(description="Tier=2 Reviewer=OpenAI/GPT-5 verdict=pass")])))
@@ -562,11 +700,12 @@ class MergeTests(GuardTestCase):
         routes[f"{API}/pulls/7/merge"] = [{"__status__": 1, "__stderr__": "gh: Conflict (HTTP 409)\n"}]
         self.assertExit(self.guard(routes), 1, "the merge call failed", merged=True)
 
-    def test_an_unparseable_merge_response_exits_1(self):
+    def test_an_unparseable_merge_response_exits_3(self):
+        # The merge call went through: whatever it answered, the merge may have happened, so never exit 1.
         for body in ({"__raw__": "oops"}, {"__raw__": "[]"}, {"merged": "yes"}):
             routes = scenario()
             routes[f"{API}/pulls/7/merge"] = [body]
-            self.assertExit(self.guard(routes), 1, "cannot parse the merge response", merged=True)
+            self.assertExit(self.guard(routes), 3, "cannot parse the merge response", merged=True)
 
 
 class PostMergeTests(GuardTestCase):
@@ -624,6 +763,122 @@ class PostMergeTests(GuardTestCase):
         routes = scenario()
         routes[f"{API}/commits/{MERGE}/check-runs?per_page=100"] = [{"__status__": 1, "__stderr__": "boom\n"}]
         self.assertExit(self.guard(routes), 3, "cannot read the default branch CI", merged=True)
+
+
+class ShapeTests(GuardTestCase):
+    """Malformed evidence never passes by being skipped or defaulted: exit 1 before the merge call."""
+
+    def assertUnparsed(self, routes, needle: str, **kwargs):
+        code, out, err, fake = self.guard(routes, **kwargs)
+        self.assertEqual(code, 1, f"{out}\n{err}")
+        self.assertIn(needle, err)
+        self.assertEqual(fake.writes, [])
+
+    def test_a_draft_that_is_not_a_boolean_is_unparsed(self):
+        for draft in (None, "false", 0):
+            with self.subTest(draft=draft):
+                self.assertUnparsed(scenario(prs=[pull_request(draft=draft)]), "boolean draft")
+
+    def test_a_pr_without_a_head_object_is_unparsed(self):
+        self.assertUnparsed(scenario(prs=[pull_request(head="feature/x")]), "cannot parse PR #7")
+
+    def test_a_null_check_run_is_unparsed(self):
+        routes = scenario()
+        routes[f"{API}/commits/{HEAD}/check-runs?per_page=100"] = [[{"check_runs": [run(), None]}]]
+        self.assertUnparsed(routes, "a check run is not an object")
+
+    def test_a_check_run_without_an_app_or_id_is_unparsed(self):
+        for broken in ({**run(), "app": None}, {k: v for k, v in run().items() if k != "id"}, {**run(), "name": 5}):
+            routes = scenario()
+            routes[f"{API}/commits/{HEAD}/check-runs?per_page=100"] = [[{"check_runs": [broken]}]]
+            self.assertUnparsed(routes, "cannot parse the check runs")
+
+    def test_a_check_run_page_without_a_list_is_unparsed(self):
+        for page in ([run()], {"check_runs": None}, {}):
+            routes = scenario()
+            routes[f"{API}/commits/{HEAD}/check-runs?per_page=100"] = [[page]]
+            self.assertUnparsed(routes, "cannot parse the check runs")
+
+    def test_a_malformed_status_is_unparsed(self):
+        for statuses in ([review(), None], [{"context": "agent-review", "state": "success"}]):
+            self.assertUnparsed(scenario(statuses=statuses), "cannot parse the commit statuses")
+        routes = scenario()
+        routes[f"{API}/commits/{HEAD}/status?per_page=100"] = [{"state": "success"}]
+        self.assertUnparsed(routes, "cannot parse the commit statuses")
+
+    def test_a_rename_or_copy_without_a_previous_filename_is_unparsed(self):
+        for status in ("renamed", "copied"):
+            for previous in (None, ""):
+                files = [changed("docs/new.md", 0, 0, status, previous)]
+                self.assertUnparsed(scenario(files=files), f"is {status} but has no previous_filename")
+
+    def test_a_malformed_file_record_is_unparsed(self):
+        for item in (None, {"filename": "a.md", "status": "modified", "additions": 1},
+                     {"filename": "a.md", "status": "modified", "additions": True, "deletions": 0}):
+            routes = scenario()
+            routes[f"{API}/pulls/7/files?per_page=100"] = [[[item]]]
+            self.assertUnparsed(routes, "cannot parse the PR files", reviewed=["a.md"])
+        routes = scenario()
+        routes[f"{API}/pulls/7/files?per_page=100"] = [[{"filename": "a.md"}]]
+        self.assertUnparsed(routes, "a page is not a list", reviewed=["a.md"])
+
+    def test_an_unexpected_error_before_the_merge_exits_1(self):
+        fake_calls = []
+
+        def broken(args):
+            fake_calls.append(args)
+            raise TypeError("boom")
+
+        code = Guard(gh=broken, sleep=lambda s: None, environ={}, out=io.StringIO(), err=io.StringIO()).run(
+            ["7", HEAD, str(self._listing())])
+        self.assertEqual(code, 1)
+
+    def test_an_unexpected_error_after_the_merge_exits_3(self):
+        routes = scenario()
+        inner = FakeGh(routes)
+
+        def flaky(args):
+            if FakeGh.key(args) == f"{API}/commits/{MERGE}":
+                inner.calls.append(list(args))
+                raise TypeError("unexpected shape")
+            return inner(args)
+
+        err = io.StringIO()
+        code = Guard(gh=flaky, sleep=lambda s: None, environ={"MERGEABLE_SLEEP": "0"}, out=io.StringIO(), err=err).run(
+            ["7", HEAD, str(self._listing())])
+        self.assertEqual(code, 3, err.getvalue())
+        self.assertEqual(len(inner.writes), 1)
+
+    def test_malformed_responses_after_the_merge_exit_3(self):
+        for key, body in ((f"{API}/commits/{MERGE}", {"parents": [{"sha": OTHER}, "x"]}),
+                          (f"{API}/commits/{MERGE}", ["not", "an", "object"]),
+                          (f"{API}/commits/{MERGE}/check-runs?per_page=100", [[{"check_runs": [None]}]]),
+                          (f"{API}/commits/{MERGE}/check-runs?per_page=100", {"__raw__": "nope"})):
+            with self.subTest(key=key, body=body):
+                routes = scenario()
+                routes[key] = [body]
+                code, out, err, fake = self.guard(routes)
+                self.assertEqual(code, 3, err)
+                self.assertEqual(len(fake.writes), 1)
+
+    def _listing(self) -> Path:
+        listing = self.tmp / "r.txt"
+        listing.write_text("README.md\n")
+        return listing
+
+
+class AfterMergePrTests(GuardTestCase):
+    def test_a_pr_that_does_not_read_merged_exits_3(self):
+        self.assertExit(self.guard(scenario(after_pr=pull_request(state="closed", merged=False))), 3,
+                        "does not read as merged", merged=True)
+
+    def test_a_base_retargeted_between_the_read_and_the_write_exits_3(self):
+        after = pull_request(state="closed", merged=True, base={"ref": "release"})
+        self.assertExit(self.guard(scenario(after_pr=after)), 3, "was merged into 'release', not main", merged=True)
+
+    def test_another_merge_commit_exits_3(self):
+        after = pull_request(state="closed", merged=True, merge_commit_sha=OTHER)
+        self.assertExit(self.guard(scenario(after_pr=after)), 3, "names the merge commit", merged=True)
 
 
 class ParsingTests(unittest.TestCase):
