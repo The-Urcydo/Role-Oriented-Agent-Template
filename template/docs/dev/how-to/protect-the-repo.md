@@ -7,7 +7,7 @@ related_code: [.github/rulesets/protect-default-branch.json, .github/rulesets/pr
 ---
 # Protect the repository
 
-Goal: the default branch cannot be deleted, rewritten or merged without a pull request and a green `check`, release tags stay put, and the security features GitHub keeps outside the repo are on.
+Goal: the default branch cannot be deleted, rewritten or merged without a pull request and green required statuses (`check`, and `agent-review` under the `agent` merge policy), release tags stay put, and the security features GitHub keeps outside the repo are on.
 
 Before you start: the repo is on GitHub, you are an admin of it, and you kept the `github` module (it ships the files below). `check.yml` has run at least once, so GitHub knows the status `check`. Rulesets are available on public repositories with GitHub Free; a private repository needs GitHub Pro, Team or Enterprise Cloud.
 
@@ -22,14 +22,23 @@ Before you start: the repo is on GitHub, you are an admin of it, and you kept th
 
 | Ruleset | Does |
 |---|---|
-| `protect-default-branch.json` | The default branch cannot be deleted or force-pushed; changes arrive by pull request, merged with a merge commit; a push to the pull request dismisses stale approvals; the status `check` must pass. **0 approvals required** |
+| `protect-default-branch.json` | The default branch cannot be deleted or force-pushed; changes arrive by pull request, merged with a merge commit; a push to the pull request dismisses stale approvals; the status `check` must pass, and so must `agent-review` when the merge policy is `agent`. **0 approvals required** |
 | `protect-release-tags.json` | Tags matching `v*` cannot be moved or deleted. Creating one is still allowed |
 
 Neither ruleset names a bypass actor, so while a ruleset is active even an administrator goes through it. An administrator can still edit or disable the ruleset; that is the escape hatch below. To cut a release tag you do not need a bypass. To fix a wrong tag, set the ruleset to **Disabled**, fix the tag, set it back to **Active**.
 
 The default-branch ruleset allows merge commits only. Keep **Allow merge commits** enabled under **Settings → General → Pull Requests**. If the project squashes or rebases, change `allowed_merge_methods` in the JSON before importing, or edit the ruleset after.
 
-Why 0 approvals: a repository with one human cannot approve its own pull request, so a required approval would block every merge. The required `check` is the gate, plus whatever review your process asks for (see `AGENTS.md`).
+Why 0 approvals: a repository with one human cannot approve its own pull request, so a required approval would block every merge. The required statuses are the gate, plus whatever review your process asks for (see `AGENTS.md`).
+
+### The merge policy and the ruleset
+
+The shipped `protect-default-branch.json` was rendered for the merge policy you chose: the `merge_policy` answer in `.copier-answers.yml`, named in rule 8 of `AGENTS.md` and explained in `docs/dev/explanation/merge-policy.md`.
+
+- `agent` (the default): the ruleset requires the statuses `check` and `agent-review`. A reviewer posts `agent-review` on the exact head after its review (`agents/skills/orchestrate-work/references/review-tiers.md`), so a pull request cannot merge without one, a Dependabot pull request included. A push after the review leaves the status on the old commit, so GitHub blocks the merge until a new one is posted. GitHub cannot prove who posted the status: any token that can write commit statuses can post it, for its own change too. The ruleset makes the gate visible; it does not make the reviewer independent. This trades away a human reading each change, and a pull request is text an agent reads (the risks are in the merge policy page). Keep forks out of agent merges, and choose `owner` for a repository with production secrets or deploy-on-merge.
+- `owner`: the ruleset requires `check`. The owner's grant lives outside GitHub, in the session or in a record the owner wrote (`agents/skills/merge-work/SKILL.md`).
+
+To change the policy, update the project (`python3 -m copier update --trust --data merge_policy=owner`) and import the new ruleset again: replace the live one, because the live ruleset does not change by itself.
 
 ### A stricter variant
 
@@ -63,5 +72,6 @@ Turn release immutability on once the project publishes releases: a release's ta
 
 - The import fails: read the importer's message. GitHub rejects a file it cannot parse or validate. Compare with a ruleset exported from a working repository.
 - The `check` status is not offered or never turns green: the ruleset waits for the status `check`. Run the workflow once on a pull request, and keep the job name that GitHub reports as `check` in `.github/workflows/check.yml`; if you rename the job, update the ruleset context too.
+- A pull request waits for `agent-review` (merge policy `agent`): the reviewer has not posted it on the current head. It is a commit status, not an approval: a reviewer posts it with `gh api repos/{owner}/{repo}/statuses/<head sha> -f state=success -f context=agent-review -f description='tier=<n> reviewer=<vendor>/<model> verdict=pass'`. The orchestrator never posts it for the reviewer.
 - You are locked out of merging: change the ruleset's enforcement to **Disabled** while you fix it. Do not leave it disabled.
 - These files follow the shape of a live ruleset. Import them on a scratch repository first; tell the template if the import fails.

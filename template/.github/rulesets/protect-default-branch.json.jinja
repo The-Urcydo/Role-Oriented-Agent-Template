@@ -29,7 +29,8 @@
         "strict_required_status_checks_policy": false,
         "do_not_enforce_on_create": false,
         "required_status_checks": [
-          { "context": "check" }
+          { "context": "check" }{% if merge_policy == 'agent' %},
+          { "context": "agent-review" }{% endif %}
         ]
       }
     }

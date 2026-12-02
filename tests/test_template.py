@@ -390,14 +390,18 @@ def test_tailor_skill_is_a_pointer_to_the_bootstrap_how_to(full):
 
 
 def test_no_unrendered_template_syntax_leaks(full):
+    assert_no_template_syntax(full)
+
+
+def assert_no_template_syntax(project: Path) -> None:
     bad = []
-    for p in full.rglob("*"):
+    for p in project.rglob("*"):
         if not p.is_file() or ".git" in p.parts or p.name == "justfile" or p.suffix == ".pyc":
             continue
         text = p.read_text(encoding="utf-8", errors="ignore")
         # `${{ ... }}` is a GitHub Actions expression, not a Jinja leak (Copier renders only *.jinja files)
         if re.search(r"(?<!\$)\{\{", text) or "{%" in text:
-            bad.append(p.relative_to(full).as_posix())
+            bad.append(p.relative_to(project).as_posix())
         assert ".jinja" not in p.name, p
         if p.suffix in (".md", ".json", ".yml") and "_templates" not in p.parts:
             assert not re.search(r"__[A-Z_]+__", text), f"unfilled work/doc token leaked into {p}"
@@ -758,10 +762,31 @@ def git(cwd: Path, *args: str) -> str:
     return r.stdout
 
 
+MERGE_POLICY_SOURCES = ("copier.yml", "template/AGENTS.md.jinja", "template/agents/roles/orchestrator/ROLE.md.jinja",
+                        "template/.github/rulesets/protect-default-branch.json.jinja")
+
+
+def predate_the_merge_policy_question(tpl: Path) -> None:
+    """Turn a copy of the template into one from before `merge_policy`: no question, and the owner-grant text that
+    projects from v0.1.x carry. An update from it to the current template adds the question."""
+    config = tpl / "copier.yml"
+    text = config.read_text(encoding="utf-8")
+    without = re.sub(r"^merge_policy:\n(?:[ \t]+.*\n)*", "", text, flags=re.M)
+    assert without != text and "merge_policy" not in without, "the question block was not found in copier.yml"
+    config.write_text(without, encoding="utf-8")
+    for rel in MERGE_POLICY_SOURCES[1:]:
+        path = tpl / rel
+        old = path.read_text(encoding="utf-8")
+        new = old.replace("merge_policy == 'agent'", "false").replace("{{ merge_policy }}", "owner")
+        assert new != old and "merge_policy" not in new, f"{rel} does not read the policy the way this test expects"
+        path.write_text(new, encoding="utf-8")
+
+
 def test_copier_update_merges_improvements_and_respects_cuts(tmp_path):
-    # 1. a throwaway git copy of the template at v0.1.0
+    # 1. a throwaway git copy of the template at v0.1.0, as it was before the merge policy question existed
     tpl = tmp_path / "tpl"
     shutil.copytree(TEMPLATE, tpl, ignore=shutil.ignore_patterns(".git", "__pycache__", "tests", "*.pyc", ".pytest_cache"))
+    predate_the_merge_policy_question(tpl)
     git(tpl, "init", "-q")
     git(tpl, "add", "-A")
     git(tpl, "commit", "-qm", "v1")
@@ -780,8 +805,13 @@ def test_copier_update_merges_improvements_and_respects_cuts(tmp_path):
     git(proj, "add", "-A")
     git(proj, "commit", "-qm", "cut evals")
     assert "profile: custom" in (proj / ".copier-answers.yml").read_text()
+    assert "merge_policy" not in (proj / ".copier-answers.yml").read_text(), "v0.1.0 has no merge_policy question"
+    assert _rule8(proj).startswith("8. Merge policy `owner`"), "a project from before the question has the owner-grant rule"
 
-    # 3. the template improves: a new how-to, a new glossary row, and a changed module file
+    # 3. the template improves: the current template adds the merge policy question, a new how-to, a new
+    #    glossary row, and a changed module file
+    for rel in MERGE_POLICY_SOURCES:
+        shutil.copyfile(TEMPLATE / rel, tpl / rel)
     (tpl / "template/docs/dev/how-to/new-guide.md").write_text(
         "---\ntitle: A new guide\ntype: how-to\nstatus: active\nsummary: Added in template v0.2.0.\n---\n# A new guide\n")
     g = tpl / "template/docs/dev/reference/glossary.md"
@@ -801,12 +831,35 @@ def test_copier_update_merges_improvements_and_respects_cuts(tmp_path):
     assert "tabs are banned" in note.read_text(), "local edit was lost"
     assert not (proj / "agents/evals").exists(), "cut module was resurrected by the update"
     assert "new-guide.md" in (proj / "docs/INDEX.md").read_text(), "tasks did not regenerate the index"
-    marker = re.compile(r"^(<<<<<<< |>>>>>>> |=======$)", re.M)  # real markers start a line; docs may mention them
-    conflicts = [p for p in proj.rglob("*") if p.is_file() and ".git" not in p.parts
-                 and marker.search(p.read_text(encoding="utf-8", errors="ignore"))]
-    assert not conflicts, conflicts
+    assert_no_conflict_markers(proj)
     r = py(proj, "tools/check.py", "--strict")
     assert r.returncode == 0, r.stdout
+    # the update asked the new question and took its default, and the files that follow the policy changed with it
+    assert "merge_policy: agent" in (proj / ".copier-answers.yml").read_text(), "an update must record the default"
+    assert _rule8(proj).startswith("8. Merge policy `agent`"), _rule8(proj)
+    assert _status_contexts(proj) == ["check", "agent-review"]
+
+    # 5. the documented way to change the answer later: update again with --data, no ref (the latest tag is the same)
+    git(proj, "add", "-A")
+    git(proj, "commit", "-qm", "update to v0.2.0")
+    r = copier("update", "--defaults", "--trust", "-q", "--data", "merge_policy=owner", cwd=proj)
+    assert r.returncode == 0, f"{r.stdout}\n{r.stderr}"
+    assert "merge_policy: owner" in (proj / ".copier-answers.yml").read_text()
+    assert _rule8(proj).startswith("8. Merge policy `owner`"), _rule8(proj)
+    assert _status_contexts(proj) == ["check"]
+    assert "agent-review" not in (proj / "agents/roles/orchestrator/ROLE.md").read_text(encoding="utf-8")
+    assert "tabs are banned" in note.read_text(), "local edit was lost"
+    assert not (proj / "agents/evals").exists(), "cut module was resurrected by the update"
+    assert_no_conflict_markers(proj)
+    r = py(proj, "tools/check.py", "--strict")
+    assert r.returncode == 0, r.stdout
+
+
+def assert_no_conflict_markers(project: Path) -> None:
+    marker = re.compile(r"^(<<<<<<< |>>>>>>> |=======$)", re.M)  # real markers start a line; docs may mention them
+    conflicts = [p for p in project.rglob("*") if p.is_file() and ".git" not in p.parts
+                 and marker.search(p.read_text(encoding="utf-8", errors="ignore"))]
+    assert not conflicts, conflicts
 
 
 def test_front_matter_parser_agrees_with_a_real_yaml_parser(full):
@@ -942,7 +995,6 @@ def test_template_status_is_documented_where_every_tool_is(full):
 
 
 # --- settings as code: repository rulesets and the how-to that goes with them --------------------------------------
-RULESETS = TEMPLATE / "template" / ".github" / "rulesets"
 RULESET_KEYS = {"name", "target", "enforcement", "conditions", "rules", "bypass_actors"}  # what GitHub's importer reads
 PULL_REQUEST_PARAMS = {  # the parameters of a live ruleset's `pull_request` rule (read from the API, 2026-11-12)
     "required_approving_review_count", "dismiss_stale_reviews_on_push", "required_reviewers", "require_code_owner_review",
@@ -952,25 +1004,39 @@ PULL_REQUEST_PARAMS = {  # the parameters of a live ruleset's `pull_request` rul
 HOW_TO = "docs/dev/how-to/protect-the-repo.md"
 
 
-def _ruleset(name: str) -> dict:
-    return json.loads((RULESETS / f"{name}.json").read_text(encoding="utf-8"))
+@pytest.fixture(scope="module")
+def full_owner(tmp_path_factory) -> Path:
+    return generate(tmp_path_factory.mktemp("full-owner") / "p", profile="full", merge_policy="owner")
 
 
-def test_shipped_rulesets_are_well_formed_json():
-    # Shape only: GitHub's import is the owner's dry run, not a test here.
-    files = sorted(RULESETS.glob("*.json"))
-    assert [f.stem for f in files] == ["protect-default-branch", "protect-release-tags"]
-    for f in files:
-        data = json.loads(f.read_text(encoding="utf-8"))
-        assert set(data) == RULESET_KEYS, f"{f.name}: {set(data) ^ RULESET_KEYS}"
-        assert data["name"] == f.stem and data["enforcement"] == "active"
-        assert data["bypass_actors"] == [], "no hidden bypass: the owner who needs one adds it knowingly"
-        assert {r["type"] for r in data["rules"]} <= {"deletion", "non_fast_forward", "update", "pull_request", "required_status_checks"}
-        assert len({r["type"] for r in data["rules"]}) == len(data["rules"]), "a rule type may appear only once"
+def _ruleset(project: Path, name: str) -> dict:
+    return json.loads((project / ".github" / "rulesets" / f"{name}.json").read_text(encoding="utf-8"))
 
 
-def test_default_branch_ruleset_works_for_a_solo_owner_and_requires_the_ci_job():
-    rs = _ruleset("protect-default-branch")
+def _status_contexts(project: Path) -> list[str]:
+    """The status checks the generated default-branch ruleset requires."""
+    rules = {r["type"]: r.get("parameters", {}) for r in _ruleset(project, "protect-default-branch")["rules"]}
+    return [c["context"] for c in rules["required_status_checks"]["required_status_checks"]]
+
+
+def test_shipped_rulesets_are_well_formed_json(full, full_owner):
+    # Shape only: GitHub's import is the owner's dry run, not a test here. The default-branch file is a template
+    # file: it must be valid JSON for both merge policies.
+    for project in (full, full_owner):
+        files = sorted((project / ".github" / "rulesets").glob("*.json"))
+        assert [f.stem for f in files] == ["protect-default-branch", "protect-release-tags"]
+        for f in files:
+            data = json.loads(f.read_text(encoding="utf-8"))
+            assert set(data) == RULESET_KEYS, f"{f.name}: {set(data) ^ RULESET_KEYS}"
+            assert data["name"] == f.stem and data["enforcement"] == "active"
+            assert data["bypass_actors"] == [], "no hidden bypass: the owner who needs one adds it knowingly"
+            assert {r["type"] for r in data["rules"]} <= {"deletion", "non_fast_forward", "update", "pull_request", "required_status_checks"}
+            assert len({r["type"] for r in data["rules"]}) == len(data["rules"]), "a rule type may appear only once"
+
+
+@pytest.mark.parametrize("policy", ["agent", "owner"])
+def test_default_branch_ruleset_works_for_a_solo_owner_and_requires_the_ci_job(full, full_owner, policy):
+    rs = _ruleset({"agent": full, "owner": full_owner}[policy], "protect-default-branch")
     assert rs["target"] == "branch" and rs["conditions"]["ref_name"]["include"] == ["~DEFAULT_BRANCH"]
     rules = {r["type"]: r.get("parameters", {}) for r in rs["rules"]}
     assert {"deletion", "non_fast_forward", "pull_request", "required_status_checks"} == set(rules)
@@ -983,13 +1049,15 @@ def test_default_branch_ruleset_works_for_a_solo_owner_and_requires_the_ci_job()
     contexts = [c["context"] for c in rules["required_status_checks"]["required_status_checks"]]
     yaml = pytest.importorskip("yaml")
     jobs = yaml.safe_load((TEMPLATE / "template" / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8"))["jobs"]
-    # GitHub reports a job's `name` when set, otherwise its id, as the required status context.
-    assert contexts == ["check"] and contexts[0] in jobs
+    # GitHub reports a job's `name` when set, otherwise its id, as the required status context. Under the agent
+    # policy the reviewer's commit status `agent-review` is required beside it; no workflow job posts it.
+    assert contexts == (["check", "agent-review"] if policy == "agent" else ["check"])
+    assert contexts[0] in jobs and "agent-review" not in jobs
     assert jobs[contexts[0]].get("name", contexts[0]) == contexts[0], "rename the context when the job display name changes"
 
 
-def test_release_tag_ruleset_makes_published_tags_permanent():
-    rs = _ruleset("protect-release-tags")
+def test_release_tag_ruleset_makes_published_tags_permanent(full):
+    rs = _ruleset(full, "protect-release-tags")
     assert rs["target"] == "tag" and rs["conditions"]["ref_name"]["include"] == ["refs/tags/v*"]
     assert {r["type"] for r in rs["rules"]} == {"update", "deletion", "non_fast_forward"}
 
@@ -1020,6 +1088,88 @@ def test_the_how_to_names_every_setting_a_file_cannot_set(full):
                  "merge commits", "scratch repository"):
         assert fact in lowered, fact
     assert "protect-default-branch.json" in text and "protect-release-tags.json" in text
+
+
+# --- the merge policy question: `agent` (default) or `owner` ---------------------------------------------------------
+POLICY_FILES = {  # the only files that may differ between two projects that differ in `merge_policy` alone
+    "AGENTS.md", ".copier-answers.yml", "agents/roles/orchestrator/ROLE.md", ".claude/agents/orchestrator.md",
+    "agents/adapters/manifest.json", ".github/rulesets/protect-default-branch.json",
+}
+
+
+def _rule8(project: Path) -> str:
+    lines = [ln for ln in (project / "AGENTS.md").read_text(encoding="utf-8").splitlines() if ln.startswith("8. ")]
+    assert len(lines) == 1, f"AGENTS.md must hold exactly one rule 8: {lines}"
+    return lines[0]
+
+
+def test_merge_policy_is_a_question_that_defaults_to_agent(full):
+    yaml = pytest.importorskip("yaml")
+    question = yaml.safe_load((TEMPLATE / "copier.yml").read_text(encoding="utf-8"))["merge_policy"]
+    assert question["type"] == "str" and question["default"] == "agent"
+    assert list(question["choices"].values()) == ["agent", "owner"]
+    assert "merge_policy: agent" in _answers(full), "the default is recorded in the answers file"
+
+
+@pytest.mark.parametrize("policy", ["agent", "owner"])
+def test_each_merge_policy_generates_a_healthy_project(full, full_owner, policy):
+    project = {"agent": full, "owner": full_owner}[policy]
+    assert f"merge_policy: {policy}" in _answers(project)
+    for args in (("tools/check.py", "--strict"), ("tools/sync_indexes.py", "--check"), ("tools/sync_agents.py", "--check")):
+        r = py(project, *args)
+        assert r.returncode == 0, f"{policy}: {' '.join(args)}\n{r.stdout}{r.stderr}"
+    assert_no_template_syntax(project)
+
+
+def test_the_rendered_files_carry_the_chosen_policy(full, full_owner):
+    agent, owner = _rule8(full), _rule8(full_owner)
+    assert agent.startswith("8. Merge policy `agent`") and "`agent-review`" in agent
+    assert "docs/dev/explanation/merge-policy.md" in agent and "agents/skills/merge-work/SKILL.md" in agent
+    assert owner.startswith("8. Merge policy `owner`") and "owner's own grant" in owner
+    assert "agent-review" not in owner and "agents/skills/merge-work/SKILL.md" in owner
+    for project, policy, other in ((full, "agent", "owner"), (full_owner, "owner", "agent")):
+        charter = (project / "agents/roles/orchestrator/ROLE.md").read_text(encoding="utf-8")
+        for phrase in (f"merge outside this project's `{policy}` merge policy",
+                       f"merge under this project's `{policy}` policy",
+                       f"under this project's merge policy, `{policy}`"):
+            assert phrase in charter, f"{policy}: {phrase!r}"
+        assert f"`{other}`" not in charter, f"{policy}: the charter names the other policy"
+        assert "agent-review" in charter or policy == "owner"
+    # the claude copy of the charter is generated from it, so the policy reaches the subagent too
+    assert "`agent` merge policy" in (full / ".claude/agents/orchestrator.md").read_text(encoding="utf-8")
+    assert "`owner` merge policy" in (full_owner / ".claude/agents/orchestrator.md").read_text(encoding="utf-8")
+
+
+def test_the_merge_skills_stay_policy_neutral_text_for_both_policies(full, full_owner):
+    # merge-work and orchestrate-work are plain files, so a skill installed on its own still works
+    for rel in ("agents/skills/merge-work/SKILL.md", "agents/skills/merge-work/references/github.md",
+                "agents/skills/orchestrate-work/SKILL.md"):
+        assert (full / rel).read_bytes() == (full_owner / rel).read_bytes(), rel
+        assert not (TEMPLATE / "template" / (rel + ".jinja")).exists(), f"{rel} must not become a template"
+    skill = (full / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
+    for needle in ("`AGENTS.md` rule 8", "`agent`", "`owner`", "agent-review", "never by you",
+                   "A pull request from a fork is never eligible", "(required at Tier 1 and 2)", "pinned to the head"):
+        assert needle in skill, needle
+    assert "metadata:\n  invocation: user\n  requires: work-tracker\n" in skill
+
+
+def test_the_two_policies_differ_only_in_the_files_that_carry_the_policy(full_owner, tmp_path):
+    agent = generate(tmp_path / "agent", profile="full")
+    before, after = tree(agent), tree(full_owner)
+    differing = {path for path in before.keys() | after.keys() if before.get(path) != after.get(path)}
+    assert differing == POLICY_FILES, differing ^ POLICY_FILES
+
+
+def test_the_merge_policy_page_states_the_risk_of_the_default_and_how_to_change_it(full, full_owner):
+    for project in (full, full_owner):
+        text = (project / "docs/dev/explanation/merge-policy.md").read_text(encoding="utf-8")
+        lowered = text.lower()
+        for fact in ("no human reads each change", "cannot tell a reviewer from the builder", "from a fork is never eligible",
+                     "revert", "production secrets", "--data merge_policy=owner", "changes nothing"):
+            assert fact in lowered, fact
+    how_to = (full / HOW_TO).read_text(encoding="utf-8")
+    assert "`agent-review`" in how_to and "GitHub cannot prove who posted" in how_to
+    assert "--data merge_policy=owner" in (full / "docs/dev/how-to/update-from-template.md").read_text(encoding="utf-8")
 
 
 # --- shipped CI hardening (check.yml, dependabot.yml) ------------------------------------------------------------
