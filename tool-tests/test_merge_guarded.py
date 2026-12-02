@@ -158,7 +158,7 @@ class FakeGh:
         return out
 
 
-def scenario(*, policy: str = "agent", prs=None, recheck_pr=None, after_pr=None, files=None, checks=None,
+def scenario(*, policy: str = "agent", prs=None, recheck_pr=None, recheck_prs=None, after_pr=None, files=None, checks=None,
              statuses=None, merge=None, commit=None, main_checks=None, branch=None, trusted: dict | None = None,
              default_ref=None, recheck_ref=None, settings=None, default_branch: str = "main") -> dict[str, list]:
     """Fake GitHub. `pulls/7` answers the polls (`prs`), then the re-read right before the merge (`recheck_pr`,
@@ -177,7 +177,9 @@ def scenario(*, policy: str = "agent", prs=None, recheck_pr=None, after_pr=None,
     return {
         "repo view": [{"nameWithOwner": REPO, "defaultBranchRef": {"name": default_branch}}],
         API: [settings if settings is not None else {"full_name": REPO, "delete_branch_on_merge": True}],
-        f"{API}/pulls/7": polls + [counted(recheck_pr) if recheck_pr is not None else polls[-1], counted(merged_pr)],
+        f"{API}/pulls/7": polls + [counted(pr) for pr in (recheck_prs if recheck_prs is not None else
+                                                          [recheck_pr if recheck_pr is not None else polls[-1]])]
+                          + [counted(merged_pr)],
         f"{API}/pulls/7/files?per_page=100": [[files]],
         f"{API}/git/ref/heads/{default_branch}": [ref, recheck_ref if recheck_ref is not None else ref],
         **tree_routes({**default_files(policy), **(trusted or {})}),
@@ -434,6 +436,27 @@ class TrustedSourceTests(GuardTestCase):
                 self.assertMerged(result)
                 self.assertIn("merge_policy=agent", out)
 
+    def test_a_policy_value_that_continues_is_refused(self):
+        for text in ("merge_policy: agent\n  only\n", "merge_policy: agent\n  merge_policy: owner\n",
+                     "merge_policy: agent\n\n\t# note\n", "merge_policy: agent\n\n   owner\nprofile: full\n"):
+            with self.subTest(text=text):
+                self.assertRefused(self.guard(scenario(trusted={ANS: text})), "continues on an indented line")
+
+    def test_unsupported_top_level_forms_are_refused(self):
+        for text in ("---\nmerge_policy: agent\n", "merge_policy: agent\n...\n", "%YAML 1.2\nmerge_policy: agent\n",
+                     "merge_policy: agent\n{merge_policy: owner}\n", "merge_policy: agent\n[x]\n"):
+            with self.subTest(text=text):
+                self.assertRefused(self.guard(scenario(trusted={ANS: text})), "does not read")
+
+    def test_nested_keys_under_other_mappings_are_accepted(self):
+        for text in ("settings:\n  merge_policy: owner\nmerge_policy: agent\n",
+                     "merge_policy: agent\nsettings:\n  merge_policy: owner\n",
+                     "merge_policy: agent\ncustom_modules:\n- evals\n"):
+            with self.subTest(text=text):
+                code, out, err, fake = result = self.guard(scenario(trusted={ANS: text}))
+                self.assertMerged(result)
+                self.assertIn("merge_policy=agent", out)
+
     def test_a_quoted_policy_is_accepted(self):
         for text in ("merge_policy: 'agent'\n", 'merge_policy: "agent"\n', "merge_policy: agent  \n"):
             self.assertMerged(self.guard(scenario(trusted={ANS: "_commit: v1\n" + text})))
@@ -490,7 +513,30 @@ class TrustedSourceTests(GuardTestCase):
         for pattern in ("glob/*__DOUBLESTAR__.md", "lit/__DOUBLESTAR__.md"):
             with self.subTest(pattern=pattern):
                 routes = scenario(trusted={"agents/sensitive-paths.txt": SENSITIVE + pattern + "\n"})
-                self.assertRefused(self.guard(routes), "holding __DOUBLESTAR__")
+                self.assertRefused(self.guard(routes), "reserved text __DOUBLESTAR__")
+                self.assertIn("write `**` to cross directories", self.guard(routes)[2])
+
+    def test_a_list_with_unusual_whitespace_is_refused(self):
+        # str.strip() and str.splitlines() treat these as space or a line break; a plain shell reader does not, so
+        # the patterns would differ between readers. Spaces, tabs and CRLF line ends read the same everywhere.
+        for text, needle in (("\u00a0tools/\n", "U+00A0"), ("tools/\u00a0\n", "U+00A0"), ("a\x0bb/\n", "U+000B"),
+                             ("a\x0cb/\n", "U+000C"), ("a\rb/\n", "U+000D"), ("a\u2028b/\n", "U+2028"),
+                             ("a\x85b/\n", "U+0085"), ("a\x1cb/\n", "U+001C"), ("\ufefftools/\n", "U+FEFF"),
+                             ("tools/\ndocs/\ufeffx\n", "U+FEFF")):
+            with self.subTest(text=text):
+                routes = scenario(trusted={"agents/sensitive-paths.txt": SENSITIVE + text})
+                self.assertRefused(self.guard(routes), needle)
+        routes = scenario(trusted={"agents/sensitive-paths.txt": "\ufeff" + SENSITIVE})
+        self.assertRefused(self.guard(routes), "starts with a byte-order mark")
+
+    def test_plain_spacing_comments_and_crlf_are_accepted(self):
+        text = "# comment\r\n\r\n  tools/ \t\r\nagents/  # trailing comment\r\n\t\n./docs/\n"
+        files = [changed("tools/check.py")]
+        routes = scenario(files=files, trusted={"agents/sensitive-paths.txt": text},
+                          statuses=[review(description="tier=1 reviewer=a/b")])
+        self.assertRefused(self.guard(routes), "below the computed floor 2")
+        self.assertMerged(self.guard(scenario(files=[changed("docs/a.md")], trusted={"agents/sensitive-paths.txt": text},
+                                              statuses=[review(description="tier=0 reviewer=a/b")])))
 
     def test_a_github_sensitive_list_wins_as_in_review_tier(self):
         routes = scenario(files=[changed("docs/x.md")], statuses=[review(description="tier=0 reviewer=a/b")],
@@ -937,6 +983,26 @@ class RecheckTests(GuardTestCase):
             with self.subTest(pr=pr):
                 self.assertRefused(self.guard(scenario(recheck_pr=pr)), "changed during the checks")
 
+    def test_a_final_read_that_is_no_longer_clean_is_refused(self):
+        self.assertRefused(self.guard(scenario(recheck_pr=pull_request(mergeable_state="unstable"))),
+                           "mergeable_state unstable")
+
+    def test_a_final_read_that_is_unknown_is_polled_again(self):
+        code, out, err, fake = result = self.guard(scenario(recheck_prs=[pull_request(mergeable_state="unknown"),
+                                                                         pull_request()]))
+        self.assertMerged(result)
+        self.assertRefused(self.guard(scenario(recheck_prs=[pull_request(mergeable_state="unknown")] * 2)),
+                           "mergeable_state unknown")
+
+    def test_every_pr_condition_is_checked_again(self):
+        for pr, needle in (
+                (pull_request(head={"sha": HEAD, "ref": BRANCH, "repo": {"full_name": "evil/widget"}}), "head repository evil/widget"),
+                (pull_request(head={"sha": HEAD, "ref": "other", "repo": {"full_name": REPO}}), "head branch other"),
+                (pull_request(head={"sha": HEAD, "ref": BRANCH, "repo": None}), "head repository <deleted>"),
+                (pull_request(changed_files=5), "5 changed files, not 1")):
+            with self.subTest(needle=needle):
+                self.assertRefused(self.guard(scenario(recheck_pr=pr)), needle)
+
     def test_the_recheck_comes_right_before_the_merge_call(self):
         code, out, err, fake = result = self.guard()
         self.assertMerged(result)
@@ -951,6 +1017,13 @@ class StatusPaginationTests(GuardTestCase):
         routes = scenario()
         routes[f"{API}/commits/{HEAD}/statuses?per_page=100"] = [[others, [review(status_id=5)]]]
         self.assertMerged(self.guard(routes))
+
+    def test_the_context_is_compared_without_case(self):
+        routes = scenario()
+        routes[f"{API}/commits/{HEAD}/statuses?per_page=100"] = [[[review(status_id=3)],
+                                                                 [review(state="failure", status_id=9, context="Agent-Review")]]]
+        self.assertRefused(self.guard(routes), "is failure")
+        self.assertMerged(self.guard(scenario(statuses=[review(context="AGENT-REVIEW")])))
 
     def test_the_newest_agent_review_across_pages_wins(self):
         routes = scenario()

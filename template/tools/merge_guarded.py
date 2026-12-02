@@ -31,9 +31,11 @@ settings hide it; and the source consistency check above. Then, in order (each r
      (`.github/sensitive-paths.txt` when that commit has one, else `agents/sensitive-paths.txt`, the order
      `review_tier.py` uses). Every trusted file is found in that commit's git tree, must be a regular file
      (mode 100644 or 100755, never a symlink) and is read as a blob, never from the PR or the local checkout.
-     A pattern holding the text `__DOUBLESTAR__` is refused as ambiguous: the bash guard of the template
-     repository reads it as `**`, so the floors could differ. Under `owner`, `--owner-granted` must be given;
-     under `agent` it must not;
+     The list must use only the pattern forms `review_tier.py` documents: a pattern holding the reserved text
+     `__DOUBLESTAR__` is not supported (write `**` to cross directories, or rename the path), and a line holding
+     whitespace other than spaces and tabs (a no-break space, a vertical tab, a form feed, a lone carriage
+     return), or a byte-order mark, is refused: retype the line with plain spaces. Under `owner`,
+     `--owner-granted` must be given; under `agent` it must not;
   5. the latest run of every check on the head is completed success, neutral or skipped, and the required
      check `check` from GitHub Actions is completed success;
   6. the `agent-review` commit status on exactly that head is success, its description names `tier=<0|1|2>`
@@ -43,8 +45,10 @@ settings hide it; and the source consistency check above. Then, in order (each r
      0 lines here (at least Tier 1 unless its name ends in `.md`); `review_tier.py`, which reads git's diff,
      counts it as Tier 2 and is the stricter of the two;
   7. mergeable_state is clean (polled while GitHub reads it as unknown or null).
-Right before the merge it reads the default branch and the PR again and refuses if the default branch's head,
-the PR's base or its head changed since the checks: rerun it then.
+Right before the merge it reads the default branch and the PR again. The PR must still pass every PR condition
+(open, not a draft, the same head repository, branch and commit, the same base, as many changed files, and
+mergeable_state clean, polled again while unknown), and the default branch's head must not have moved;
+otherwise it refuses: rerun it then.
 Then it merges with a merge commit pinned to the head, the message ending `Merged-under: merge_policy=<policy>`,
 and checks that the PR reads merged into the default branch, that the merge commit has two parents (the
 second is the head), that the head branch is gone and that `check` is green on the merge commit.
@@ -109,7 +113,7 @@ GITHUB_STATUS = {"added": "A", "removed": "D", "modified": "M", "renamed": "R", 
                  "changed": "T", "unchanged": "M"}
 USAGE = "usage: merge_guarded.py [--owner-granted] <PR number> <reviewed head sha> <reviewed files file>"
 OWNER_GRANTED = "--owner-granted"
-AMBIGUOUS_TEXT = "__DOUBLESTAR__"  # the bash guard's placeholder for `**`
+AMBIGUOUS_TEXT = "__DOUBLESTAR__"  # reserved text: not supported inside a sensitive-path pattern
 
 
 @dataclass(frozen=True)
@@ -167,6 +171,7 @@ def json_values(text: str) -> list:
 
 
 KEY_LINE = re.compile(r"""(["']?)merge_policy\1[ \t]*:""")
+UNSUPPORTED_TOP_LEVEL = ("---", "...", "%", "{", "[")
 
 
 def parse_merge_policy(text: str) -> str:
@@ -177,19 +182,51 @@ def parse_merge_policy(text: str) -> str:
     lines = re.split(r"\r\n|\r|\n", text)
     if any(line == "?" or line.startswith(("? ", "?\t")) for line in lines):
         raise ValueError(f"{ANSWERS_FILE} uses a complex key (`? `), which the guard does not read")
-    candidates = [line for line in lines if KEY_LINE.match(line)]
+    if any(line.startswith(UNSUPPORTED_TOP_LEVEL) for line in lines):
+        raise ValueError(f"{ANSWERS_FILE} uses a document marker, a directive or a flow collection at the top "
+                         "level, which the guard does not read")
+    candidates = [index for index, line in enumerate(lines) if KEY_LINE.match(line)]
     if len(candidates) != 1:
         raise ValueError(f"{ANSWERS_FILE} has {len(candidates)} top-level merge_policy keys, not exactly one")
-    match = POLICY_LINE.fullmatch(candidates[0])
+    line = lines[candidates[0]]
+    match = POLICY_LINE.fullmatch(line)
     if not match:
-        raise ValueError(f"the merge_policy line in {ANSWERS_FILE} is {candidates[0]!r}, not "
+        raise ValueError(f"the merge_policy line in {ANSWERS_FILE} is {line!r}, not "
                          "`merge_policy: agent` or `merge_policy: owner`")
+    following = next((later for later in lines[candidates[0] + 1:] if later.strip(" \t")), "")
+    if following[:1] in (" ", "\t"):
+        raise ValueError(f"the merge_policy value in {ANSWERS_FILE} continues on an indented line "
+                         f"({following.strip()!r}), so it is not the plain value `agent` or `owner`")
     return match.group(1).strip("'\"")
 
 
 def ambiguous_patterns(sensitive_text: str) -> list[str]:
-    """Patterns the bash guard of the template repository and this guard could read differently."""
+    """Patterns holding the reserved text `__DOUBLESTAR__`, which no pattern form supports."""
     return [pattern for pattern in parse_patterns(sensitive_text) if AMBIGUOUS_TEXT in pattern]
+
+
+def sensitive_list_problem(sensitive_text: str) -> str | None:
+    """Why a sensitive-path list could be read in more than one way, or None.
+
+    `parse_patterns` splits lines with `str.splitlines()` and trims with `str.strip()`, which treat Unicode
+    whitespace (a no-break space, a vertical tab, a form feed, U+2028 and more) as space or a line break; a
+    plain shell reader of the same file does not. A list that holds such a character, a lone carriage return
+    or a byte-order mark is refused, so every reader sees the same patterns. Spaces, tabs, a CR before the LF,
+    comments and blank lines read the same everywhere."""
+    if sensitive_text.startswith("\ufeff"):
+        return "it starts with a byte-order mark: save it as plain UTF-8"
+    for number, line in enumerate(sensitive_text.split("\n"), start=1):
+        body = line[:-1] if line.endswith("\r") else line
+        odd = sorted({c for c in body if (c.isspace() and c not in " \t") or c == "\ufeff"})
+        if odd:
+            names = ", ".join(f"U+{ord(c):04X}" for c in odd)
+            return (f"line {number} holds whitespace other than spaces and tabs, or a byte-order mark ({names}): "
+                    "retype it with plain spaces")
+    ambiguous = ambiguous_patterns(sensitive_text)
+    if ambiguous:
+        return (f"pattern {', '.join(ambiguous)} holds the reserved text {AMBIGUOUS_TEXT}, which no pattern form "
+                "supports: write `**` to cross directories, or rename the path")
+    return None
 
 
 def _is_int(value) -> bool:
@@ -535,11 +572,9 @@ class Guard:
             raise refuse(f"no sensitive-path list ({' or '.join(DEFAULT_SENSITIVE)}) on the default branch")
         if not parse_patterns(sensitive_text):
             raise refuse(f"the sensitive-path list {sensitive_name} on the default branch is empty")
-        ambiguous = ambiguous_patterns(sensitive_text)
-        if ambiguous:
-            raise refuse(f"the sensitive-path list {sensitive_name} has a pattern holding {AMBIGUOUS_TEXT} "
-                         f"({', '.join(ambiguous)}); the template repository's bash guard reads that text as `**`, "
-                         "so the floor would be ambiguous: rename the pattern")
+        problem = sensitive_list_problem(sensitive_text)
+        if problem:
+            raise refuse(f"the sensitive-path list {sensitive_name} on the default branch is not supported: {problem}")
         try:
             floor = tier_floor(files, sensitive_text)
         except ValueError as exc:
@@ -576,7 +611,8 @@ class Guard:
                         and (item.get("description") is None or isinstance(item.get("description"), str))):
                     raise fail(f"cannot parse the commit statuses: a status lacks a context, state or id: {str(item)[:200]}")
                 statuses.append(item)
-        review = _latest([item for item in statuses if item["context"] == REVIEW_CONTEXT])
+        # GitHub compares status contexts without regard to case: `Agent-Review` is the same context.
+        review = _latest([item for item in statuses if item["context"].lower() == REVIEW_CONTEXT])
         review_state = review["state"] if review else ""
         description = (review or {}).get("description") or ""
         if review_state != "success":
@@ -601,13 +637,7 @@ class Guard:
         now_sha = _obj(_obj(ref).get("object")).get("sha")
         if now_sha != default_sha:
             raise refuse(f"the default branch moved from {default_sha[:7]} to {str(now_sha)[:7]} during the checks; rerun the guard")
-        latest = self.read_json(f"PR #{number}", "api", f"{api}/pulls/{number}")
-        problem = pr_problem(latest)
-        if problem:
-            raise fail(f"cannot parse PR #{number}: {problem}")
-        if (latest["state"], latest["draft"], latest["base"]["ref"], latest["head"]["sha"]) != ("open", False, default, head):
-            raise refuse(f"PR #{number} changed during the checks (state {latest['state']}, base {latest['base']['ref']}, "
-                         f"head {latest['head']['sha'][:7]}); rerun the guard")
+        self.recheck_pr(api, number, repo, default, head, head_ref, len(set(names)), knobs)
 
         # 7. Merge, pinned to the head, with the audit trailer.
         label = pr["head"].get("label") or f"{repo.split('/', 1)[0]}:{head_ref}"
@@ -633,6 +663,32 @@ class Guard:
         self.say(f"merged as {merge_sha}")
         self.verify(api, number, default, head, head_ref, merge_sha, knobs)
         self.say(f"DONE: #{number} merged as {merge_sha}, branch deleted, {REQUIRED_CHECK} green on {default}")
+
+    def recheck_pr(self, api: str, number: str, repo: str, default: str, head: str, head_ref: str, count: int,
+                   knobs: dict) -> None:
+        """The PR, read right before the merge call, must pass every PR condition again; a change refuses."""
+        for attempt in range(1, knobs["MERGEABLE_POLLS"] + 1):
+            latest = self.read_json(f"PR #{number}", "api", f"{api}/pulls/{number}")
+            problem = pr_problem(latest)
+            if problem:
+                raise fail(f"cannot parse PR #{number}: {problem}")
+            state = latest["mergeable_state"] or "null"
+            if state not in ("unknown", "null") or attempt == knobs["MERGEABLE_POLLS"]:
+                break
+            self.sleep(knobs["MERGEABLE_SLEEP"])
+        head_repo = (latest["head"]["repo"] or {}).get("full_name") or ""
+        changes = [what for what, ok in (
+            (f"state {latest['state']}", latest["state"] == "open"),
+            ("a draft", latest["draft"] is False),
+            (f"head repository {head_repo or '<deleted>'}", head_repo.lower() == repo.lower()),
+            (f"head branch {latest['head']['ref']}", latest["head"]["ref"] == head_ref),
+            (f"head {latest['head']['sha'][:7]}", latest["head"]["sha"] == head),
+            (f"base {latest['base']['ref']}", latest["base"]["ref"] == default),
+            (f"{latest['changed_files']} changed files, not {count}", latest["changed_files"] == count),
+            (f"mergeable_state {state}", state == "clean"),
+        ) if not ok]
+        if changes:
+            raise refuse(f"PR #{number} changed during the checks ({'; '.join(changes)}); rerun the guard")
 
     def tree(self, api: str, sha: str, where: str) -> dict:
         if sha not in self.trees:
