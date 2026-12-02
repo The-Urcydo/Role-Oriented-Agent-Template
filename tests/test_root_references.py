@@ -1,14 +1,12 @@
 """Repository-level reference checks; this file is not shipped to generated projects.
 
-Two guards live here. The decision checks run in CI and make sure every citation anywhere in the
-repository names a record that exists at the repo root. The old-name scan is opt-in so it cannot
-turn CI red during the merge; W6 runs it with ROAT_ACCEPTANCE=1 and a later one-line pull request
-turns it on for good. The neighbouring guard in ``tests/test_template.py`` owns ``template/`` for
+Two guards live here, and both run in CI. The decision checks make sure every citation anywhere in
+the repository names a record that exists at the repo root. The old-name scan makes sure no tracked
+file still names the repositories this one replaced. The neighbouring guard in ``tests/test_template.py`` owns ``template/`` for
 citations, so the decision checks below do not duplicate that work.
 """
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 from pathlib import Path
@@ -19,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DECISIONS = ROOT / "docs" / "decisions"
 THIS_FILE = Path(__file__).resolve().relative_to(ROOT).as_posix()
 
-# --- constants that W4 and W6 can change without reading the rest of this file --------------------
+# --- constants ------------------------------------------------------------------------------------
 
 # Citation shapes that name a record; capture group 1 is the four-digit number.
 DECISION_CITATIONS = (
@@ -27,7 +25,7 @@ DECISION_CITATIONS = (
     re.compile(r"decisions/(\d{4})-[a-z0-9-]+\.md"),
     re.compile(r"\b[Dd]ecision (\d{4})\b"),
 )
-# Front-matter key a consolidated record uses for the old records it replaces (W4 to confirm).
+# Front-matter key a consolidated record uses for the old records it replaces.
 REPLACES_KEY = "replaces"
 # One replacement entry: an old repository's full name, one space, its four-digit number.
 # The names are assembled from two string pieces so the old-name scan cannot match this file.
@@ -46,9 +44,6 @@ OLD_NAMES = (
     re.compile(r"review-" + "change", re.IGNORECASE),
     re.compile(r"roles/" + r"[^/\s]+/skills"),
 )
-# True while the scan is opt-in; W6 flips this one line in the follow-up pull request.
-ACCEPTANCE_GATE = False
-
 # The decision checks skip template/ (the existing guard owns it), tests/ (they spell the patterns)
 # and binary assets. The old-name scan sees every tracked UTF-8 file, template/ included.
 _DECISION_SKIP = ("template/", "tests/", ".github/assets/")
@@ -185,10 +180,6 @@ def test_no_doc_promises_a_migration_with_every_breaking_release():
     assert not bad, "a doc still promises a migration:\n" + "\n".join(sorted(bad))
 
 
-@pytest.mark.skipif(
-    os.environ.get("ROAT_ACCEPTANCE") != "1" and ACCEPTANCE_GATE,
-    reason="acceptance scan: set ROAT_ACCEPTANCE=1",
-)
 def test_no_file_mentions_the_old_repositories():
     problems = set()
     for rel, text in _tracked_files():
