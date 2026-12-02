@@ -25,9 +25,7 @@ and a removed role that has to be mapped to a remaining one. A migration that re
 quietly. A manual step fails loudly instead: the tools refuse an item of the old shape and `check.py`
 names it. The upgrade walk of the six-state change (a `v0.1.1` project with open items) took one list of
 manual steps and reached a clean `check.py --strict`; a migration would have been a second, riskier
-implementation of the same list. The owner reports that no project outside the template's own tests has
-been generated from `v0.1.x` yet, so the cost of the manual steps is small now and the cost of a wrong
-migration would not be.
+implementation of the same list.
 
 **The merge policy.** [ADR 0017](0017-agent-review-replaces-owner-approval.md) removes the owner from the
 per-pull-request path of this repository and says the template will ask a generated project for a
@@ -120,9 +118,11 @@ ruleset is the only machine check.
 ### Confirmation
 
 - [Template tests](../../tests/test_template.py) generate a project for each policy and run the health and
-  sync checks, check that the rendered root rule, charter, skill, ruleset and explanation page carry the
-  chosen policy and no template syntax, check that the default is `agent`, and update a real generated
-  project across a template change, including one whose answers file lacks the question.
+  sync checks, and check that rule 8, the orchestrator charter and the ruleset carry the chosen policy, that
+  nothing is left of the template syntax, and that the default is `agent`. They check that the `merge-work`
+  and `orchestrate-work` skills are the same plain files in both projects, and that the explanation page
+  ships in both and states the risk. They update a real generated project across a template change,
+  including one whose answers file lacks the question, and again with `--data merge_policy=owner`.
 - The release notes for the next breaking release, `docs/maintainers/release-notes/v0.2.0.md`, are the first
   use of the policy, and the [runbook release steps](../maintainers/runbook.md#release) require that the
   manual steps are run before tagging.

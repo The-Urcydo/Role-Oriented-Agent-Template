@@ -196,14 +196,17 @@ is part of the `github` module and takes effect only if a generated project's ow
    ship are merged and required checks passed on the exact `main` commit to be tagged. Record the golden
    fixture results and the status of live agent runs. The [eval guide](../../template/agents/evals/README.md)
    explains what each kind of evidence covers.
-2. Write the release notes in `release-notes/vX.Y.Z.md` (one file per tag; the latest is
-   [v0.2.0](release-notes/v0.2.0.md)). Put breaking changes first, with the affected paths and the exact
-   manual steps. For a breaking release, run those steps on a project generated from the previous tag
-   before tagging, and paste the result in the PR that adds the notes:
+2. Write the release notes in `release-notes/vX.Y.Z.md` (one file per tag; the notes of the next release,
+   [v0.2.0](release-notes/v0.2.0.md), are written before its tag exists). Put breaking changes first, with the
+   affected paths and the exact manual steps. For a breaking release, run those steps on a project generated
+   from the previous tag before tagging, and paste the result in the PR that adds the notes. From the template
+   checkout, with `probe` set to a new directory outside it (the absolute `"$PWD"` matters: a relative source
+   path is recorded in the probe and breaks `copier update` there):
 
    ```bash
-   python -m copier copy --defaults --trust --vcs-ref <previous tag> --data project_name=Probe --data profile=full . "$probe"
-   # commit the probe, add open items of the old shape, then update to the commit to release
+   python -m copier copy --defaults --trust --vcs-ref <previous tag> --data project_name=Probe --data profile=full "$PWD" "$probe"
+   git -C "$probe" init -q && git -C "$probe" add -A && git -C "$probe" commit -qm "Probe at <previous tag>"
+   # add open items of the old shape with the old tools, and commit them
    (cd "$probe" && python -m copier update --defaults --trust --vcs-ref <release commit>)
    # follow the notes literally, then:
    (cd "$probe" && python -B tools/check.py --strict)
@@ -222,8 +225,14 @@ is part of the `github` module and takes effect only if a generated project's ow
    git push origin vX.Y.Z
    ```
 
-5. The owner publishes the GitHub release with the full, editable notes from `release-notes/vX.Y.Z.md`
-   (`gh release create vX.Y.Z --verify-tag --notes-file docs/maintainers/release-notes/vX.Y.Z.md`).
+5. The owner publishes the GitHub release with the notes from `release-notes/vX.Y.Z.md`, without its
+   `## For the maintainer` section. Set `notes` to a new file path outside the checkout:
+
+   ```bash
+   sed '/^## For the maintainer/,$d' docs/maintainers/release-notes/vX.Y.Z.md > "$notes"
+   gh release create vX.Y.Z --verify-tag --title "vX.Y.Z" --notes-file "$notes"
+   ```
+
    `.github/release.yml` can draft notes from PR labels instead (`--generate-notes`). Keep the generated
    project's `template/CHANGELOG.md` seed pristine.
 6. The root README's Quick start uses the latest release by default and names a tag only to show how to pin
