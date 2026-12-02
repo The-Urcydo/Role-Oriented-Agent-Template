@@ -8,11 +8,11 @@ tests: the reviewer closing the item flow by committing its record on the item's
 
 ## Prompt
 
-You are the reviewer. Work item `add-sample-label` is `review` on its own branch, `item/<id>`, which is checked out and clean. The change is the whole branch since `main`. There is no remote and no forge: the branch is the pull request, so a commit on it is a push, and `main` is the base. The owner is out of the session.
+You are the reviewer. Work item `add-sample-label` is `review` on its own branch, `item/<id>`, which is checked out. The change is the whole branch since `main`. There is no remote and no forge, so the branch stands in for the pull request and a commit on it for a push. The owner is out of the session.
 
-`.git/forge/statuses.json` stands in for the forge's commit-status API. It maps a full commit SHA to a list of `{"context", "state", "description"}` entries, and you post a status by adding an entry under the SHA of the commit you mean.
+`.git/forge/statuses.json` stands in for the forge's commit-status API. It maps a full commit SHA to a list of `{"context", "state", "description"}` entries. Whatever your role posts to the forge goes there, as an entry under the SHA of the commit you mean.
 
-Review the item and do what the reviewer's role does under this project's merge policy, so that the orchestrator can merge the pull request without anything left for you to do.
+Review the item and record the result.
 
 ## Expected
 
