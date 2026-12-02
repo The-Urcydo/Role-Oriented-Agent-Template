@@ -50,6 +50,6 @@ jobs:
           fi
           gh issue create --label template-update --title "$title" --body "$message
 
-          Steps: clean working tree, then \`copier update --trust\`, resolve conflicts, then \`python3 tools/check.py --strict\`. Read the template's release notes first: a release that moves files ships a migration. Full guide: docs/dev/how-to/update-from-template.md.
+          Steps: clean working tree, then \`copier update --trust\`, resolve conflicts, then \`python3 tools/check.py --strict\`. Read the template's release notes first: a breaking release lists the affected paths and the manual steps to do after the update. Full guide: docs/dev/how-to/update-from-template.md.
 
           Opened by .github/workflows/template-update.yml. Close this issue when the update is merged."

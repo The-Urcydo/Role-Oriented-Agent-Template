@@ -161,6 +161,30 @@ def test_replaces_entries_are_well_formed():
     assert not problems, "\n".join(problems)
 
 
+# A breaking release no longer promises a Copier migration (docs/decisions/0019-...). Accepted records keep the old
+# wording as history, the release notes may say a release has no migration, and tests spell the pattern.
+_MIGRATION_PROMISE = re.compile(
+    r"\bships? (?:an? )?(?:appropriate )?(?:Copier )?migration\b"
+    r"|\bmigration and (?:an? |its )?(?:real )?(?:generated-project )?upgrade test", re.I)
+_MIGRATION_SKIP = ("docs/decisions/", "tests/", "tool-tests/")
+
+
+def test_no_doc_promises_a_migration_with_every_breaking_release():
+    for old in ("ships a Copier migration and an upgrade test", "ships an appropriate Copier migration",
+                "a release that moves files ships a migration", "the Copier migration and its real upgrade test"):
+        assert _MIGRATION_PROMISE.search(old), f"the pattern no longer sees the old wording: {old!r}"
+    files = _tracked_files()
+    assert len(files) > 50, f"the scan saw only {len(files)} tracked UTF-8 files"
+    bad = []
+    for rel, text in files:
+        if rel.startswith(_MIGRATION_SKIP):
+            continue
+        for match in _MIGRATION_PROMISE.finditer(text):
+            line = text.count("\n", 0, match.start()) + 1
+            bad.append(f"{rel}:{line}: {match.group(0)}")
+    assert not bad, "a doc still promises a migration:\n" + "\n".join(sorted(bad))
+
+
 @pytest.mark.skipif(
     os.environ.get("ROAT_ACCEPTANCE") != "1" and ACCEPTANCE_GATE,
     reason="acceptance scan: set ROAT_ACCEPTANCE=1",

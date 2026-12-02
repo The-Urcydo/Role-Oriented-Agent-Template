@@ -190,28 +190,42 @@ is part of the `github` module and takes effect only if a generated project's ow
 
 ## Release
 
-1. Follow [ADR 0012](../decisions/0012-start-releases-at-v0-1-0.md). The owner authorizes the release
-   after the required checks and golden eval evidence are accounted for. Verify that all PRs to ship
-   are merged and required checks passed on the exact `main` commit to be tagged. Record the golden
+1. Follow [ADR 0012](../decisions/0012-start-releases-at-v0-1-0.md) and
+   [ADR 0019](../decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md). The owner authorizes
+   the release after the required checks and golden eval evidence are accounted for. Verify that all PRs to
+   ship are merged and required checks passed on the exact `main` commit to be tagged. Record the golden
    fixture results and the status of live agent runs. The [eval guide](../../template/agents/evals/README.md)
    explains what each kind of evidence covers.
-2. Compare the pins in `template/.github/workflows/` with `.github/workflows/` and bump by hand where they differ.
+2. Write the release notes in `release-notes/vX.Y.Z.md` (one file per tag; the latest is
+   [v0.2.0](release-notes/v0.2.0.md)). Put breaking changes first, with the affected paths and the exact
+   manual steps. For a breaking release, run those steps on a project generated from the previous tag
+   before tagging, and paste the result in the PR that adds the notes:
+
+   ```bash
+   python -m copier copy --defaults --trust --vcs-ref <previous tag> --data project_name=Probe --data profile=full . "$probe"
+   # commit the probe, add open items of the old shape, then update to the commit to release
+   (cd "$probe" && python -m copier update --defaults --trust --vcs-ref <release commit>)
+   # follow the notes literally, then:
+   (cd "$probe" && python -B tools/check.py --strict)
+   ```
+
+   A Copier migration is optional (ADR 0019): ship one only when it is cheap and safe, and then test
+   that it updates a real generated project across the change.
+3. Compare the pins in `template/.github/workflows/` with `.github/workflows/` and bump by hand where they differ.
    `workflow-lint` lints both sets. [Check live rulesets](#check-live-rulesets) for tag controls.
-   For a breaking update, verify the Copier migration and its real
-   generated-project upgrade test.
-3. The owner creates and pushes the annotated tag on the verified merge commit, starting with `v0.1.0`.
-   Treat a published tag as permanent. Keep its annotation to a summary line and one short paragraph.
-   Set `release_sha` to the full verified commit SHA and substitute the release version for `vX.Y.Z`.
+4. The owner creates and pushes the annotated tag on the verified merge commit. Treat a published tag as
+   permanent. Keep its annotation to a summary line and one short paragraph. Set `release_sha` to the full
+   verified commit SHA and substitute the release version for `vX.Y.Z`.
 
    ```bash
    git tag -a vX.Y.Z "$release_sha" -m "vX.Y.Z: short summary" -m "One short paragraph: what changed for generated projects."
    git push origin vX.Y.Z
    ```
 
-4. The owner publishes the GitHub release with the full, editable notes. `.github/release.yml` can
-   draft notes from PR labels (`gh release create vX.Y.Z --verify-tag --generate-notes`). Put breaking
-   changes first and name affected paths, migrations and manual steps. Keep the generated project's
-   `template/CHANGELOG.md` seed pristine.
-5. Once the first tag exists, update the consumer example in the root README to use the latest
-   release by default. Keep `--vcs-ref HEAD` for branch probes. If the Python floor or CI policy
-   changed, update `CONTRIBUTING.md` and the notes in the same release.
+5. The owner publishes the GitHub release with the full, editable notes from `release-notes/vX.Y.Z.md`
+   (`gh release create vX.Y.Z --verify-tag --notes-file docs/maintainers/release-notes/vX.Y.Z.md`).
+   `.github/release.yml` can draft notes from PR labels instead (`--generate-notes`). Keep the generated
+   project's `template/CHANGELOG.md` seed pristine.
+6. The root README's Quick start uses the latest release by default and names a tag only to show how to pin
+   one. Keep `--vcs-ref HEAD` for branch probes, which belong in this runbook. If the Python floor or CI
+   policy changed, update `CONTRIBUTING.md` and the notes in the same release.

@@ -12,8 +12,8 @@ body:
     id: version
     attributes:
       label: Template version
-      description: The release tag or commit you generated from. For a pre-release probe built from `HEAD`, give the commit SHA instead. It is the `_commit` line in your project's `.copier-answers.yml`.
-      placeholder: v0.1.0 or a pre-release commit SHA
+      description: The release tag or commit you generated from. For a probe built from an unreleased `HEAD`, give the commit SHA instead. It is the `_commit` line in your project's `.copier-answers.yml`.
+      placeholder: a release tag or a commit SHA
     validations:
       required: true
   - type: input
