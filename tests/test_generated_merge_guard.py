@@ -99,13 +99,49 @@ def test_the_guard_ships_with_the_github_module_under_both_policies(agent_projec
 
 def test_rule_8_names_the_guard_under_agent_and_keeps_the_owner_rule(agent_project, owner_project):
     agent, owner = _rule8(agent_project), _rule8(owner_project)
-    assert "`tools/merge_guarded.py` when the project has it, else `agents/skills/merge-work/SKILL.md`" in agent
+    assert ("`tools/merge_guarded.py` run from a clean checkout of the default branch, when that branch has it, else "
+            "`agents/skills/merge-work/SKILL.md`") in agent
     assert owner.startswith("8. Merge policy `owner`: merge, and any other action on shared state, only with the "
                             "owner's own grant"), owner
     assert "merge_guarded" not in owner, "the owner rule keeps its meaning; merge-work says the guard is optional"
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
-    assert "python3 tools/merge_guarded.py <PR> <reviewed head sha> <reviewed files file>" in skill
-    assert "Under `owner` you may run it after the grant; it cannot check the grant." in skill
+    assert "python3 -B tools/merge_guarded.py <PR> <reviewed head sha> <reviewed files file>" in skill
+    assert "Under `owner` you may run it the same way after the grant; it cannot check the grant." in skill
+
+
+def test_every_instruction_runs_the_guard_from_the_default_branch(agent_project):
+    # A PR checked out on the item branch would run its own copy of the guard: every route says where to run it.
+    skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
+    assert "the default branch has `tools/merge_guarded.py`" in skill
+    assert "never the item branch: `git fetch origin && git worktree add --detach <tmp> origin/<default>`" in skill
+    github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
+    assert "git worktree add --detach ../merge-guard-<n> origin/<default>" in github
+    assert "(cd ../merge-guard-<n> && python3 -B tools/merge_guarded.py <n>" in github
+    assert "git cat-file -e origin/<default>:tools/merge_guarded.py" in github
+    assert "The default branch decides, never the item branch" in github
+    how_to = (agent_project / "docs/dev/how-to/protect-the-repo.md").read_text(encoding="utf-8")
+    assert "with `python3 -B` from a clean checkout of the default branch's head, never from the item branch" in how_to
+    commands = (agent_project / "docs/dev/reference/commands.md").read_text(encoding="utf-8")
+    assert "Run it with `python3 -B` from a clean checkout of the default branch's head" in commands
+    for rel, text in (("merge-work", skill), ("github.md", github), ("protect-the-repo.md", how_to)):
+        assert not re.search(r"(?<!-B )tools/merge_guarded\.py <", text), f"{rel} runs the guard without -B"
+
+
+def test_the_raw_merge_command_is_only_for_a_project_without_the_guard(agent_project):
+    github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
+    raw = [line for line in github.splitlines() if "-X PUT" in line]
+    assert raw and all("only when the default branch has no `tools/merge_guarded.py`" in line for line in raw), raw
+    gate = github.split("## The gate under policy `agent`", 1)[1].split("## The merge guard", 1)[0]
+    assert "the guard is the only merge route" in gate and "Only without it, merge with the pinned merge commit" in gate
+
+
+def test_the_guard_prerequisites_are_documented(agent_project):
+    how_to = (agent_project / "docs/dev/how-to/protect-the-repo.md").read_text(encoding="utf-8")
+    assert "**Settings → General → Pull Requests → Automatically delete head branches**" in how_to
+    assert "the guard merges and then exits 3" in how_to
+    assert "change the workflow's `push` branches and `CI_PUSH_BRANCH` in `tools/merge_guarded.py` together" in how_to
+    policy = (agent_project / "docs/dev/explanation/merge-policy.md").read_text(encoding="utf-8")
+    assert "may run `tools/merge_guarded.py`, when installed, as an extra machine check" in policy
 
 
 def test_the_shipped_guard_tests_pass_in_a_generated_project(tmp_path):
@@ -162,6 +198,8 @@ def test_the_required_check_matches_the_shipped_workflow_and_ruleset(agent_proje
         contexts = [c["context"] for c in rules["required_status_checks"]["required_status_checks"]]
         assert contexts[0] == required, contexts
     assert _constant("REVIEW_CONTEXT") == "agent-review"
+    push = yaml.safe_load((TEMPLATE / "template/.github/workflows/check.yml").read_text(encoding="utf-8"))[True]["push"]
+    assert push["branches"] == [_constant("CI_PUSH_BRANCH")], "the guard waits for push CI on CI_PUSH_BRANCH"
     # The bash guard binds its required check to the same app; the shipped guard is no looser.
     assert f"(.app.id // 0) == {_constant('GITHUB_ACTIONS_APP_ID')}" in BASH_GUARD.read_text(encoding="utf-8")
 
@@ -179,9 +217,13 @@ GENERATED_CASES = {
     "a mode change of a Markdown file": [changed_file("docs/a.md", 0, 0, status="changed")],
     "an added Markdown file": [changed_file("docs/new.md", 12, status="added")],
     "a rename out of the harness": [changed_file("docs/x.md", 0, 0, status="renamed", previous_filename="agents/x.md")],
+    # The bash guard swaps `**` for a placeholder while it builds its regex; a pattern that spells the placeholder.
+    "a literal placeholder name, exact": [changed_file("lit/__DOUBLESTAR__.md", 1)],
+    "a literal placeholder name in a glob": [changed_file("glob/a__DOUBLESTAR__.md", 1)],
 }
+PLACEHOLDER_PATTERNS = "lit/__DOUBLESTAR__.md\nglob/*__DOUBLESTAR__.md\n"
 ALL_CASES = {**PARITY_CASES, **GENERATED_CASES}
-LISTS = {"repo-list": SENSITIVE_PATHS, "extra-patterns": SENSITIVE_PATHS + EXTRA_SENSITIVE,
+LISTS = {"repo-list": SENSITIVE_PATHS, "extra-patterns": SENSITIVE_PATHS + EXTRA_SENSITIVE + PLACEHOLDER_PATTERNS,
          "generated-list": GENERATED_SENSITIVE}
 
 
@@ -225,3 +267,22 @@ def test_the_shipped_guard_the_tool_and_the_bash_guard_agree_on_the_floor(tmp_pa
 def test_the_parity_cases_reach_every_tier_under_the_generated_list(python_guard_floors):
     floors = {python_guard_floors[f"{name}|generated-list"] for name in ALL_CASES}
     assert floors == {0, 1, 2}
+
+
+def test_a_literal_placeholder_in_a_glob_is_a_known_bash_divergence(tmp_path):
+    # Reported, not fixed here (the bash guard is out of scope): the bash guard turns a literal `__DOUBLESTAR__`
+    # inside a `*` pattern into `**`, so it over-matches and is the stricter. The shipped guard and review_tier.py
+    # keep it literal, as their pattern rules say. If the bash guard changes, move this case into ALL_CASES.
+    files, patterns = [changed_file("glob/a/b/c.md", 1)], SENSITIVE_PATHS + PLACEHOLDER_PATTERNS
+    tool = _load_review_tier()
+    expected = tool.compute_tier([tool.Change("M", "glob/a/b/c.md", None, 1, 0)], tool.parse_patterns(patterns))["tier"]
+    scenario = build_scenario(files=("glob/a/b/c.md",), file_objects=files, sensitive_paths=patterns,
+                              statuses=[agent_review(description="tier=2 reviewer=anthropic/claude-opus-4.5")])
+    result = run_guard(tmp_path, scenario, files=("glob/a/b/c.md",))
+    assert result.code == 0, result.err
+    assert expected == 0
+    assert "tier floor: 2 (" in result.out, "the bash guard no longer over-matches: add the case to ALL_CASES"
+    script = (f"import json, sys\nsys.path.insert(0, {str(TOOLS)!r})\nimport merge_guarded\n"
+              f"print(merge_guarded.tier_floor({files!r}, {patterns!r})['tier'])\n")
+    r = subprocess.run([sys.executable, "-B", "-c", script], capture_output=True, text=True, cwd=tmp_path, timeout=60)
+    assert r.returncode == 0 and r.stdout.strip() == "0", r.stderr
