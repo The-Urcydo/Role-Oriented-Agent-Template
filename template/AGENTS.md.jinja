@@ -2,7 +2,7 @@
 
 {{ description }}
 
-<!-- Hand-written and short on purpose: every line is loaded in every agent session. Put detail in docs/ and point to it. -->
+<!-- Keep this hand-written and short. Every session loads it. Put detail in docs/ and link to it. -->
 
 ## Commands
 - Check everything (run before you stop): `python3 tools/check.py`
@@ -15,13 +15,13 @@
 - Build / test / run the product: TODO fill in when the project has code
 
 ## Where things are
-- Knowledge, always true now: `docs/INDEX.md` (one line per doc). Read the index, open only what the task needs.
-- State, what is happening now: `work/ACTIVE.md`. Your assignment is the work item whose `owner_role` names your role.
-- Memory, durable facts: read `memory/MEMORY.md` at the start; any role saves a fact that outlives its task as one file there (`memory/README.md`).
+- Current knowledge: read `docs/INDEX.md` (one line per doc). Open only the docs your task needs.
+- Current work: `work/ACTIVE.md`. Your item has your role as `owner_role`.
+- Memory: read `memory/MEMORY.md` at startup. Any role saves durable facts in `memory/`, one per file (`memory/README.md`).
 - How agents work: `agents/README.md` (roles, dispatch), `agents/protocols/`.
 
 ## Your role
-Roles: advisor, orchestrator, builder, reviewer (`agents/README.md`). The human or the item's `owner_role` names yours; charters are in `agents/roles/`. If nobody named one, take the role that owns what the task touches (`agents/ROSTER.md` shows owners and skills); for a plain "do this work" request, act as the orchestrator and turn it into a work item. A session that must wear several roles says so in the pull request description and never reviews what it built above Tier 0.
+Roles: advisor, orchestrator, builder, reviewer (`agents/README.md`). The human or the item's `owner_role` assigns yours. Read the charter in `agents/roles/`. If unassigned, use the role that owns what the task touches (`agents/ROSTER.md` lists owners and skills). For a plain, unassigned "do this work" request, act as orchestrator and create a work item. A session wearing several roles says so in the pull request description and never reviews what it built above Tier 0.
 
 ## Ask, don't assume
 The human's words outrank your inference. If a directive can be read two ways that lead to different work, or you would have to invent a requirement to proceed, stop and ask before acting on that part. This outranks any "ask rarely" or "decide and move on" line elsewhere.

@@ -27,19 +27,19 @@ A role runs as a hat by default: the session that holds the item reads the chart
 
 ## Dispatch table
 
-The orchestrator reads `work/ACTIVE.md` and routes each item by status. `tools/transition.py` sets the default owner shown here; override it with `--owner`.
+The orchestrator routes items on `work/ACTIVE.md` by status. `tools/transition.py` sets the default owner below. Override it with `--owner`.
 
-| Status | Meaning | Default next owner | What that role does |
-|---|---|---|---|
-| `todo` | Waiting to be built | orchestrator | Write `brief.md` (goal, criteria, Security review decision; `research-question` for a missing fact) and a plan if needed, then hand it on without a status change: `transition.py <id> --owner builder --next "..."`. The builder picks it up with `doing` |
-| `doing` | Being built | builder | Build and test (a design or ADR the brief calls for comes first, from the advisor). The orchestrator, or the builder at its request, puts the docs the `Docs to update:` line names on the branch. Then move to `review` with evidence |
-| `review` | Built, awaiting verification | reviewer | Verify against the criteria, the `Docs to update:` line and the docs on the branch, and write `review.md`; if the brief's Security review says `required`, apply the lens first (`review-security`). Approve with `done --tier <n>`, or send back to `doing` or `todo` |
-| `done` | Reviewed and accepted | orchestrator | Merge as the merge policy allows, then archive (`tools/archive_item.py`) |
-| `canceled` | Dropped | orchestrator | Archive it |
-| `blocked` | Waiting on something | orchestrator | Resolve it, or raise a question to the human |
+| Status | Meaning | Default next owner |
+|---|---|---|
+| `todo` | Waiting to be built | orchestrator |
+| `doing` | Being built. The orchestrator puts the docs named in `Docs to update:` on the branch or asks the builder to. | builder |
+| `review` | Built, awaiting verification. Check `Docs to update:` and the docs on the branch. | reviewer |
+| `done` | Reviewed and accepted | orchestrator |
+| `canceled` | Dropped | orchestrator |
+| `blocked` | Waiting on something | orchestrator |
 
-Idle for 14 days is a `check.py` note, not a status. Rules and the machine record: `protocols/lifecycle.md`.
+Idle for 14 days is a `check.py` note, not a status. See `protocols/lifecycle.md` for moves, the machine record and docs before review. See the role charters for each role's steps.
 
 ## Working with non-Claude agents
 
-Any agent that can read files and run shell commands can use this harness: point it at `AGENTS.md`, tell it which role it plays, and have it read `roles/<role>/ROLE.md` plus the skills named in its `skills:` field (`ROSTER.md` lists them). Claude Code additionally gets generated subagents and skills under `.claude/` (see `adapters/README.md`). Cursor, GitHub Copilot and Gemini CLI adapters can be switched on in `adapters/targets.json`; for any other tool's native format, add a target there and extend `tools/sync_agents.py`.
+Read `adapters/README.md` to start a session, enable an adapter or add support for a tool.

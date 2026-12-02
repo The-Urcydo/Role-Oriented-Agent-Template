@@ -18,6 +18,10 @@ owner_role: advisor
 
 Codex and OpenCode use `AGENTS.md` and the plain Markdown in `agents/` directly. For optional installation into their native skill folders, see the [tool setup guide](../../docs/dev/how-to/use-with-other-agents.md).
 
+## Start a session
+
+Any agent that can read files and run shell commands can use this harness. Point it at root `AGENTS.md`, name its role, and have it read `agents/roles/<role>/ROLE.md` and the skills in its `skills:` field. `agents/ROSTER.md` lists those skills. The Claude Code adapter also generates subagents and skills under `.claude/`.
+
 ## Commands
 
 ```
