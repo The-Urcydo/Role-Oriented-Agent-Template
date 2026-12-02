@@ -21,6 +21,15 @@ Right before step 8, read the live pull request and the head's checks and status
 
 Anything else: stop (step 7). Then merge with the pinned merge commit above, and read the pull request again to see that it merged.
 
+## The merge guard
+
+With the `github` module the project has `tools/merge_guarded.py`. It checks the list above from GitHub itself, plus `check` completed `success`, and reads `merge_policy` and the sensitive-path list from the default branch's head commit, never from the pull request or your checkout. Then it merges with a merge commit pinned to the head, ending the message with `Merged-under: merge_policy=<policy>`, and verifies the result. It runs the same conditions under both policies; under `owner` it cannot see the grant, so run it only after the grant.
+
+- Reviewed files: `gh api --paginate repos/<o>/<r>/pulls/<n>/files --jq '.[].filename' | sort > reviewed-files.txt`, taken when the reviewer reviewed.
+- Run: `python3 tools/merge_guarded.py <n> <reviewed head sha> reviewed-files.txt` from a clone of the repository (`gh repo view` must name it).
+- Exit 0: merged; the merge commit has two parents, the branch is deleted and `check` is green on the merge commit. Exit 2: refused, nothing merged; the `REFUSE:` line says why: stop (step 7). Exit 1: a read or call failed; read the pull request before retrying, because a failed merge call may still have merged. Exit 3: merged, but a post-merge check failed; do not retry: check the branch and the default branch's CI by hand and tell the owner.
+- It never approves, never posts a status and never reads a secret. It cannot tell who posted `agent-review`, and it cannot see the owner's grant.
+
 ## Make the gate real (for the owner)
 
 `merge-work` is instructions, and an agent can be wrong or manipulated. These settings make the repo refuse a bad merge whatever an agent does. `docs/dev/how-to/protect-the-repo.md` applies the first one.

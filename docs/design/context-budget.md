@@ -40,6 +40,8 @@ Release cleanup before v0.2.0: with 3 B of headroom any startup addition would b
 
 On 2026-12-02 the full builder probe measured **13,731 B** with `merge_policy=agent`, down 1,257 B from 14,988 B. Its root `AGENTS.md` was 5,056 B, `agents/README.md` was 3,302 B, the 12 source skill description lines were 2,818 B and the builder charter was 2,555 B. With `merge_policy=owner` it measured **13,703 B**, down 1,257 B from 14,960 B. Its root `AGENTS.md` was 5,028 B, `agents/README.md` was 3,302 B, the 12 source skill description lines were 2,818 B and the builder charter was 2,555 B. The root instructions are shorter, dispatch details live in the lifecycle protocol and role charters, and session setup lives in the adapter guide.
 
+Shipped merge guard ([ADR 0021](../decisions/0021-ship-a-merge-guard-to-generated-projects.md)): on 2026-12-02 rule 8 of the `agent` root `AGENTS.md` names `tools/merge_guarded.py`. The full builder probe measures **13,787 B** with `merge_policy=agent`, up 56 B from 13,731 B: root `AGENTS.md` 5,112 B, `agents/README.md` 3,302 B, the 12 source skill description lines 2,818 B and the builder charter 2,555 B. With `merge_policy=owner` it is unchanged at **13,703 B** (root `AGENTS.md` 5,028 B). The headroom under 15,000 B is 1,213 B and 1,297 B.
+
 ### Reproduce
 
 Use Python 3.13 and Copier 9.19.1. Set `source` to a clean checkout of the frozen predecessor at `29fe0f3d9ebe3d8b519b802b1712f3d5dc44650f` or the selected template commit at `HEAD`. Use a fresh destination `probe` outside that checkout. The historical probe passed a different description key, so the template rendered its default placeholder. Pass the effective value explicitly.

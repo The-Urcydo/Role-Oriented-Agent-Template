@@ -3,7 +3,7 @@ title: Protect the repository
 type: how-to
 status: active
 summary: Apply the shipped branch and tag rulesets on GitHub and turn on the security settings that no file in the repo can set.
-related_code: [.github/rulesets/protect-default-branch.json, .github/rulesets/protect-release-tags.json]
+related_code: [.github/rulesets/protect-default-branch.json, .github/rulesets/protect-release-tags.json, tools/merge_guarded.py]
 ---
 # Protect the repository
 
@@ -35,8 +35,8 @@ Why 0 approvals: a repository with one human cannot approve its own pull request
 
 The shipped `protect-default-branch.json` was rendered for the merge policy you chose: the `merge_policy` answer in `.copier-answers.yml`, named in rule 8 of `AGENTS.md` and explained in `docs/dev/explanation/merge-policy.md`.
 
-- `agent` (the default): the ruleset requires the statuses `check` and `agent-review`. A reviewer posts `agent-review` on the exact head after its review (`agents/skills/orchestrate-work/references/review-tiers.md`), so a pull request cannot merge without one, a Dependabot pull request included. A push after the review leaves the status on the old commit, so GitHub blocks the merge until a new one is posted. GitHub cannot prove who posted the status: any token that can write commit statuses can post it, for its own change too. The ruleset makes the gate visible; it does not make the reviewer independent. This trades away a human reading each change, and a pull request is text an agent reads (the risks are in the merge policy page). Keep forks out of agent merges, and choose `owner` for a repository with production secrets or deploy-on-merge.
-- `owner`: the ruleset requires `check`. The owner's grant lives outside GitHub, in the session or in a record the owner wrote (`agents/skills/merge-work/SKILL.md`).
+- `agent` (the default): the ruleset requires the statuses `check` and `agent-review`. A reviewer posts `agent-review` on the exact head after its review (`agents/skills/orchestrate-work/references/review-tiers.md`), so a pull request cannot merge without one, a Dependabot pull request included. A push after the review leaves the status on the old commit, so GitHub blocks the merge until a new one is posted. GitHub cannot prove who posted the status: any token that can write commit statuses can post it, for its own change too. The ruleset makes the gate visible; it does not make the reviewer independent. Next to the ruleset, the module ships `tools/merge_guarded.py`, the orchestrator's merge command: it refuses unless the head, the files, the checks and the `agent-review` tier match what was reviewed, then merges with a merge commit pinned to the head (`agents/skills/merge-work/references/github.md`). The ruleset binds everyone, the guard only the agent that runs it. This trades away a human reading each change, and a pull request is text an agent reads (the risks are in the merge policy page). Keep forks out of agent merges, and choose `owner` for a repository with production secrets or deploy-on-merge.
+- `owner`: the ruleset requires `check`. The owner's grant lives outside GitHub, in the session or in a record the owner wrote (`agents/skills/merge-work/SKILL.md`). After the grant the orchestrator may run `tools/merge_guarded.py` too; it checks the same conditions, never the grant.
 
 To change the policy, update the project (`python3 -m copier update --trust --data merge_policy=owner`) and import the new ruleset again: replace the live one, because the live ruleset does not change by itself.
 
@@ -71,7 +71,7 @@ Turn release immutability on once the project publishes releases: a release's ta
 ## If something goes wrong
 
 - The import fails: read the importer's message. GitHub rejects a file it cannot parse or validate. Compare with a ruleset exported from a working repository.
-- The `check` status is not offered or never turns green: the ruleset waits for the status `check`. Run the workflow once on a pull request, and keep the job name that GitHub reports as `check` in `.github/workflows/check.yml`; if you rename the job, update the ruleset context too.
+- The `check` status is not offered or never turns green: the ruleset waits for the status `check`. Run the workflow once on a pull request, and keep the job name that GitHub reports as `check` in `.github/workflows/check.yml`; if you rename the job, update the ruleset context and `REQUIRED_CHECK` in `tools/merge_guarded.py` too.
 - A pull request waits for `agent-review` (merge policy `agent`): the reviewer has not posted it on the current head. It is a commit status, not an approval: a reviewer posts it with `gh api repos/{owner}/{repo}/statuses/<head sha> -f state=success -f context=agent-review -f description='tier=<n> reviewer=<vendor>/<model> verdict=pass'`. The orchestrator never posts it for the reviewer.
 - You are locked out of merging: change the ruleset's enforcement to **Disabled** while you fix it. Do not leave it disabled.
 - These files follow the shape of a live ruleset. Import them on a scratch repository first; tell the template if the import fails.
