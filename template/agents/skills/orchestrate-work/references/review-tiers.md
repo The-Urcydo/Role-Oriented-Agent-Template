@@ -10,6 +10,8 @@ python3 tools/review_tier.py --base <base> [--head <ref>] [--json]
 
 The tool reads `git diff --numstat` and `git diff --name-status` of `<base>...<head>` (default `origin/main` and `HEAD`) and prints the tier and its reasons. It exits 0 with a tier, or 2 when git or its arguments fail. It reads the project's list of sensitive paths from `.github/sensitive-paths.txt` when the repository has one, else from `agents/sensitive-paths.txt`; `--sensitive FILE` names another. A project without the tool computes the same thing by hand from the inputs below.
 
+Who runs it, and when: the builder, on its final diff, when it moves the item to `review` (the result goes into the item's evidence); the orchestrator in `orchestrate-work` step 5; the reviewer again on the head it reviews, recording the higher tier. The builder claims Tier 0 only when the tool prints it.
+
 ## What it computes
 
 - Changed lines: added plus deleted, from `git diff --numstat <base>...HEAD`. A binary file shows `-`: it counts as over the limit.
@@ -39,3 +41,4 @@ gh api repos/<owner>/<repo>/statuses/<HEAD_SHA> -f state=success -f context=agen
 - For a blocking finding the reviewer posts `state=failure` or posts nothing.
 - The status is the pull request's record. The work item keeps its own: the `done` move writes `review_tier`, `reviewed_by` and `reviewed_agent` into the item's front matter (`agents/protocols/lifecycle.md`), and the tool refuses a tier-1 or tier-2 `done` by the role that built the item, and (when both agents are recorded) the same agent at tier 1 and the same vendor at tier 2. Like the status, the record is self-declared: an audit aid, not proof of identity.
 - A push to the branch makes the status stale. Recompute the tier on the new diff, have the delta re-reviewed and have the status posted again on the new head.
+- When the project tracks work items, the reviewer lands its record first: it commits `review.md`, `security-review.md` when present, and the item's `done` move with the files they regenerate on the pull request branch, and pushes them. Then it posts the status on that final head, so the reviewed-file list includes those files. It never pushes code, and pushes nothing after the status.

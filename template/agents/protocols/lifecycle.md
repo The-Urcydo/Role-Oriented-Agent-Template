@@ -81,7 +81,7 @@ Docs change on the item's branch while it is `doing`, so code and docs are revie
 - `Docs to update: none, behavior unchanged.` when no behavior changed and no doc describes what you touched (for each changed path, `git grep -n -F "<path>" -- docs` finds nothing);
 - otherwise `Docs to update: <the docs to update, and the CHANGELOG.md line>`.
 
-The orchestrator, who owns `docs/` and `CHANGELOG.md`, makes the doc and changelog changes the line names on that branch, or asks the builder to. A `none` that the diff supports needs no change. The builder moves the item to `review` once they are there. The reviewer checks the line and the docs and changelog against the diff, and sends the item back to `doing` when they are missing or wrong. There is no docs step after `done`. The tools do not read the line: a missing line costs a look at the diff, never a skipped doc. Nobody rewrites another role's line.
+When its code is final the builder hands the item over without a status change: `python3 tools/transition.py <id> --owner orchestrator --next "docs ready"`. The orchestrator, who owns `docs/` and `CHANGELOG.md`, makes the doc and changelog changes the line names on that branch, or asks the builder to, and hands it back (`--owner builder`); only the role that owns the item writes to its branch. A `none` that the diff supports needs no change. The builder moves the item to `review` once they are there. The reviewer checks the line and the docs and changelog against the diff, and sends the item back to `doing` when they are missing or wrong. There is no docs step after `done`. The tools do not read the line: a missing line costs a look at the diff, never a skipped doc. Nobody rewrites another role's line.
 
 ## Asking another role for a change
 
