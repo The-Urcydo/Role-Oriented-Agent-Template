@@ -29,33 +29,58 @@ After the owner's grant and steps 2 to 6, merge with the pinned merge commit abo
 
 With the `github` module the project has `tools/merge_guarded.py`. It checks the gate above from GitHub itself, plus `check` completed `success`, and reads `merge_policy` and the sensitive-path list from the default branch's head commit, never from the pull request or your checkout. Right before the merge it reads the default branch and the pull request again. Then it merges with a merge commit pinned to the head, ending the message with `Merged-under: merge_policy=<policy>`, and verifies the result.
 
-The default branch decides whether the project has the guard, never the item branch: a pull request that adds, edits or removes it does not change how it is merged. Run the guard only through this recipe. It makes a fresh private folder, checks out the fetched default-branch commit there, writes the file list into that folder, runs the guard with `python3 -I -B` (no `PYTHONPATH`, user site or current folder; no bytecode), removes the folder and exits with the guard's own exit code. Set `PR` and `HEAD_SHA` (the head the reviewer reviewed); under `owner`, after the grant, also `OWNER_GRANTED=1`. Run it with `bash` from your clone:
+The default branch decides whether the project has the guard, never the item branch: a pull request that adds, edits or removes it does not change how it is merged. Run the guard only through this recipe, and take the recipe itself from the default branch, never from the item branch's copy of this file:
+
+```
+git fetch origin
+git show "origin/<default>:agents/skills/merge-work/references/github.md" \
+  | sed -n '/^# merge-guard recipe:/,/^```$/{/^```$/!p;}' > /tmp/merge-guard.sh
+```
+
+The recipe checks that `origin` is the target repository (the fetched commit must be the default-branch head that GitHub reports for it), makes a fresh private folder, checks out that commit there, copies in the reviewer's manifest, runs the guard with `python3 -I -B` (no `PYTHONPATH`, user site or current folder; no bytecode writes), removes the folder and exits with the guard's own exit code. The Python installation and its system site are trusted prerequisites. Set `PR`, `HEAD_SHA` (the head the reviewer reviewed) and `REVIEWED_FILES`, the manifest the reviewer recorded at review time (`orchestrate-work`'s `references/review-tiers.md`); never generate it at merge time. Under `owner`, after the grant, also set `OWNER_GRANTED=1`. Run it with `bash /tmp/merge-guard.sh` from your clone:
 
 ```bash
-# merge-guard recipe: set PR and HEAD_SHA (and OWNER_GRANTED=1 under owner, after the grant).
+# merge-guard recipe: set PR, HEAD_SHA, REVIEWED_FILES (and OWNER_GRANTED=1 under owner, after the grant).
+# Every setup failure exits 1; exit 4 means only that the default branch has no guard.
 set -euo pipefail
-: "${PR:?set PR to the pull request number}" "${HEAD_SHA:?set HEAD_SHA to the reviewed head sha}"
-repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
-default=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)
-git fetch --quiet origin "$default"
-base=$(git rev-parse --verify "refs/remotes/origin/$default^{commit}")
+trap 'echo "ERROR: a setup step failed" >&2; exit 1' ERR
+die() { echo "ERROR: $*" >&2; exit 1; }
+[ -n "${PR:-}" ] || die "set PR to the pull request number"
+[ -n "${HEAD_SHA:-}" ] || die "set HEAD_SHA to the reviewed head sha"
+[ -n "${REVIEWED_FILES:-}" ] || die "set REVIEWED_FILES to the manifest the reviewer recorded at review time"
+[ -f "$REVIEWED_FILES" ] || die "the reviewed-files manifest $REVIEWED_FILES does not exist"
+case "${OWNER_GRANTED:-}" in
+  "" | 0) grant="" ;;
+  1) grant="--owner-granted" ;;
+  *) die "OWNER_GRANTED must be 1 (the owner granted this merge), 0 or unset" ;;
+esac
+repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || die "cannot read the repository"
+default=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name) || die "cannot read the default branch"
+[ -n "$repo" ] && [ -n "$default" ] || die "gh repo view named no repository or default branch"
+remote=$(gh api "repos/$repo/git/ref/heads/$default" --jq .object.sha) || die "cannot read $default on $repo"
+git fetch --quiet origin "$default" || die "cannot fetch $default from origin"
+base=$(git rev-parse --verify "refs/remotes/origin/$default^{commit}") || die "cannot resolve origin/$default"
+[ "$base" = "$remote" ] || die "origin/$default is $base, but $default on $repo is $remote: origin is not $repo, or it moved; fix origin and run again"
 if git cat-file -e "$base:tools/merge_guarded.py" 2>/dev/null; then
   :
 elif listing=$(git ls-tree --name-only "$base" -- tools/merge_guarded.py) && [ -z "$listing" ]; then
   echo "NO-GUARD: origin/$default has no tools/merge_guarded.py; merge through merge-work instead" >&2
   exit 4
 else
-  echo "ERROR: cannot look up tools/merge_guarded.py at origin/$default" >&2
-  exit 1
+  die "cannot look up tools/merge_guarded.py at origin/$default"
 fi
-dir=$(mktemp -d "${TMPDIR:-/tmp}/merge-guard.XXXXXX")
+dir=$(mktemp -d "${TMPDIR:-/tmp}/merge-guard.XXXXXX") || die "cannot create a private folder"
 cleanup() { git worktree remove --force "$dir/tree" >/dev/null 2>&1 || true; rm -rf "$dir"; }
 trap cleanup EXIT
-git worktree add --quiet --detach "$dir/tree" "$base"
-gh api --paginate "repos/$repo/pulls/$PR/files" --jq '.[].filename' | sort > "$dir/reviewed-files.txt"
+git worktree add --quiet --detach "$dir/tree" "$base" || die "cannot check out $base"
+cp "$REVIEWED_FILES" "$dir/reviewed-files.txt" || die "cannot copy the manifest"
+trap - ERR
 rc=0
-(cd "$dir/tree" && python3 -I -B tools/merge_guarded.py ${OWNER_GRANTED:+--owner-granted} \
-  "$PR" "$HEAD_SHA" "$dir/reviewed-files.txt") || rc=$?
+(cd "$dir/tree" && python3 -I -B tools/merge_guarded.py $grant "$PR" "$HEAD_SHA" "$dir/reviewed-files.txt") || rc=$?
+case "$rc" in
+  0 | 1 | 2 | 3) ;;
+  *) echo "ERROR: the guard ended with code $rc; treat it as exit 3 and check the pull request by hand" >&2; rc=3 ;;
+esac
 trap - EXIT
 cleanup
 exit "$rc"
@@ -63,9 +88,9 @@ exit "$rc"
 
 - Exit 0: merged; the PR reads merged into the default branch, the merge commit has two parents, the branch is deleted and `check` is green on the merge commit.
 - Exit 2: refused, nothing merged; the `REFUSE:` line says why: stop (step 7). If it says something moved during the checks, run the recipe again.
-- Exit 1: the setup or a read failed (for the guard: a read or call failed before the merge); read the pull request before retrying, because a failed merge call may still have merged.
-- Exit 3: the merge call went through, but a check after it failed or a response was unexpected. Do not retry: check the branch and the default branch's CI by hand and tell the owner.
-- Exit 4: the default branch has no guard: under `agent`, merge through `merge-work` as without the `github` module.
+- Exit 1: a setup step of the recipe failed (the guard did not run), or the guard's read or call failed before the merge; read the pull request before retrying, because a failed merge call may still have merged. A `gh` that wants a login exits 4 itself; the recipe reports that as 1.
+- Exit 3: the merge call went through, but a check after it failed or a response was unexpected. Do not retry: check the branch and the default branch's CI by hand and tell the owner. The recipe also reports any exit code the guard never uses as 3.
+- Exit 4: only when the default branch's tree has no `tools/merge_guarded.py`: under `agent`, merge through `merge-work` as without the `github` module.
 - Prerequisites: the guard refuses before it merges when the default branch is not `main` (the shipped workflow runs push CI only there), and when **Automatically delete head branches** is off and the token can read that setting. It cannot see a hidden deletion setting or a disabled or edited push workflow: those show up only after the merge, as exit 3 (`docs/dev/how-to/protect-the-repo.md`).
 - Source consistency check: the guard compares its own file, `review_tier.py` and `_lib.py` with the default branch's head and refuses if they differ. It runs after Python imported them, so it detects a run from the wrong checkout; the fresh checkout of the trusted commit and `-I` are what keep a pull request's code out.
 - It never approves, never posts a status and never reads a secret. It cannot tell who posted `agent-review`, and it cannot see the owner's grant.

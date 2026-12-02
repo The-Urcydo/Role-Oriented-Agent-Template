@@ -9,6 +9,7 @@ repository's own bash guard (`.github/scripts/merge_guarded.sh`) on the same cha
 from __future__ import annotations
 
 import ast
+import shlex
 import json
 import os
 import re
@@ -99,13 +100,14 @@ def test_the_guard_ships_with_the_github_module_under_both_policies(agent_projec
 
 def test_rule_8_names_the_guard_under_agent_and_keeps_the_owner_rule(agent_project, owner_project):
     agent, owner = _rule8(agent_project), _rule8(owner_project)
-    assert ("the merge-guard recipe in `agents/skills/merge-work/references/github.md` when the default branch has "
-            "`tools/merge_guarded.py`, else `agents/skills/merge-work/SKILL.md`") in agent
+    assert ("the merge-guard recipe in `agents/skills/merge-work/references/github.md`, taken from the default branch, "
+            "when it has `tools/merge_guarded.py`, else `agents/skills/merge-work/SKILL.md`") in agent
     assert owner.startswith("8. Merge policy `owner`: merge, and any other action on shared state, only with the "
                             "owner's own grant"), owner
     assert "merge_guarded" not in owner, "the owner rule keeps its meaning; merge-work says the guard is optional"
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
-    assert "merge only through the merge-guard recipe in `references/github.md`" in skill
+    assert "merge only through the merge-guard recipe in `references/github.md`, taken from the default branch" in skill
+    assert "`git show origin/<default>:agents/skills/merge-work/references/github.md`), never the item branch's copy" in skill
     assert "Under `owner`, after the grant, the recipe with `OWNER_GRANTED=1` is optional." in skill
 
 
@@ -113,7 +115,9 @@ def test_merge_work_reads_the_policy_from_the_default_branch(agent_project):
     # A PR that flips `owner` to `agent` in its own checkout must not pick the grant-free route for itself.
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
     policy = skill.split("**Policy.**", 1)[1].split("\n", 1)[0]
-    assert "never from the item branch's checkout: `git fetch origin && git show origin/<default>:.copier-answers.yml`" in policy
+    assert "never from the item branch's checkout: `git fetch origin`, check that `git rev-parse origin/<default>`" in policy
+    assert "`gh api repos/<o>/<r>/git/ref/heads/<default> --jq .object.sha` reports (else `origin` is not" in policy
+    assert "then `git show origin/<default>:.copier-answers.yml`" in policy
     assert "A pull request that changes the policy does not change how it is merged." in policy
 
 
@@ -173,7 +177,7 @@ FAKE_GIT = r"""#!/bin/bash
 echo "git $*" >> "$FAKE_LOG"
 case "$1" in
   fetch) exit 0 ;;
-  rev-parse) echo 1234567890abcdef1234567890abcdef12345678 ;;
+  rev-parse) echo "${FAKE_ORIGIN_SHA:-1234567890abcdef1234567890abcdef12345678}" ;;
   cat-file) [ "$FAKE_GUARD" = present ] && exit 0; echo "fatal: path does not exist" >&2; exit 128 ;;
   ls-tree)
     case "$FAKE_GUARD" in
@@ -192,14 +196,11 @@ esac
 """
 FAKE_GH = r"""#!/bin/bash
 echo "gh $*" >> "$FAKE_LOG"
+[ -n "${FAKE_GH_EXIT:-}" ] && case "$*" in *"$FAKE_GH_FAIL_ON"*) echo "gh: To get started, run: gh auth login" >&2; exit "$FAKE_GH_EXIT" ;; esac
 case "$*" in
   "repo view --json nameWithOwner --jq .nameWithOwner") echo acme/widget ;;
   "repo view --json defaultBranchRef --jq .defaultBranchRef.name") echo main ;;
-  "api --paginate repos/acme/widget/pulls/7/files --jq .[].filename")
-    [ -n "${FAKE_FILES_FAIL:-}" ] && { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
-    printf 'b.md
-a.md
-' ;;
+  "api repos/acme/widget/git/ref/heads/main --jq .object.sha") echo 1234567890abcdef1234567890abcdef12345678 ;;
   *) echo "fake gh: unexpected $*" >&2; exit 1 ;;
 esac
 """
@@ -208,6 +209,7 @@ echo "python3 $* (cwd $PWD)" >> "$FAKE_LOG"
 cp "${@: -1}" "$FAKE_MANIFEST"
 exit "${FAKE_GUARD_RC:-0}"
 """
+MANIFEST = "a.md\nb.md\n"
 
 
 def _recipe(project: Path) -> str:
@@ -218,7 +220,8 @@ def _recipe(project: Path) -> str:
     return found[0]
 
 
-def _run_recipe(project: Path, tmp_path: Path, **env: str):
+def _run_recipe(project: Path, tmp_path: Path, *, unset: tuple[str, ...] = (), **env: str):
+    tmp_path.mkdir(parents=True, exist_ok=True)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name, body in (("git", FAKE_GIT), ("gh", FAKE_GH), ("python3", FAKE_PYTHON)):
@@ -226,10 +229,14 @@ def _run_recipe(project: Path, tmp_path: Path, **env: str):
         (bin_dir / name).chmod(0o755)
     script = tmp_path / "recipe.sh"
     script.write_text(_recipe(project))
-    log, manifest = tmp_path / "log", tmp_path / "manifest"
-    run_env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(log),
+    log, manifest, reviewed = tmp_path / "log", tmp_path / "manifest", tmp_path / "reviewed-at-review-time.txt"
+    reviewed.write_text(MANIFEST)
+    run_env = {**{k: v for k, v in os.environ.items() if k not in ("OWNER_GRANTED", "REVIEWED_FILES")},
+               "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(log),
                "FAKE_MANIFEST": str(manifest), "PR": "7", "HEAD_SHA": "0123456789abcdef0123456789abcdef01234567",
-               "FAKE_GUARD": "present", "TMPDIR": str(tmp_path / "tmp"), **env}
+               "REVIEWED_FILES": str(reviewed), "FAKE_GUARD": "present", "TMPDIR": str(tmp_path / "tmp"), **env}
+    for key in unset:
+        run_env.pop(key, None)
     (tmp_path / "tmp").mkdir()
     r = subprocess.run(["bash", str(script)], cwd=tmp_path, env=run_env, capture_output=True, text=True, timeout=60)
     calls = log.read_text().splitlines() if log.exists() else []
@@ -240,7 +247,17 @@ def _guard_runs(calls: list[str]) -> list[str]:
     return [c for c in calls if c.startswith("python3 ")]
 
 
-@pytest.mark.parametrize("rc", [0, 2, 3])
+def test_the_documented_extraction_yields_the_recipe(agent_project, tmp_path):
+    # The recipe is taken from the default branch with the sed line the reference shows; that line must yield it.
+    github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
+    assert 'git show "origin/<default>:agents/skills/merge-work/references/github.md"' in github
+    command = re.search(r"\| (sed -n '[^']+') > /tmp/merge-guard\.sh", github).group(1)
+    r = subprocess.run(["bash", "-c", f"{command} < {shlex.quote(str(agent_project / 'agents/skills/merge-work/references/github.md'))}"],
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0 and r.stdout == _recipe(agent_project), r.stderr
+
+
+@pytest.mark.parametrize("rc", [0, 1, 2, 3])
 def test_the_recipe_keeps_the_guard_exit_code_and_cleans_up(agent_project, tmp_path, rc):
     r, calls, manifest = _run_recipe(agent_project, tmp_path, FAKE_GUARD_RC=str(rc))
     assert r.returncode == rc, r.stderr
@@ -248,34 +265,103 @@ def test_the_recipe_keeps_the_guard_exit_code_and_cleans_up(agent_project, tmp_p
     assert run.startswith("python3 -I -B tools/merge_guarded.py 7 0123456789abcdef0123456789abcdef01234567 ")
     private = run.split(" (cwd ")[1].rstrip(")")
     assert private.startswith(str(tmp_path / "tmp")) and private.endswith("/tree"), run
-    assert manifest.read_text() == "a.md\nb.md\n"
+    assert manifest.read_text() == MANIFEST, "the guard must get the reviewer's manifest"
+    assert not any(c.startswith("gh api --paginate") for c in calls), "the manifest must not be made at merge time"
     assert any(c.startswith("git worktree remove --force ") for c in calls), calls
     assert list((tmp_path / "tmp").iterdir()) == [], "the private folder must be removed"
 
 
-def test_the_recipe_passes_the_grant_flag_only_when_asked(agent_project, tmp_path):
-    r, calls, _ = _run_recipe(agent_project, tmp_path, OWNER_GRANTED="1")
-    assert r.returncode == 0, r.stderr
-    assert _guard_runs(calls)[0].startswith("python3 -I -B tools/merge_guarded.py --owner-granted 7 ")
+@pytest.mark.parametrize("rc", [4, 127, 137])
+def test_an_exit_code_the_guard_never_uses_becomes_3(agent_project, tmp_path, rc):
+    r, calls, _ = _run_recipe(agent_project, tmp_path, FAKE_GUARD_RC=str(rc))
+    assert r.returncode == 3 and "treat it as exit 3" in r.stderr, (r.returncode, r.stderr)
 
 
-@pytest.mark.parametrize("failure", [{"FAKE_WORKTREE_FAIL": "1"}, {"FAKE_FILES_FAIL": "1"}], ids=["worktree", "files"])
+@pytest.mark.parametrize("value,flag,code", [("1", True, 0), ("0", False, 0), ("", False, 0), ("false", None, 1),
+                                             ("yes", None, 1), ("true", None, 1), ("2", None, 1)])
+def test_only_owner_granted_1_passes_the_flag(agent_project, tmp_path, value, flag, code):
+    r, calls, _ = _run_recipe(agent_project, tmp_path, OWNER_GRANTED=value)
+    assert r.returncode == code, r.stderr
+    runs = _guard_runs(calls)
+    if flag is None:
+        assert runs == [] and "OWNER_GRANTED must be 1" in r.stderr
+    else:
+        assert len(runs) == 1 and ("--owner-granted" in runs[0]) == flag, runs
+
+
+def test_an_unset_owner_granted_passes_no_flag(agent_project, tmp_path):
+    r, calls, _ = _run_recipe(agent_project, tmp_path, unset=("OWNER_GRANTED",))
+    assert r.returncode == 0 and "--owner-granted" not in _guard_runs(calls)[0]
+
+
+@pytest.mark.parametrize("case", ["unset", "empty", "missing"])
+def test_the_reviewers_manifest_is_required(agent_project, tmp_path, case):
+    env = {"empty": {"REVIEWED_FILES": ""}, "missing": {"REVIEWED_FILES": str(tmp_path / "nope.txt")}}.get(case, {})
+    r, calls, _ = _run_recipe(agent_project, tmp_path, unset=("REVIEWED_FILES",) if case == "unset" else (), **env)
+    assert r.returncode == 1 and "manifest" in r.stderr, r.stderr
+    assert _guard_runs(calls) == [] and not any("worktree add" in c for c in calls)
+
+
+@pytest.mark.parametrize("failure", [{"FAKE_WORKTREE_FAIL": "1"}], ids=["worktree"])
 def test_a_setup_failure_stops_before_the_guard(agent_project, tmp_path, failure):
     r, calls, _ = _run_recipe(agent_project, tmp_path, **failure)
-    assert r.returncode != 0
+    assert r.returncode == 1, r.stderr
     assert _guard_runs(calls) == [], "the guard must not run after a failed setup"
     assert list((tmp_path / "tmp").iterdir()) == []
 
 
+@pytest.mark.parametrize("step", ["nameWithOwner", "defaultBranchRef", "git/ref/heads"])
+def test_gh_exit_4_during_setup_is_exit_1(agent_project, tmp_path, step):
+    # `gh` exits 4 when it needs a login; the recipe's 4 must only ever mean "the default branch has no guard".
+    r, calls, _ = _run_recipe(agent_project, tmp_path, FAKE_GH_EXIT="4", FAKE_GH_FAIL_ON=step)
+    assert r.returncode == 1, (r.returncode, r.stderr)
+    assert _guard_runs(calls) == []
+
+
+def test_a_fork_origin_is_refused(agent_project, tmp_path):
+    r, calls, _ = _run_recipe(agent_project, tmp_path, FAKE_ORIGIN_SHA="9999999999999999999999999999999999999999")
+    assert r.returncode == 1 and "origin is not acme/widget" in r.stderr, r.stderr
+    assert _guard_runs(calls) == []
+    assert not any(c.startswith(("git cat-file", "git ls-tree", "git worktree")) for c in calls), calls
+
+
 def test_the_recipe_tells_an_absent_guard_from_a_failed_lookup(agent_project, tmp_path):
-    (tmp_path / "a").mkdir()
     absent, calls, _ = _run_recipe(agent_project, tmp_path / "a", FAKE_GUARD="absent")
     assert absent.returncode == 4 and "NO-GUARD" in absent.stderr, absent.stderr
     assert _guard_runs(calls) == []
-    (tmp_path / "b").mkdir()
     failed, calls, _ = _run_recipe(agent_project, tmp_path / "b", FAKE_GUARD="broken")
     assert failed.returncode == 1 and "cannot look up" in failed.stderr, failed.stderr
     assert _guard_runs(calls) == []
+
+
+def test_the_reviewer_records_the_manifest_at_review_time(agent_project):
+    tiers = (agent_project / "agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
+    assert "the reviewer also records the reviewed-files manifest" in tiers
+    assert "| sort > reviewed-files-<n>-<HEAD_SHA>.txt" in tiers and "nobody makes it again at merge time" in tiers
+    review = (agent_project / "agents/skills/review-work/SKILL.md").read_text(encoding="utf-8")
+    assert "also record the reviewed-files manifest and name it in your handoff" in review
+
+
+def test_the_docs_separate_the_local_floor_from_the_enforced_one(agent_project):
+    policy = (agent_project / "docs/dev/explanation/merge-policy.md").read_text(encoding="utf-8")
+    row = next(line for line in policy.splitlines() if line.startswith("| `agent` (default)"))
+    assert "the floor the reviewer computes locally with `python3 tools/review_tier.py`" in row
+    assert "enforces the floor it can compute from GitHub's file records" in row
+    commands = (agent_project / "docs/dev/reference/commands.md").read_text(encoding="utf-8")
+    row = next(line for line in commands.splitlines() if "`merge_guarded.py" in line)
+    assert "not below the floor the guard computes from GitHub's file records" in row
+    assert "head branches are kept after a merge (when the token can read that setting)" in row
+
+
+def test_the_guard_help_explains_unsupported_patterns_without_the_bash_guard(agent_project):
+    r = py(agent_project, "-I", "tools/merge_guarded.py", "--help")
+    assert r.returncode == 0
+    assert "`__DOUBLESTAR__` is not supported (write `**` to cross directories" in r.stdout
+    assert "bash" not in r.stdout.lower() and "template repository" not in r.stdout
+    recipe = _recipe(agent_project)
+    github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
+    assert "no bytecode writes" in github and "The Python installation and its system site are trusted prerequisites" in github
+    assert "exit 4 means only that the default branch has no guard" in recipe
 
 
 def test_the_guard_prerequisites_are_documented(agent_project):
@@ -366,8 +452,22 @@ GENERATED_CASES = {
 }
 PLACEHOLDER_PATTERNS = "lit/__DOUBLESTAR__.md\nglob/*__DOUBLESTAR__.md\n"
 ALL_CASES = {**PARITY_CASES, **GENERATED_CASES}
+# The same patterns written with CRLF line ends, trailing spaces and tabs, comments, blank lines and a `./` pattern:
+# every reader normalises these the same way, so the floors must still agree.
+NORMALISED = "".join(f"  {line}  \t\r\n" for line in GENERATED_SENSITIVE.splitlines()) + "\r\n# note\r\n./docs/\r\n\t\r\n"
 LISTS = {"repo-list": SENSITIVE_PATHS, "extra-patterns": SENSITIVE_PATHS + EXTRA_SENSITIVE + PLACEHOLDER_PATTERNS,
-         "generated-list": GENERATED_SENSITIVE}
+         "generated-list": GENERATED_SENSITIVE, "normalised-list": NORMALISED}
+# Lists the shipped guard refuses instead of computing a floor: their readers could see different patterns.
+REFUSED_LISTS = {
+    "no-break space": GENERATED_SENSITIVE + "\u00a0x/\n",
+    "vertical tab": GENERATED_SENSITIVE + "a\x0bb/\n",
+    "form feed": GENERATED_SENSITIVE + "a\x0cb/\n",
+    "lone carriage return": GENERATED_SENSITIVE + "a\rb/\n",
+    "line separator": GENERATED_SENSITIVE + "a\u2028b/\n",
+    "next line": GENERATED_SENSITIVE + "a\x85b/\n",
+    "byte-order mark": "\ufeff" + GENERATED_SENSITIVE,
+    "reserved placeholder": GENERATED_SENSITIVE + PLACEHOLDER_PATTERNS,
+}
 
 
 @pytest.fixture(scope="module")
@@ -429,3 +529,32 @@ def test_the_shipped_guard_refuses_a_list_the_bash_guard_reads_differently(tmp_p
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "lit/__DOUBLESTAR__.md,glob/*__DOUBLESTAR__.md"
     assert "def test_a_pattern_holding_the_bash_placeholder_is_refused" in SHIPPED_TESTS.read_text(encoding="utf-8")
+
+
+def test_the_shipped_guard_refuses_every_list_its_readers_could_split_differently(tmp_path):
+    script = (f"import json, sys\nsys.path.insert(0, {str(TOOLS)!r})\nimport merge_guarded\n"
+              "cases = json.load(sys.stdin)\n"
+              "print(json.dumps({k: merge_guarded.sensitive_list_problem(v) for k, v in cases.items()}))\n")
+    every = {**REFUSED_LISTS, **{f"accepted {k}": v for k, v in LISTS.items() if k != "extra-patterns"}}
+    r = subprocess.run([sys.executable, "-B", "-c", script], input=json.dumps(every), capture_output=True, text=True,
+                       cwd=tmp_path, timeout=60)
+    assert r.returncode == 0, r.stderr
+    problems = json.loads(r.stdout)
+    for name in REFUSED_LISTS:
+        assert problems[name], f"{name}: the shipped guard must refuse this list"
+    for name in every:
+        if name.startswith("accepted "):
+            assert problems[name] is None, f"{name}: {problems[name]}"
+
+
+def test_a_no_break_space_would_lower_the_floor_below_the_bash_guard(tmp_path):
+    # Why U+00A0 is refused: str.strip() turns the pattern into `x/`, which misses the path; the bash guard keeps it.
+    path = "\u00a0x/a.md"
+    patterns = REFUSED_LISTS["no-break space"]
+    tool = _load_review_tier()
+    assert tool.compute_tier([tool.Change("M", path, None, 1, 0)], tool.parse_patterns(patterns))["tier"] == 0
+    files = [changed_file(path, 1)]
+    scenario = build_scenario(files=(path,), file_objects=files, sensitive_paths=patterns,
+                              statuses=[agent_review(description="tier=2 reviewer=anthropic/claude-opus-4.5")])
+    result = run_guard(tmp_path, scenario, files=(path,))
+    assert result.code == 0 and "tier floor: 2 (" in result.out, result.out + result.err

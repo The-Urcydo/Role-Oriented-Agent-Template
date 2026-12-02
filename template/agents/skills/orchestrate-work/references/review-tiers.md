@@ -36,6 +36,7 @@ gh api repos/<owner>/<repo>/statuses/<HEAD_SHA> -f state=success -f context=agen
 ```
 
 - Only the one who did the review posts it, and names its own vendor and model. You never post it for a reviewer.
+- When it posts the status, the reviewer also records the reviewed-files manifest, the files it reviewed at that head, sorted, one per line: `gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[].filename' | sort > reviewed-files-<n>-<HEAD_SHA>.txt`, saved outside the checkout. Its handoff names the file and its path. The merge guard compares it with the live list; nobody makes it again at merge time.
 - For a blocking finding the reviewer posts `state=failure` or posts nothing.
 - The status is the pull request's record. The work item keeps its own: the `done` move writes `review_tier`, `reviewed_by` and `reviewed_agent` into the item's front matter (`agents/protocols/lifecycle.md`), and the tool refuses a tier-1 or tier-2 `done` by the role that built the item, and (when both agents are recorded) the same agent at tier 1 and the same vendor at tier 2. Like the status, the record is self-declared: an audit aid, not proof of identity.
 - A push to the branch makes the status stale. Recompute the tier on the new diff, have the delta re-reviewed and have the status posted again on the new head.
