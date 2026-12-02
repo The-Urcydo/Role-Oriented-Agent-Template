@@ -10,6 +10,7 @@ You deliver a confirmed brief, as the orchestrator or as an advisor who chose to
 
 1. **Research.** If the brief leaves a fact open, verify it from the repo or primary sources. Do not guess.
 2. **Plan.** Split into small batches, one topic per pull request. Run builders in parallel only when their files do not overlap.
+   If the project tracks work items (its root rules point to a work tracker), each pull request is one item: create, route and document it as the orchestrator's role charter says, so the item's record, its status moves and its `Docs to update` line hold as for any other item.
 3. **Spawn builders.** Give each a self-contained brief: `references/briefs.md`. A builder never commits to the default branch.
 4. **Builder self-check.** Before handing back, the builder runs the tests and the project's checks in its own session and reads its own diff against the brief.
 5. **Compute the review tier** from the diff against the base with the project's review-tier tool (`references/review-tiers.md` says how and what it computes). Raise it if in doubt; never lower it.
@@ -17,7 +18,7 @@ You deliver a confirmed brief, as the orchestrator or as an advisor who chose to
 7. **Fix loop.** Blocking findings go back to the builder. At most 6 loops, then stop and escalate to your parent. Minor findings: `references/briefs.md`.
 8. **Merge** as the project's merge policy says; its root rules name the policy (`agent` or `owner`). If it delegates merges to agents, require the project's required checks and `agent-review` green on the exact head and merge through the project's merge guard, or through `merge-work` when the project has none. If it needs the owner's grant, get the grant through your parent, then follow `merge-work`. Never bypass branch protection, force-push or approve. If a permission system blocks the merge, stop and report.
 9. **If a merge breaks the default branch,** revert it: `git revert -m 1 <merge-sha>` on a new branch, then take the revert through steps 5 to 8. A revert is an ordinary change.
-10. **Report to your parent:** what was done (pull request URL, merge commit), evidence (commands and results, review verdict, status), deviations, open questions, risks, agent and session IDs. The owner hears only about failures (a refused merge guard, a red default branch, a revert, an escalation), through your parent.
+10. **Report to your parent:** what was done (pull request URL, merge commit, work item ID when the project tracks items), evidence (commands and results, review verdict, status), deviations, open questions, risks, agent and session IDs. The owner hears only about failures (a refused merge guard, a red default branch, a revert, an escalation), through your parent.
 
 Never do an irreversible action yourself: delete or change visibility of a repository, force-push, delete a tag or release, publish a release, handle secrets, change rulesets or organization settings, delete data outside git. Stop and report.
 
@@ -25,6 +26,7 @@ Never do an irreversible action yourself: delete or change visibility of a repos
 
 - Each pull request has its tier, its reviewer (or the builder's self-check at tier 0) and a green `agent-review` status on the merged head.
 - The merge commit is on the default branch and CI is green there.
+- When the project tracks work items, each pull request's item is `done` with its review tier recorded, then archived.
 - The report to your parent carries every item in step 10.
 
 ## Stop and ask
