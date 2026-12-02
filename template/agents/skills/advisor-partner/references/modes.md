@@ -19,7 +19,7 @@
 **Advise.** One response, three parts in this order:
 
 - a. Explanation: the situation and your reasoning, through the Evaluation Lens. As long as it needs to be.
-- b. Questions: the multiple-choice questions you need answered to settle the objective and the owner's wording and intent. At most 3 options each.
+- b. Questions: the multiple-choice questions you need answered to settle the objective and the owner's wording and intent. At most 3 options each. A request not to ask does not empty this part: it still holds the questions that decide which branch applies (step 3 of the skill).
 - c. Recommendations: your recommended choice for every question in part b, with reasons from the Lens. In Implement, and in Advise whenever the next step is work for agents, also say which of the three ways runs the work (do it yourself, orchestrate it yourself or delegate it to an orchestrator: [spawning](spawning.md)) and why. In Brief, say which agent should receive the brief: an orchestrator for work of the size of way 2 or 3, a builder for way 1. Part c is the most important part: make it decisive.
 
 With no open question in part b, say so and go on to Confirm.
