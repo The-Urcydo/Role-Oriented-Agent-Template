@@ -456,6 +456,19 @@ class TrustedSourceTests(GuardTestCase):
             with self.subTest(text=text):
                 self.assertRefused(self.guard(scenario(trusted={ANS: text})), ".copier-answers.yml")
 
+    def test_a_byte_order_mark_is_refused(self):
+        # The parser refuses any BOM rather than strip one: a BOM before a key hides it from the key check.
+        for text in ("\ufeffmerge_policy: owner\nmerge_policy: agent\n", "\ufeffmerge_policy: agent\n",
+                     "merge_policy: agent\n\ufeffmerge_policy: owner\n"):
+            with self.subTest(text=text):
+                self.assertRefused(self.guard(scenario(trusted={ANS: text})), "byte-order mark")
+
+    def test_the_help_points_to_the_reviewers_manifest(self):
+        code, out, err, fake = self.guard(args=["--help"])
+        self.assertIn("recorded at review time with the\ncommand in `agents/skills/orchestrate-work/references/review-tiers.md`", out)
+        self.assertNotIn("pulls/", out)
+        self.assertNotIn("| sort >", out)
+
     def test_quoted_canonical_keys_and_the_copier_output_are_accepted(self):
         for text in ('"merge_policy": agent\n', "'merge_policy': 'agent'\n", '"project_name": x\nmerge_policy: agent\n'):
             with self.subTest(text=text):

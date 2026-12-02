@@ -14,8 +14,9 @@ default branch's head and refuses if they differ. It runs after Python has impor
 from the wrong checkout but cannot undo code that already ran: the isolation comes from the fresh trusted
 checkout and `-I`.
 
-The files file lists the changed paths the reviewer saw, one per line:
-  gh api --paginate repos/<owner>/<repo>/pulls/<N>/files --jq '.[].filename' | sort > reviewed-files.txt
+The files file is the reviewer's manifest: the paths of the diff it reviewed, recorded at review time with the
+command in `agents/skills/orchestrate-work/references/review-tiers.md`, one per line. Never make it from the pull
+request's live file list: the guard compares that list with the manifest, so a list made from it proves nothing.
 A file name with a newline or carriage return cannot be written that way, so the guard refuses it.
 
 Before it reads the PR, it needs: the repository and its default branch from `gh repo view` (never from the
@@ -180,6 +181,8 @@ def parse_merge_policy(text: str) -> str:
     `merge_policy`; exactly one must exist, and it must be `merge_policy: agent` or `merge_policy: owner` (the value
     may be quoted). A top-level `?` complex key is refused. Values and indented lines may mention the word.
     ValueError else."""
+    if "\ufeff" in text:
+        raise ValueError(f"{ANSWERS_FILE} holds a byte-order mark, which could hide a key: save it as plain UTF-8")
     lines = re.split(r"\r\n|\r|\n", text)
     if any(line == "?" or line.startswith(("? ", "?\t")) for line in lines):
         raise ValueError(f"{ANSWERS_FILE} uses a complex key (`? `), which the guard does not read")
