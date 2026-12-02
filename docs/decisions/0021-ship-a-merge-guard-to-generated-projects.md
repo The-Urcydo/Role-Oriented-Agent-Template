@@ -62,18 +62,26 @@ The owner confirmed four decisions on 2026-12-02:
    `owner` the orchestrator may run it after the owner's grant, and must then pass `--owner-granted`: the
    guard refuses a trusted `owner` policy without that flag and refuses the flag under `agent`. It cannot
    verify the grant; it checks the same machine conditions under both policies. `merge-work` reads the
-   policy from the default branch, never from the item branch's checkout, after checking that the fetched
-   commit is the default-branch head GitHub reports. The recipe passes the flag only for
+   policy from the default branch with git alone (`git fetch origin && git show
+   origin/<default>:.copier-answers.yml`), never from the item branch's checkout, so it works without a
+   forge; on GitHub it first checks that the fetched commit is the default-branch head GitHub reports, as
+   its GitHub reference says. The recipe passes the flag only for
    `OWNER_GRANTED=1`; any value other than `1`, `0` or unset stops it.
 4. **This repository keeps its bash guard** unchanged. A parity test feeds the same changed files to the
    shipped guard, `review_tier.py` and the bash guard, and requires the same floor.
 
 ### What the guard checks
 
-The guard runs only through one documented recipe, itself taken from the default branch. The recipe
+The guard runs only through one documented recipe, taken from the verified default-branch commit by a
+short bootstrap. The bootstrap is the one part not taken from the trusted commit, so it is kept short enough
+to read before running it: it resolves the repository and the default branch with `gh`, fetches, requires
+`origin/<default>` to equal the sha GitHub reports, reads the `merge-work` GitHub reference at that sha into
+a private folder, requires exactly one recipe block with a closing fence, runs it with `bash` and passes its
+exit code through; every failure exits 1, so a missing ref or block can never look like a merge. The recipe
 requires the reviewed-files manifest the reviewer recorded at review time (it never makes one at merge
-time), checks that the fetched `origin` commit is the default-branch head GitHub reports for the repository
-(a fork `origin` stops it), and only then looks for the guard. It uses a fresh private folder, a worktree
+time), checks again that the fetched `origin` commit is the default-branch head GitHub reports, and only
+then looks for the guard. That check compares commits, so a synchronized fork passes it: the repository the
+recipe and the guard act on is the one `gh repo view` names, which `gh repo set-default` selects. It uses a fresh private folder, a worktree
 at that commit and `python3 -I -B` (no `PYTHONPATH`, user site or current folder, no bytecode writes; the
 guard puts its own folder on `sys.path` itself; the Python installation and its system site are trusted
 prerequisites), and keeps the guard's exit code through the cleanup. Every setup failure exits 1, a `gh`
@@ -93,13 +101,15 @@ isolation comes from the fresh trusted checkout and `-I`. Then:
    return, at least one page of them was read, and their distinct paths number the PR's `changed_files`;
 4. `merge_policy` and the sensitive-path list come from the head commit of the default branch. Of the
    answers file's top-level keys, exactly one is `merge_policy` (quoted or not), written as
-   `merge_policy: agent` or `merge_policy: owner`, with no indented line continuing it; a `?` complex key,
-   a document marker, a directive or a top-level flow collection is refused, and other values and keys
-   nested under other mappings may mention the word. The list is `.github/sensitive-paths.txt` when that commit has one, else
+   `merge_policy: agent` or `merge_policy: owner` (the key may be quoted), with no indented line continuing
+   it. Top-level forms the guard does not read are refused before it chooses a policy: a `?` complex key, a
+   document marker, a directive, a flow collection, a tag (`!`), an anchor (`&`), an alias (`*`), a merge
+   key (`<<`) and a quoted key with an escape. Other values and keys nested under other mappings may mention
+   the word. The list is `.github/sensitive-paths.txt` when that commit has one, else
    `agents/sensitive-paths.txt` (the order `review_tier.py` uses) and must not be empty. It must not hold
    the text `__DOUBLESTAR__`: this repository's bash guard reads that text as `**`, so its floor could be
    higher than the shipped guard's. Nor may any line hold whitespace other than spaces and tabs (U+00A0, a
-   vertical tab, a form feed, a lone carriage return, U+2028, NEL and the like) or a byte-order mark:
+   vertical tab, a form feed, a carriage return inside a line (one that ends a line or the file is fine), U+2028, NEL and the like) or a byte-order mark:
    `str.strip()` and `splitlines()` in `parse_patterns` treat those as space or a line break while the bash
    guard, under `LC_ALL=C`, does not, so a pattern such as `U+00A0x/` would give the shipped guard a lower
    floor. Comments, blank lines, spaces and tabs, CRLF line ends, a `./` prefix and a trailing `/` read the
@@ -112,10 +122,17 @@ isolation comes from the fresh trusted checkout and `-I`. Then:
    GitHub's changed files;
 7. `mergeable_state` is `clean`, polled while GitHub reads it as unknown.
 
-Right before the merge call it reads the default branch and the pull request again. The pull request must
-pass every pull-request condition again (open, not a draft, the same head repository, branch and commit, the
-same base, the same `changed_files` count, `mergeable_state` clean, polled again while unknown), and the
-default branch's head must not have moved; otherwise it refuses and says to rerun it.
+Right before the merge call it polls the pull request to its final state and then reads the default branch
+again. The pull request must pass every pull-request condition again (open, not a draft, the same head
+repository, branch and commit, the same base, the same `changed_files` count, `mergeable_state` clean,
+polled again while unknown), its `base.sha` must be the commit the policy and the sensitive paths were read
+at, and the default branch's head, read after the last poll, must still be that commit; otherwise it
+refuses and says to rerun it. So the policy cannot change during the final poll.
+
+The reviewer records the manifest from the diff it reviewed: `git diff --name-only <base sha>...<head sha>`
+with `core.quotePath=false`, sorted, one path per line and nothing else, the two shas in the file name.
+Before it posts `agent-review` it compares that list with the pull request's live file list and reviews any
+difference first, or does not post. The guard compares the manifest with the live list again.
 
 It merges with a merge commit pinned to the head, the message ending
 `Merged-under: merge_policy=<policy>`. Then it re-reads the pull request and requires it merged into the
@@ -147,7 +164,7 @@ decision index notes the supersession.
 - Good: an orchestrator in a generated project merges through a script that refuses a moved head, a
   changed file list, a fork, a red check, a missing status or a tier below the floor; a pull request
   cannot loosen the policy or the sensitive paths it is judged by; the floor has one implementation.
-- Bad: the guard adds about 820 lines of shipped Python, and its tests about 1,090 lines here; it needs `gh`, a
+- Bad: the guard adds about 830 lines of shipped Python, and its tests about 1,130 lines here; it needs `gh`, a
   clone whose remote names the repository and a clean checkout of the default branch to run from, and it
   needs **Automatically delete head branches** on and the default branch named as the workflow's push branch; it binds the required check to the GitHub Actions app on github.com, so on
   another GitHub host it refuses until the constant is changed. It cannot tell who posted `agent-review`
