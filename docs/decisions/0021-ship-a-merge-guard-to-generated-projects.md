@@ -17,10 +17,11 @@ replaces: []
 repository's merge guard: its orchestrator follows the `merge-work` skill, and the ruleset is the only
 machine check.
 
-Under `agent` that leaves the gate to an agent reading a skill. The shipped ruleset only checks that a
-status called `agent-review` says `success`. Nothing checks that the head is the reviewed commit, that the
-file list is the reviewed one, that the pull request is not from a fork, or that the tier in the status is
-not below the floor the diff requires. This repository closes that gap with
+Under `agent` that leaves most of the gate to an agent reading a skill. The shipped ruleset requires a
+status called `agent-review` that says `success` on the pull request's head commit, so a push after the
+review blocks the merge. It does not read the status's description: nothing machine-checks that the tier it
+names is not below the floor the diff requires, that the changed files are the ones the reviewer saw, or
+that the pull request is not from a fork. This repository closes that gap with
 `.github/scripts/merge_guarded.sh`, which an agent must merge through. A generated project has no such
 command.
 
@@ -55,8 +56,8 @@ The owner confirmed four decisions on 2026-12-02:
    Copier exclusion when `github` is not enabled, and a row in `tools/README.md` and
    `docs/dev/reference/commands.md`. `remove_module.py github` removes it with its rows.
 3. **Required under `agent`, optional under `owner`.** Under `agent`, rule 8 of the generated root
-   `AGENTS.md` says the orchestrator merges through the guard when the project has it, and through
-   `merge-work` otherwise. Under `owner` the orchestrator may run it after the owner's grant. The guard
+   `AGENTS.md` says the orchestrator merges through the guard, run from a clean checkout of the default
+   branch, when that branch has it, and through `merge-work` otherwise. Under `owner` the orchestrator may run it after the owner's grant. The guard
    cannot verify a grant and says so when the policy is `owner`; it checks the same machine conditions
    under both policies.
 4. **This repository keeps its bash guard** unchanged. A parity test feeds the same changed files to the
@@ -64,15 +65,21 @@ The owner confirmed four decisions on 2026-12-02:
 
 ### What the guard checks
 
-The repository and its default branch come from `gh repo view`, never from the pull request. Then:
+The guard runs from a clean checkout of the default branch's head, never from the item branch. The
+repository and its default branch come from `gh repo view`, never from the pull request. Before it reads the
+pull request it refuses when the default branch is not `main` (the shipped workflow runs push CI only there,
+and the guard waits for `check` on the merge commit), when the repository settings show that merged head
+branches are kept, and when its own file, `review_tier.py` or `_lib.py` differs from the default branch's
+head or is missing there, so a pull request can neither edit the guard that judges it nor run its own copy.
+Then:
 
 1. the pull request is open, not a draft, and its head is a branch of the same repository;
 2. its base is the default branch and its head is the reviewed commit (a full lowercase sha);
 3. its changed files equal the reviewed list, fewer than 3000, with no name holding a newline or carriage
    return;
-4. `merge_policy` and the sensitive-path list come from the head commit of the default branch, read through
-   the GitHub contents API at that commit. The answers file must hold exactly one top-level `merge_policy:`
-   line naming `agent` or `owner`; the list is `.github/sensitive-paths.txt` when that commit has one, else
+4. `merge_policy` and the sensitive-path list come from the head commit of the default branch. Every line
+   of the answers file that names `merge_policy` must be the one line `merge_policy: agent` or
+   `merge_policy: owner`; the list is `.github/sensitive-paths.txt` when that commit has one, else
    `agents/sensitive-paths.txt` (the order `review_tier.py` uses), and must not be empty;
 5. the latest run of every check is completed `success`, `neutral` or `skipped`, and `check`, the job the
    shipped workflow and ruleset name, is completed `success` from GitHub Actions;
@@ -81,14 +88,20 @@ The repository and its default branch come from `gh repo view`, never from the p
 7. `mergeable_state` is `clean`, polled while GitHub reads it as unknown.
 
 It merges with a merge commit pinned to the head, the message ending
-`Merged-under: merge_policy=<policy>`, and checks two parents (the second is the head), a deleted branch
-and `check` green on the merge commit. Exit codes match the bash guard: 0 merged and verified, 2 refused,
-1 a read or call failed, 3 merged but a post-merge check failed. It never approves, posts a status or reads
-a secret.
+`Merged-under: merge_policy=<policy>`. Then it re-reads the pull request and requires it merged into the
+default branch, and checks two parents (the second is the head), a deleted branch and `check` green on the
+merge commit. Exit codes match the bash guard: 0 merged and verified, 2 refused, 1 a read or call failed,
+3 merged but a post-merge check failed. Once the merge call has gone through, every failure, including a
+malformed response, exits 3. Malformed evidence before it (a missing field, a draft that is not a boolean,
+a rename without its old path) is refused or exits 1, never skipped. It never approves, posts a status or
+reads a secret.
 
-The trusted source is the contents API rather than `git fetch` and `git show`: it needs no local remote
-named `origin`, reads the exact commit the guard resolved, and goes through the same `gh` wrapper as every
-other call, so tests can prove which commit it read.
+The trusted files (the answers file, the sensitive-path lists and the guard's own three files) are read
+from the git data API at the resolved default-branch commit: the guard walks the commit's tree to the path,
+requires a blob of mode `100644` or `100755` (a symlink, a submodule or a directory is refused), reads the
+blob by its sha and checks that sha. The contents API is not used because it reports a symlink to a regular
+file as `type=file`. This needs no local remote named `origin` and goes through the same `gh` wrapper as
+every other call, so tests can prove which commit it read.
 
 ### What this record supersedes
 
@@ -102,14 +115,17 @@ decision index notes the supersession.
 - Good: an orchestrator in a generated project merges through a script that refuses a moved head, a
   changed file list, a fork, a red check, a missing status or a tier below the floor; a pull request
   cannot loosen the policy or the sensitive paths it is judged by; the floor has one implementation.
-- Bad: the guard adds about 520 lines of shipped Python, and its tests about 640 lines here; it needs `gh` and a clone whose
-  remote names the repository; it binds the required check to the GitHub Actions app on github.com, so on
+- Bad: the guard adds about 690 lines of shipped Python, and its tests about 900 lines here; it needs `gh`, a
+  clone whose remote names the repository and a clean checkout of the default branch to run from, and it
+  needs **Automatically delete head branches** on and the default branch named as the workflow's push branch; it binds the required check to the GitHub Actions app on github.com, so on
   another GitHub host it refuses until the constant is changed. It cannot tell who posted `agent-review`
   or whether the review was honest, cannot see the owner's grant, and does not stop a token with admin
   rights from merging around it.
 - Neutral: GitHub reports no line count for a binary file, so the guard counts it as 0 lines, as the bash
   guard does; `review_tier.py` counts it as Tier 2 and stays the stricter. A read that fails after the merge
-  exits 3, not 1, because the merge has happened. Projects without the `github` module are unchanged: the
+  exits 3, not 1, because the merge has happened. The bash guard turns a literal `__DOUBLESTAR__` inside a
+  `*` pattern into `**`, so on such a pattern it is stricter than the shipped guard and `review_tier.py`,
+  which keep the text literal; a test pins that known difference. Projects without the `github` module are unchanged: the
   orchestrator follows `merge-work`.
 
 ### Confirmation
@@ -128,8 +144,9 @@ decision index notes the supersession.
 ### Keep ADR 0019 as it is
 
 - Good: nothing new to ship or maintain.
-- Bad: under the default policy the gate is an agent reading a skill; the ruleset alone accepts a status
-  posted on any head with any tier.
+- Bad: under the default policy most of the gate is an agent reading a skill; the ruleset alone accepts an
+  `agent-review` status on the head whatever tier it names, whoever posted it, and on a pull request from a
+  fork.
 
 ### Ship a copy of the bash guard
 
