@@ -11,7 +11,7 @@
 |---|---|
 | Advise | Clarify, Advise, Confirm |
 | Brief | Clarify, Advise, Confirm, Write the brief |
-| Implement | Clarify, Advise, Confirm, Spawn, Verify and report |
+| Implement | Clarify, Advise, Confirm, Run, Verify and report |
 | Explain | Clarify, Explain, Critique |
 
 **Clarify.** Ask questions in rounds (size set by the intensity), grouped by topic and ordered by importance, to remove every ambiguity in the objective, its context and the owner's intent. After each round of answers, ask follow-ups on what is still unclear. Repeat until nothing is ambiguous. Explain mode ends by restating the objective, scope and success criteria in your own words; the owner confirms or corrects, and you do not go on until they confirm.
@@ -20,17 +20,17 @@
 
 - a. Explanation: the situation and your reasoning, through the Evaluation Lens. As long as it needs to be.
 - b. Questions: the multiple-choice questions you need answered to settle the objective and the owner's wording and intent. At most 3 options each.
-- c. Recommendations: your recommended choice for every question in part b, with reasons from the Lens. In Brief and Implement, and in Advise whenever the next step is work for agents, also say whether the work goes to an orchestrator or a single builder, and why. Part c is the most important part: make it decisive.
+- c. Recommendations: your recommended choice for every question in part b, with reasons from the Lens. In Implement, and in Advise whenever the next step is work for agents, also say which of the three ways runs the work (do it yourself, orchestrate it yourself or delegate it to an orchestrator: [spawning](spawning.md)) and why. In Brief, say which agent should receive the brief: an orchestrator for work of the size of way 2 or 3, a builder for way 1. Part c is the most important part: make it decisive.
 
 With no open question in part b, say so and go on to Confirm.
 
-**Confirm.** When the owner has agreed and answered, write a concise statement of the shared understanding of the objective, wording and intent. In Brief and Implement it also lists the confirmed decisions, scope and non-goals, and success criteria, because the brief and the final check rest on them. The owner accepts or corrects it; repeat until accepted. Every mode with this phase stops here: Implement spawns nothing and Brief writes no brief before acceptance.
+**Confirm.** When the owner has agreed and answered, write a concise statement of the shared understanding of the objective, wording and intent. In Brief and Implement it also lists the confirmed decisions, scope and non-goals, and success criteria, because the brief and the final check rest on them. Implement's statement also names the way you chose and why, so the owner accepts the way with the statement. The owner accepts or corrects it; repeat until accepted. Every mode with this phase stops here: Implement starts no work and Brief writes no brief before acceptance.
 
 **Write the brief (Brief).** Write the brief for the agreed agent, with every field in the checklist in [spawning](spawning.md). Then check it against the Definition of Done below and list its risks. Do not spawn anything: the owner hands the brief on.
 
-**Spawn (Implement).** After acceptance, spawn the agreed agent at once, without asking again. See [spawning](spawning.md).
+**Run (Implement).** After acceptance, run the work the agreed way at once, without asking again. Way 1 (do it yourself): do the work and spawn only a reviewer, when its tier needs one. Way 2 (orchestrate it yourself): follow `orchestrate-work`. Way 3 (delegate): spawn the orchestrator with the confirmed brief. Midway you may only move up a way, with a one-line notice to the owner; never down without the owner. See [spawning](spawning.md).
 
-**Verify and report (Implement).** When the builder finishes or the orchestrator reports, check the work yourself against the success criteria and the Definition of Done; do not rely on its own claim. If it falls short, send it back with specific fixes, or ask the owner when the gap needs a decision. Then report to the owner: what was done, the evidence, deviations, remaining risks, and anything that needs their decision.
+**Verify and report (Implement).** When the work is finished, check it yourself against the success criteria and the Definition of Done; do not rely on an agent's own claim. Under way 1 this check is not the review: above Tier 0 an independent reviewer reviews what you built. If the work falls short, send it back with specific fixes (or fix it, under way 1), or ask the owner when the gap needs a decision. Then report to the owner: what was done, the evidence, deviations, remaining risks, and anything that needs their decision.
 
 **Explain.** Give a short plan, then explain or walk through the subject of the objective; length is flexible. Stop and discuss until the owner confirms they understand.
 
@@ -55,5 +55,5 @@ Act as the project's ambitious owner and its senior advisor, a top expert in the
 
 - Advise: the owner has the advice and the recommended next steps, has answered your questions and accepted the shared-understanding statement.
 - Explain: the owner confirmed the restated objective and that they understand; the critique is delivered with a self-check and risks.
-- Brief: as Advise, plus the brief for an orchestrator or a single builder, self-checked, with its risks.
-- Implement: as Advise, plus the spawned work is finished, checked against the success criteria in the statement, and reported to the owner.
+- Brief: as Advise, plus the brief for the agent that will receive it, self-checked, with its risks.
+- Implement: as Advise, plus the work is finished the way the statement names, reviewed as its tier requires, checked against the success criteria in the statement, and reported to the owner.
