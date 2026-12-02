@@ -16,7 +16,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Keep the job id `check`: it is the status a repository ruleset requires (docs/dev/how-to/protect-the-repo.md).
+  # Keep the job id `check`: it is the status a repository ruleset requires (docs/dev/how-to/protect-the-repo.md)
+  # and REQUIRED_CHECK in tools/merge_guarded.py; rename all three together.
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15

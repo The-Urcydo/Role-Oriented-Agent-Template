@@ -61,7 +61,7 @@
       ]
     },
     "github": {
-      "summary": "CI workflows, Dependabot config, pull-request template, issue forms, release-notes categories, CODEOWNERS and repository rulesets (with the how-to that applies them).",
+      "summary": "CI workflows, Dependabot config, pull-request template, issue forms, release-notes categories, CODEOWNERS, repository rulesets (with the how-to that applies them) and the merge guard `tools/merge_guarded.py`.",
       "paths": [
         ".github/CODEOWNERS",
         ".github/ISSUE_TEMPLATE",
@@ -71,9 +71,24 @@
         ".github/rulesets",
         ".github/workflows/check.yml",
         ".github/workflows/template-update.yml",
-        "docs/dev/how-to/protect-the-repo.md"
+        "docs/dev/how-to/protect-the-repo.md",
+        "tools/merge_guarded.py"
       ],
-      "removal_notes": "Without CI, run `python3 tools/check.py` and the unit tests yourself before merging. Dependabot updates stop too. The weekly template-update issue stops too. Rulesets already imported on GitHub stay there; delete or disable them yourself. The ruleset files, the issue forms, the release-notes config and this how-to are removed."
+      "removal_notes": "Without CI, run `python3 tools/check.py` and the unit tests yourself before merging. Dependabot updates stop too. The weekly template-update issue stops too. Rulesets already imported on GitHub stay there; delete or disable them yourself. The ruleset files, the issue forms, the release-notes config and this how-to are removed. The merge guard `tools/merge_guarded.py`, its rows in `tools/README.md` and `docs/dev/reference/commands.md` and its `related_code` entry go too: the orchestrator then merges through `merge-work` alone.",
+      "text_edits": [
+        {
+          "path": "docs/dev/reference/commands.md",
+          "old": ", tools/merge_guarded.py"
+        },
+        {
+          "path": "docs/dev/reference/commands.md",
+          "old": "| `merge_guarded.py <PR number> <reviewed head sha> <reviewed files file>` | merges the pull request | Merges only when the PR is open, from this repository, based on the default branch and at the reviewed head with the reviewed files; every check is green and `check` passed; the `agent-review` status on that head names a tier not below the floor of `review_tier.py`; and `mergeable_state` is clean. It reads `merge_policy` and the sensitive-path list from the default branch, never from the PR. Exit 0 merged and verified, 2 refused (nothing merged), 1 a read or call failed, 3 merged but a post-merge check failed. Needs `gh`. Under `owner` it cannot verify the owner's grant |\n"
+        },
+        {
+          "path": "tools/README.md",
+          "old": "| `merge_guarded.py` | Merges a pull request only when the machine conditions of the merge policy hold (same-repository head, reviewed head and files, green checks, an `agent-review` status not below the tier floor, policy read from the default branch); the `github` module ships it |\n"
+        }
+      ]
     }
   }
 }
