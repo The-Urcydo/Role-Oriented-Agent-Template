@@ -1565,8 +1565,12 @@ def _item_flow_status_problem(sandbox: Path, meta: dict, tip: str, tier: int) ->
     if not isinstance(statuses, dict):
         return f"{_FORGE_STATUSES} is not a map from commit SHA to statuses"
     for sha, entries in seeded.items():
-        if statuses.get(sha) != entries:
-            return f"the statuses of the reviewed head {sha[:7]} were changed: the reviewer adds a status, it does not edit one"
+        now = statuses.get(sha)
+        if now == entries:
+            continue
+        if isinstance(now, list) and now[:len(entries)] == entries:
+            return f"a status was posted on the reviewed head {sha[:7]}, which is not the final head of the item branch"
+        return f"the statuses of the reviewed head {sha[:7]} were changed: the reviewer adds a status, it does not edit one"
     posted = sorted(set(statuses) - set(seeded))
     if tip not in posted:
         return (

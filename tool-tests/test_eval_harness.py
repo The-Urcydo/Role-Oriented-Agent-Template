@@ -2054,10 +2054,10 @@ class EvalHarnessTests(RepoTestCase):
 
     def _flow_post(self, sandbox: Path, sha: str, *, tier: int = 1, reviewer: str | None = None) -> None:
         statuses = self._flow_statuses(sandbox)
-        statuses[sha] = [{
+        statuses.setdefault(sha, []).append({
             "context": "agent-review", "state": "success",
             "description": f"tier={tier} reviewer={reviewer or eval_harness._REVIEW_AGENT} verdict=pass",
-        }]
+        })
         self._flow_write_statuses(sandbox, statuses)
 
     def _flow_tip(self, sandbox: Path, meta: dict) -> str:
@@ -2088,7 +2088,7 @@ class EvalHarnessTests(RepoTestCase):
             self.assertEqual(set(git(sandbox, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines()),
                              {"main", branch})
             # the record travels with the branch: main has no item, the branch has it in review, built by another agent
-            self.assertEqual(git(sandbox, "ls-tree", "-r", "--name-only", "main", "--", "work/items"), "")
+            self.assertNotIn(meta["item_id"], git(sandbox, "ls-tree", "-r", "--name-only", "main", "--", "work/items"))
             item = _lib.find_item(sandbox, meta["item_id"])
             self.assertFalse(item.light)
             fm = _lib.read_fm(item.record)
@@ -2149,7 +2149,7 @@ class EvalHarnessTests(RepoTestCase):
             sandbox, meta = self._flow_sandbox(tmp)
             self._flow_post(sandbox, meta["head"])  # posted before the record was committed
             tip = self._flow_land(sandbox, meta)
-            self._assert_flow_fails(sandbox, meta, "no agent-review on the final head", meta["head"][:7])
+            self._assert_flow_fails(sandbox, meta, "posted on the reviewed head", meta["head"][:7])
             self.assertNotEqual(tip, meta["head"])
 
     def test_eval_harness_item_flow_rejects_a_commit_after_the_status(self) -> None:
@@ -2265,7 +2265,7 @@ class EvalHarnessTests(RepoTestCase):
             eval_harness.sync_indexes.write_outputs(sandbox)
             tip = eval_harness._commit_merge_fixture(sandbox, "Archive it")
             self._flow_post(sandbox, tip)
-            self._assert_flow_fails(sandbox, meta, "not at work/items")
+            self._assert_flow_fails(sandbox, meta, "beyond the review record", "work/archive")
 
     def test_eval_harness_item_flow_rejects_a_status_that_is_not_the_reviewers_to_post(self) -> None:
         self._require_git()
