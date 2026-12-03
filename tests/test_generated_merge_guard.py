@@ -747,15 +747,20 @@ POLICY_CASES = {
 def test_the_policy_check_reads_the_policy_as_the_guard_does(agent_project, tmp_path, case):
     answers, policy = POLICY_CASES[case]
     r, _ = _run_policy_check(agent_project, tmp_path, {"main": {".copier-answers.yml": answers, **GUARD_FILE}})
-    sys.path.insert(0, str(TOOLS))
-    try:
-        import merge_guarded
-    finally:
-        sys.path.remove(str(TOOLS))
-    try:
-        guard_reads = merge_guarded.parse_merge_policy(answers.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        guard_reads = None
+    # Ask the generated project's guard in a separate `python -I -B`: importing it here would write bytecode
+    # and leave `merge_guarded` and `_lib` in this worker's sys.modules.
+    (tmp_path / "answers.bin").write_bytes(answers)
+    probe = ("import json, sys\n"
+             "sys.path.insert(0, sys.argv[1])\n"
+             "import merge_guarded\n"
+             "try:\n"
+             "    print(json.dumps(merge_guarded.parse_merge_policy(open(sys.argv[2], 'rb').read().decode('utf-8'))))\n"
+             "except (UnicodeDecodeError, ValueError):\n"
+             "    print('null')\n")
+    asked = subprocess.run([sys.executable, "-I", "-B", "-c", probe, str(agent_project / "tools"),
+                            str(tmp_path / "answers.bin")], capture_output=True, text=True, timeout=60)
+    assert asked.returncode == 0, asked.stderr
+    guard_reads = json.loads(asked.stdout)
     assert guard_reads == policy, "the case table must say what the guard reads"
     if policy is None:
         assert r.returncode == 1 and "merge_policy:" not in r.stdout and "guard:" not in r.stdout, (r.stdout, r.stderr)
