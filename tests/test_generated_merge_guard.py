@@ -82,8 +82,6 @@ def owner_project(tmp_path_factory) -> Path:
 
 # ---------------------------------------------------------------- shipping
 
-# ---------------------------------------------------------------- shipping
-
 def test_the_guard_ships_with_the_github_module_under_both_policies(agent_project, owner_project):
     for project in (agent_project, owner_project):
         assert (project / "tools/merge_guarded.py").is_file(), project
@@ -128,6 +126,35 @@ def test_the_commands_row_says_what_the_guard_checks_and_what_it_does_not_grant(
     assert "grants no authority" in row and "only records a grant the caller already has" in row
     assert "reviewed-files manifest" in row and "never made from the pull request's live file list" in row
     assert "merge-guard recipe" not in row and "github.md" not in row
+    assert "a binary file counts as 0 lines there, so this floor can be lower than the local `review_tier.py` floor" in row
+    assert "the latest run of every check is success, neutral or skipped and the GitHub Actions job `check` is success" in row
+    assert "every check is green" not in row
+    assert "a missing final line feed is also read" in row
+    assert "2 refused, nothing merged (also when GitHub answers `merged: false`)" in row
+    assert "the outcome is uncertain" in row and "never retry after 3" in row
+
+
+def test_the_tools_readme_row_stands_alone(agent_project):
+    readme = (agent_project / "tools/README.md").read_text(encoding="utf-8")
+    row = next(line for line in readme.splitlines() if line.startswith("| `merge_guarded.py`"))
+    assert "the tier floor the guard computes from GitHub's file records" in row
+    assert "can be lower than the local `review_tier.py` floor (a binary file), which the review procedure still requires" in row
+    assert "reviewed-files manifest" in row and "clean, trusted checkout" in row and "python3 -I -B" in row
+    assert "pinned to the reviewed head" in row and "grants no authority" in row
+    assert "only records a grant the caller already has" in row
+    assert "the policy's tier floor" not in row
+
+
+def test_adr_0021_states_what_the_guard_does_and_does_not_do():
+    adr = " ".join(next((TEMPLATE / "docs/decisions").glob("0021-*.md")).read_text(encoding="utf-8").split())
+    assert f"GitHub Actions app id {_constant('GITHUB_ACTIONS_APP_ID')}" in adr and "has no host check of its own" in adr
+    assert "on another GitHub host it refuses" not in adr
+    assert "`remove_module.py github --apply` removes it" in adr
+    assert "it does not detect a change of the default branch during its own run" in adr
+    assert "Exit codes match the bash guard" not in adr and "parity is claimed only for the tier floor" in adr
+    assert "(also when GitHub answers `merged: false`)" in adr and "After 3 the caller reads the pull request" in adr
+    assert "3. **Deferred, not decided here: required under `agent`, optional under `owner`.**" in adr
+    assert "4. **This repository keeps its bash guard**" in adr
 
 
 def test_the_guard_help_explains_unsupported_patterns_without_the_bash_guard(agent_project):

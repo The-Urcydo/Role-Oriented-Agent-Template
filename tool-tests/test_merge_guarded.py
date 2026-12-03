@@ -364,6 +364,13 @@ class FileListTests(GuardTestCase):
         listing.write_bytes(("".join(f"{n}\n" for n in odd) + "new.md\n").encode("utf-8"))
         self.assertMerged(self.guard(scenario(files=files), args=["7", HEAD, str(listing)]))
 
+    def test_a_missing_final_line_feed_is_read(self):
+        # The writer terminates every path with a line feed; the reader also takes an unterminated last path.
+        files = [changed("a.md"), changed("b.md")]
+        listing = self.tmp / "r.txt"
+        listing.write_bytes(b"a.md\nb.md")
+        self.assertMerged(self.guard(scenario(files=files), args=["7", HEAD, str(listing)]))
+
     def test_a_manifest_that_departs_from_the_documented_format_is_refused(self):
         files = [changed("a.md"), changed("b.md"), changed("new.md", 0, 0, "renamed", "old.md")]
         shapes = {
@@ -516,6 +523,10 @@ class TrustedSourceTests(GuardTestCase):
                      "no blank lines, no duplicates, no carriage returns", "listed by its new path only",
                      "git diff --name-only -z <base>...<head>", "split on NUL and write each",
                      "Never make it from the pull request's live file list", "not valid UTF-8",
+                     "write each name followed by a line feed (`\\n`)", "also accepts a last path with no final line feed",
+                     "it does not detect a change of the default branch during its own run",
+                     "(also when GitHub answers `merged: false`)", "After 3 read the PR before doing anything else",
+                     "the outcome is uncertain or incomplete", "may each be quoted with single or double quotes",
                      "python3 -I -B tools/merge_guarded.py", "clean, trusted checkout",
                      "Running the guard grants no authority", "only records a grant the caller already",
                      "merge commit pinned to the head"):
@@ -903,7 +914,7 @@ class MergeTests(GuardTestCase):
 
     def test_an_unparseable_merge_response_exits_3(self):
         # The merge call went through: whatever it answered, the merge may have happened, so never exit 1.
-        for body in ({"__raw__": "oops"}, {"__raw__": "[]"}, {"merged": "yes"}):
+        for body in ({"__raw__": "oops"}, {"__raw__": "[]"}, {"merged": "yes"}, {"message": "no merged flag"}):
             routes = scenario()
             routes[f"{API}/pulls/7/merge"] = [body]
             self.assertExit(self.guard(routes), 3, "cannot parse the merge response", merged=True)
