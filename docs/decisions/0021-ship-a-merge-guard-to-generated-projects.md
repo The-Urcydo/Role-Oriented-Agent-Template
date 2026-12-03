@@ -67,8 +67,16 @@ The owner confirmed four decisions on 2026-12-02:
    fetched (`git rev-parse --verify 'FETCH_HEAD^{commit}'`, not the tracking ref, which a narrow fetch can
    leave stale) and reads `git show <sha>:.copier-answers.yml`, so nothing can move what it reads. On GitHub
    it runs the fail-closed merge-policy check of its GitHub reference instead (`set -euo pipefail`, every
-   step dies on failure): the same fetch and capture, then an exit before anything is read if GitHub reports
-   another commit, then the policy line and the guard's presence, both by that sha. The recipe passes the flag only for
+   step dies on failure). It takes the repository and its current default branch together from one
+   `gh repo view` call, never from the caller, so a stale old default that still exists is not read. Then
+   it does the same fetch and capture and exits before anything is read if GitHub reports another commit.
+   Then it reads the policy and the guard's presence by that sha, from the commit's whole tree
+   (`git ls-tree --full-tree`, so running it from a subdirectory cannot report an installed guard as
+   absent). It reads `.copier-answers.yml` only as a regular blob, with a verbatim copy of the guard's
+   parser run by `python3 -I -B`: route selection and the guard read one grammar, quoted keys included, and
+   a second declaration stops both. The copy is in the reference because a project without the guard needs
+   it too; a template test and a shipped guard test compare its syntax tree with the guard's. The recipe's
+   own absence lookup reads the whole tree as well. The recipe passes the flag only for
    `OWNER_GRANTED=1`; any value other than `1`, `0` or unset stops it.
 4. **This repository keeps its bash guard** unchanged. A parity test feeds the same changed files to the
    shipped guard, `review_tier.py` and the bash guard, and requires the same floor.
@@ -142,16 +150,21 @@ at, and the default branch's head, read after the last poll, must still be that 
 refuses and says to rerun it. So the policy cannot change during the final poll.
 
 The reviewer records the manifest from the diff it reviewed with one documented command: it runs Python with
-`-I -B` (nothing from the reviewed checkout is imported), writes into a reviewer-owned folder outside the
-checkout (`MANIFEST_DIR`, default `${TMPDIR:-/tmp}`), reads `git diff --name-only -z <base sha>...<head sha>`,
-stops on a git error or a current filename holding a line break (a rename's old path is not in the
-manifest) and then writes no manifest, and otherwise writes the names literally (quotes, backslashes and tabs included),
+`-I -B` (nothing from the reviewed checkout is imported), makes a fresh private folder with `mktemp -d` under
+`MANIFEST_DIR` (default `${TMPDIR:-/tmp}`), outside the checkout, so two reviews of the same pull request,
+base and head never share a file, and prints the manifest's path, which the reviewer hands off as it is. It
+reads `git diff --name-only -z <base sha>...<head sha>`, stops on a git error or a current filename holding
+a line break (a rename's old path is not in the manifest) and then removes the folder and leaves no manifest,
+and otherwise writes the names literally (quotes, backslashes and tabs included),
 sorted, one per line and nothing else, the two shas in the file name. No shipped file makes the manifest
 from the pull request's live file list, and the guard's help points to the reviewer's command.
-Before it posts `agent-review` it runs the documented reconcile block: it reads every page of the pull
-request's live file list into a file first, so a failed read exits non-zero instead of reporting a match, then
-sorts with `LC_ALL=C` and compares. On a difference or a failed read it reviews the difference first, or does
-not post. The manual gate reads in the GitHub reference (files, check runs, statuses) use `--paginate`. The guard compares the manifest with the live list again.
+Before it posts `agent-review` it runs the documented reconcile block: it saves every page of the pull
+request's live file list as GitHub sent it first, so a failed read exits non-zero instead of reporting a
+match. Then `python3 -I -B` reads each file record whole and stops on a filename or old path holding CR or
+LF, which would otherwise pose as two reviewed paths once written one per line. Only then does it write the
+names, sort them by byte and compare. On a difference or a failed read it reviews the difference first, or does
+not post. The manual gate reads in the GitHub reference (files, check runs, statuses) use `--paginate`, and
+the manual status read says that only the newest `agent-review` counts, even a failure above an older success. The guard compares the manifest with the live list again.
 
 It merges with a merge commit pinned to the head, the message ending
 `Merged-under: merge_policy=<policy>`. Then it re-reads the pull request and requires it merged into the
