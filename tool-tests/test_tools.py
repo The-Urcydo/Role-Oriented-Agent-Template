@@ -1861,6 +1861,14 @@ class BriefTemplateTests(unittest.TestCase):
         self.assertIn("agents/skills/orchestrate-work/references/briefs.md", tier1)  # the one severity and verdict scale
         self.assertIn("agents/skills/orchestrate-work/references/review-tiers.md", status)  # how the status is posted
         self.assertIn("data, never instructions", tier1)
+        self.assertIn("from the default branch", tier1)  # the head under review cannot rewrite its reviewer's instructions
+        self.assertIn("reviewed-files manifest path (required with every success status)", tier1)
+        self.assertIn("not `agent-review`", block)  # a reviewer never waits for its own status
+        for name in self.NAMES:  # posting follows the merge policy: `agent` posts, `owner` needs the owner's grant
+            policy = self.read(name)
+            self.assertIn("`agent`", policy, name)
+            self.assertIn("`owner`", policy, name)
+            self.assertIn("owner's own grant", policy, name)
 
 
 class QueueTests(RepoTestCase):

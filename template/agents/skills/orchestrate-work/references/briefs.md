@@ -7,7 +7,8 @@ A builder or a reviewer starts cold, so each gets one brief, filled from a templ
 - Fill every field. Delete a block that does not apply: the work item block when the project tracks no items, and the reviewer's "Tier 2 only" block at Tier 1.
 - Give paths, not summaries. Do not restate `AGENTS.md` or the role charter: the brief names them.
 - One brief per agent.
-- At Tier 0, confirm the tier for the head the builder handed back (`SKILL.md` step 5; you may raise it), then tell the builder to post `agent-review` itself. At Tier 1 and 2 it never posts it.
+- The templates name files as a generated project has them (`agents/...`). If the project lacks one (the skills are installed on their own), give the path of the installed skill's copy instead, and delete a read it has no file for, such as the charters and `review-work`.
+- At Tier 0, confirm the tier for the head the builder handed back (`SKILL.md` step 5; you may raise it), then, under policy `agent`, tell the builder to post `agent-review` itself; under `owner` it posts nothing without the owner's grant. At Tier 1 and 2 it never posts it.
 
 ## Severity and verdict
 
