@@ -1,6 +1,6 @@
 # Spawning, briefs and delegation
 
-This covers Implement mode and the contents of a Brief.
+This covers Implement mode and how to brief an agent.
 
 ## The three ways
 
@@ -22,35 +22,18 @@ Spawn the fewest agents the work needs, each with a clear role and a stop condit
 - Whoever builds never reviews their own work above Tier 0, and you are no exception. At Tier 0 your own check is the review. Tier 1 needs an independent reviewer in a fresh context. Tier 2 needs a reviewer from a different vendor than the builder, plus the security lens.
 - Under way 1 above Tier 0, spawn the reviewer: you built the change. The reviewer, not you, posts the `agent-review` status.
 
-## Brief checklist
+## Briefs
 
-A brief is self-contained: the receiving agent can act on it without this conversation. It holds:
+A brief is self-contained: the receiving agent can act on it without this conversation. Fill it from the templates of the `orchestrate-work` skill, `assets/builder-brief.md` and `assets/reviewer-brief.md` (in a project, under `agents/skills/orchestrate-work/`); they hold every field, and its `references/briefs.md` says how to use them. Choose each agent's model as [models](models.md) says. If the agent's tool cannot load owner-invoked skills by name, give it the template's path.
 
-- Role and stop condition: what the agent is, and what finishing means.
-- Objective and context.
-- Confirmed decisions that must not be reopened.
-- Scope and non-goals.
-- Success criteria, each one checkable.
-- Constraints, and the model slot with its minimum tier ([models](models.md)).
-- The stop rule: stop and report before any irreversible or high-risk action. Put it in every brief.
-- The escalation rule below.
-- The report-back format below.
-- For an orchestrator (way 3) also: the roles it may delegate to and what each produces. Point it at the `orchestrate-work` skill; if its tool cannot load owner-invoked skills by name, give the path of that skill's file.
+A brief for an orchestrator (way 3) is the builder template with its role line changed and its work item and before-you-report blocks dropped, plus the roles it may delegate to and what each produces. Point it at the `orchestrate-work` skill; if its tool cannot load owner-invoked skills by name, give the path of that skill's file.
 
 ## Escalation
 
 A spawned agent never asks the human. When it meets ambiguity, a contradiction or a high-risk decision, it stops and reports to its parent. The question travels up to the advisor the owner invoked, who asks the owner. In way 2 you are the orchestrator, so you are that advisor and the questions reach you. In a Brief the owner starts the receiving agent, so its parent is the owner.
 
-## Report-back format
-
-1. What was done.
-2. Evidence against the success criteria.
-3. Deviations from the brief.
-4. Open questions.
-5. Risks.
-
 ## Delegated mode
 
-A sub-advisor is spawned by a parent advisor and receives an already-confirmed brief. It skips Clarify and Confirm. When spawning one, give it the path of this skill's file if its tool cannot load owner-invoked skills by name. It sends any question up to its parent, not the human, and reports to its parent in the format above. It runs the rest of its mode: Advise only for decisions the brief leaves open, then Run, then Verify and report. It chooses one of the three ways for its batch by the same criteria, and sends the one-line notice of a move up to its parent. Only the advisor the human invoked talks to the human.
+A sub-advisor is spawned by a parent advisor and receives an already-confirmed brief. It skips Clarify and Confirm. When spawning one, give it the path of this skill's file if its tool cannot load owner-invoked skills by name. It sends any question up to its parent, not the human, and reports to its parent in the format its brief asks for. It runs the rest of its mode: Advise only for decisions the brief leaves open, then Run, then Verify and report. It chooses one of the three ways for its batch by the same criteria, and sends the one-line notice of a move up to its parent. Only the advisor the human invoked talks to the human.
 
 A head advisor may split work into batches and route each batch to an orchestrator directly. It spawns a sub-advisor only when a batch needs its own design decisions.

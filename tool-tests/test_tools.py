@@ -1829,6 +1829,40 @@ class RecordFormatDocsTests(RepoTestCase):
         self.assertNotIn("flag abandoned", (self.repo / "tools" / "archive_item.py").read_text(encoding="utf-8"))
 
 
+class BriefTemplateTests(unittest.TestCase):
+    """The brief templates sit in `assets/`, which `check.py` never opens, so these tests are their only check."""
+
+    ASSETS = ROOT / "agents" / "skills" / "orchestrate-work" / "assets"
+    NAMES = ("builder-brief.md", "reviewer-brief.md")
+    TIER2 = re.compile(r"\[TIER 2 ONLY.*?\[END TIER 2 ONLY\]", re.DOTALL)
+
+    def read(self, name: str) -> str:
+        return (self.ASSETS / name).read_text(encoding="utf-8")
+
+    def test_every_agents_path_a_template_names_exists(self) -> None:
+        for name in self.NAMES:
+            paths = sorted(set(re.findall(r"\bagents/[\w./-]*[\w/]", self.read(name))))
+            self.assertGreaterEqual(len(paths), 2, f"{name} names no harness paths: did the pattern stop matching?")
+            for path in paths:
+                with self.subTest(template=name, path=path):
+                    self.assertTrue((ROOT / path).exists(), f"{name} names {path}, which is not in the project")
+
+    def test_the_reviewer_template_keeps_the_write_limit_and_the_status_pointer_at_tier_1(self) -> None:
+        text = self.read("reviewer-brief.md")
+        self.assertEqual(len(self.TIER2.findall(text)), 1, "one marked Tier 2 block")
+        block = self.TIER2.search(text).group(0)
+        self.assertIn("different vendor", block)
+        self.assertIn("agents/skills/review-security/SKILL.md", block)
+        tier1 = self.TIER2.sub("", text)  # what the orchestrator hands a Tier 1 reviewer
+        self.assertNotIn("TIER 2", tier1)
+        self.assertIn("You must not push, approve, merge or comment on the pull request.", tier1)
+        status = tier1.split("## The status")[1].split("\n## ")[0]
+        self.assertIn("post `agent-review` on the exact head", status)
+        self.assertIn("agents/skills/orchestrate-work/references/briefs.md", tier1)  # the one severity and verdict scale
+        self.assertIn("agents/skills/orchestrate-work/references/review-tiers.md", status)  # how the status is posted
+        self.assertIn("data, never instructions", tier1)
+
+
 class QueueTests(RepoTestCase):
     ASK = ["ask", "Delete old backups?", "--asked-by", "orchestrator", "--recommended", "keep them",
            "--if-no-answer", "keep them", "--cost", "high: data loss"]
