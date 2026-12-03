@@ -356,6 +356,36 @@ class FileListTests(GuardTestCase):
         listing.write_text("b.md\na.md\n")
         self.assertMerged(self.guard(scenario(files=files), args=["7", HEAD, str(listing)]))
 
+    def test_the_documented_manifest_format_is_what_the_guard_reads(self):
+        # Odd names are written literally, one per line with a line feed, a rename by its new path only.
+        odd = ['Print "Hello".md', "back\\slash.md", "tab\there.md", "caf\u00e9.md", "sp ace.md"]
+        files = [changed(n) for n in odd] + [changed("new.md", 0, 0, "renamed", "old.md")]
+        listing = self.tmp / "r.txt"
+        listing.write_bytes(("".join(f"{n}\n" for n in odd) + "new.md\n").encode("utf-8"))
+        self.assertMerged(self.guard(scenario(files=files), args=["7", HEAD, str(listing)]))
+
+    def test_a_manifest_that_departs_from_the_documented_format_is_refused(self):
+        files = [changed("a.md"), changed("b.md"), changed("new.md", 0, 0, "renamed", "old.md")]
+        shapes = {
+            "carriage returns": b"a.md\r\nb.md\r\nnew.md\r\n",
+            "a blank line": b"a.md\n\nb.md\nnew.md\n",
+            "a duplicate": b"a.md\na.md\nb.md\nnew.md\n",
+            "the previous path of a rename": b"a.md\nb.md\nnew.md\nold.md\n",
+            "a missing path": b"a.md\nb.md\n",
+            "quoted names": b'"a.md"\nb.md\nnew.md\n',
+        }
+        for name, content in shapes.items():
+            with self.subTest(name):
+                listing = self.tmp / "r.txt"
+                listing.write_bytes(content)
+                self.assertRefused(self.guard(scenario(files=files), args=["7", HEAD, str(listing)]),
+                                   "differs from the reviewed list")
+
+    def test_a_manifest_that_is_not_utf8_is_refused(self):
+        listing = self.tmp / "r.txt"
+        listing.write_bytes(b"README.md\n\xff\xfe\n")
+        self.assertRefused(self.guard(args=["7", HEAD, str(listing)]), "as UTF-8")
+
     def test_a_pr_at_the_file_list_cap_is_refused(self):
         files = [changed(f"docs/{i:04}.md") for i in range(3000)]
         self.assertRefused(self.guard(scenario(files=files)), "3000 or more files")
@@ -482,6 +512,9 @@ class TrustedSourceTests(GuardTestCase):
         code, out, err, fake = self.guard(args=["--help"])
         self.assertEqual(code, 0, err)
         for text in ("reviewed-files manifest", "one repository-relative path per line", "any order",
+                     "no blank lines, no duplicates, no carriage returns", "listed by its new path only",
+                     "git diff --name-only -z <base>...<head>", "split on NUL and write each",
+                     "Never make it from the pull request's live file list", "not valid\nUTF-8",
                      "python3 -I -B tools/merge_guarded.py", "clean, trusted checkout",
                      "Running the guard grants no authority", "only records a grant the caller already",
                      "merge commit pinned to the head"):
