@@ -501,16 +501,18 @@ def _git_repo(root: Path, names: list[str]) -> tuple[str, str]:
     return base, git("rev-parse", "HEAD")
 
 
-def _run_manifest(project: Path, repo: Path, base: str, head: str):
+def _run_manifest(project: Path, repo: Path, base: str, head: str, out_dir: Path | None = None, **env: str):
+    """Run the documented manifest block; return the result and the manifest path it printed (None if none)."""
     tiers = (project / "agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
     script = repo.parent / "manifest.sh"
     script.write_text(_block(tiers, MANIFEST_MARK))
-    out_dir = repo.parent / "reviewer-owned"
+    out_dir = out_dir or repo.parent / "reviewer-owned"
     out_dir.mkdir(exist_ok=True)
     r = subprocess.run(["bash", str(script)], cwd=repo, capture_output=True, text=True, timeout=60,
-                       env={**os.environ, "BASE": base, "HEAD": head, "N": "7", "MANIFEST_DIR": str(out_dir)})
-    assert not list(repo.glob("reviewed-files-*")), "the manifest must be written outside the checkout"
-    return r, out_dir / f"reviewed-files-7-{base}-{head}.txt"
+                       env={**os.environ, "BASE": base, "HEAD": head, "N": "7", "MANIFEST_DIR": str(out_dir), **env})
+    assert not list(repo.glob("reviewed-files*")), "the manifest must be written outside the checkout"
+    printed = [line.split("manifest: ", 1)[1] for line in r.stdout.splitlines() if line.startswith("manifest: ")]
+    return r, Path(printed[0]) if printed else None
 
 
 def test_the_documented_manifest_keeps_odd_names_literal_and_the_guard_accepts_it(tmp_path):
@@ -520,6 +522,7 @@ def test_the_documented_manifest_keeps_odd_names_literal_and_the_guard_accepts_i
     (tmp_path / "repo" / "subprocess.py").write_text("RAN = True  # defines no run()\n")
     r, manifest = _run_manifest(project, tmp_path / "repo", base, head)
     assert r.returncode == 0, r.stderr
+    assert manifest.name == f"reviewed-files-7-{base}-{head}.txt"
     assert manifest.read_bytes().decode("utf-8").splitlines() == sorted(ODD_NAMES, key=lambda n: n.encode())
     # Feed the manifest to the shipped guard with a fake GitHub that lists the same literal names.
     (project / "tools/tests").mkdir()
@@ -549,26 +552,70 @@ def test_the_documented_manifest_writes_nothing_on_failure(agent_project, tmp_pa
     if case == "bad commit":
         base = "f" * 40
     r, manifest = _run_manifest(agent_project, tmp_path / "repo", base, head)
-    assert r.returncode != 0
-    assert not manifest.exists(), "a failed run must not leave a manifest"
+    assert r.returncode != 0 and manifest is None
+    assert list((tmp_path / "reviewer-owned").iterdir()) == [], "a failed run must leave no folder and no manifest"
+
+
+def test_each_review_writes_its_manifest_into_its_own_private_folder(agent_project, tmp_path):
+    # Two reviews of the same PR, base and head must not share a file, even with MANIFEST_DIR and TMPDIR unset
+    # (the default is then /tmp, shared by every user): each gets a fresh mktemp -d folder only it can write.
+    base, head = _git_repo(tmp_path / "repo", ["c.md"])
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    first, one = _run_manifest(agent_project, tmp_path / "repo", base, head, out_dir=shared)
+    second, two = _run_manifest(agent_project, tmp_path / "repo", base, head, out_dir=shared)
+    assert first.returncode == 0 and second.returncode == 0, first.stderr + second.stderr
+    assert one != two and one.name == two.name == f"reviewed-files-7-{base}-{head}.txt"
+    assert one.parent.parent == two.parent.parent == shared
+    for manifest in (one, two):
+        assert (manifest.parent.stat().st_mode & 0o777) == 0o700, oct(manifest.parent.stat().st_mode)
+        assert manifest.read_text() == "c.md\n"
+    # Without MANIFEST_DIR the folder goes under TMPDIR, still private and still fresh.
+    env = {k: v for k, v in os.environ.items() if k != "MANIFEST_DIR"}
+    tiers = (agent_project / "agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
+    script = tmp_path / "manifest-default.sh"
+    script.write_text(_block(tiers, MANIFEST_MARK))
+    r = subprocess.run(["bash", str(script)], cwd=tmp_path / "repo", capture_output=True, text=True, timeout=60,
+                       env={**env, "BASE": base, "HEAD": head, "N": "7", "TMPDIR": str(shared)})
+    assert r.returncode == 0, r.stderr
+    printed = Path(r.stdout.strip().split("manifest: ", 1)[1])
+    assert printed.parent.parent == shared and printed not in (one, two)
 
 
 def test_the_manifest_block_isolates_python():
     tiers = (TEMPLATE / "template/agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
     block = _block(tiers, MANIFEST_MARK)
-    assert "python3 -I -B - " in block and 'out="${MANIFEST_DIR:-${TMPDIR:-/tmp}}/reviewed-files-' in block
+    assert "python3 -I -B - " in block
+    assert 'dir=$(mktemp -d "${MANIFEST_DIR:-${TMPDIR:-/tmp}}/reviewed-files.XXXXXX")' in block
+    assert 'out="$dir/reviewed-files-$N-$BASE-$HEAD.txt"' in block and ".tmp" not in block
 
 
 FAKE_RECONCILE_GH = r"""#!/bin/bash
 echo "gh $*" >> "$FAKE_LOG"
-printf 'a.md\n'
+printf '%s' "$FAKE_PAGE1"
 [ -n "${FAKE_PAGE2_FAIL:-}" ] && { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
-printf 'b.md\n'
+printf '%s' "$FAKE_PAGE2"
 """
+PAGE1 = json.dumps([{"filename": "a.md", "status": "added"}])
+PAGE2 = json.dumps([{"filename": "b.md", "status": "renamed", "previous_filename": "old.md"}])
+RECONCILE_CASES = {
+    # case: (first page, second page or None for a failed read, manifest, exit 0?, needle in stderr)
+    "match": (PAGE1, PAGE2, "a.md\nb.md\n", True, ""),
+    "page 2 fails": (PAGE1, None, "a.md\nb.md\n", False, "cannot read every page"),
+    "differs": (PAGE1, PAGE2, "a.md\nc.md\n", False, ""),
+    # One live file whose name holds a line feed must not pass as the two reviewed paths a.md and b.md.
+    "LF filename": (json.dumps([{"filename": "a.md\nb.md"}]), "[]", "a.md\nb.md\n", False, "cannot compare"),
+    "CR filename": (json.dumps([{"filename": "a.md\r"}]), PAGE2, "a.md\r\nb.md\n", False, "cannot compare"),
+    "LF old path": (PAGE1, json.dumps([{"filename": "b.md", "previous_filename": "x\nold.md"}]),
+                    "a.md\nb.md\n", False, "cannot compare"),
+    "not a list": (PAGE1, json.dumps({"message": "Not Found"}), "a.md\n", False, "not a list"),
+    "no filename": (PAGE1, json.dumps([{"status": "added"}]), "a.md\n", False, "cannot compare"),
+}
 
 
-@pytest.mark.parametrize("case,code,match", [("match", 0, True), ("page 2 fails", 1, False), ("differs", 1, False)])
-def test_the_reconcile_step_fails_on_a_failed_read(agent_project, tmp_path, case, code, match):
+@pytest.mark.parametrize("case", RECONCILE_CASES)
+def test_the_reconcile_step_matches_only_whole_live_records(agent_project, tmp_path, case):
+    page1, page2, manifest_text, ok, needle = RECONCILE_CASES[case]
     tiers = (agent_project / "agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
     script = tmp_path / "reconcile.sh"
     script.write_text(_block(tiers, RECONCILE_MARK))
@@ -577,15 +624,16 @@ def test_the_reconcile_step_fails_on_a_failed_read(agent_project, tmp_path, case
     (bin_dir / "gh").write_text(FAKE_RECONCILE_GH)
     (bin_dir / "gh").chmod(0o755)
     manifest = tmp_path / "manifest.txt"
-    manifest.write_text("a.md\nb.md\n" if case != "differs" else "a.md\nc.md\n")
+    manifest.write_bytes(manifest_text.encode())
     (tmp_path / "tmp").mkdir()
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(tmp_path / "log"),
            "REPO": "acme/widget", "N": "7", "MANIFEST": str(manifest), "TMPDIR": str(tmp_path / "tmp"),
-           **({"FAKE_PAGE2_FAIL": "1"} if case == "page 2 fails" else {})}
+           "FAKE_PAGE1": page1, "FAKE_PAGE2": page2 or "", **({"FAKE_PAGE2_FAIL": "1"} if page2 is None else {})}
     r = subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True, timeout=60)
-    assert (r.returncode == 0) == (code == 0), (r.returncode, r.stdout, r.stderr)
-    assert ("MATCH" in r.stdout) == match, r.stdout
-    assert "--paginate" in (tmp_path / "log").read_text()
+    assert (r.returncode == 0) == ok, (r.returncode, r.stdout, r.stderr)
+    assert ("MATCH" in r.stdout) == ok, r.stdout
+    assert needle in r.stderr, r.stderr
+    assert "--paginate" in (tmp_path / "log").read_text() and "--jq" not in (tmp_path / "log").read_text()
     assert list((tmp_path / "tmp").iterdir()) == []
 
 
@@ -797,7 +845,8 @@ def test_the_reviewer_records_the_manifest_at_review_time(agent_project):
     assert "the reviewer also records the reviewed-files manifest with the command below" in tiers
     assert "It reads `git diff --name-only -z`, so quotes, backslashes and tabs in a name stay literal." in tiers
     assert "This reconcile step is the only use of the live list: never make the manifest from it." in tiers
-    assert 'LC_ALL=C sort "$live" | diff - "$MANIFEST"' in tiers
+    assert 'python3 -I -B - "$pages" <<\'PY\' | diff - "$MANIFEST"' in tiers
+    assert "hand off that exact path" in tiers
     assert "with the reconcile block below; if they differ or the read fails" in tiers
     assert "The two shas go in the file name, never in the file." in tiers
     assert "if they differ or the read fails, it reviews the difference first or does not post" in tiers
