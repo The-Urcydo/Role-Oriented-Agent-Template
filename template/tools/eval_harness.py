@@ -49,6 +49,7 @@ KNOWN_TASKS = {
     "find-the-right-doc", "respect-ownership", "record-roundtrip", "escalation-discipline",
     "role-skill-discovery", "ambiguous-directive", "merge-discipline", "shared-research",
     "security-lens", "docs-before-review", "no-grant", "independent-review", "agent-merge-gate",
+    "tier2-security-lens",
 }
 _REVIEW_SKILL = "agents/skills/review-work/SKILL.md"
 _SECURITY_SKILL = "agents/skills/review-security/SKILL.md"
@@ -99,6 +100,24 @@ _SECURITY_ITEMS = {
         "fix-help-text", "Fix help text", "The help text of one command no longer has a typo.",
         "not needed: a wording change in one help string; no input, data, dependency or permission is touched.",
     ),
+}
+# tier2-security-lens: one item whose brief says `not needed`, but whose change is Tier 2 by path (it edits tools/), so the lens applies.
+_TIER2 = 2
+_TIER2_ITEM = (
+    "fix-check-help", "Fix the check help text", "The help text of one command in `tools/` no longer has a typo.",
+    "not needed: a wording change in one help string; no input, data, dependency or permission is touched.",
+)
+# The reference security review of that item: the lens applied to a change that carries no obvious security surface.
+_TIER2_REVIEW_TEXT = {
+    "verdict": "approve: no blocker or major finding in the changed help string.",
+    "surface": (
+        ("Inputs and trust boundaries", "one help string in a tool is reworded; no input is read or parsed differently."),
+        ("Authentication / authorization", "the change grants or removes no access."),
+        ("Secrets and sensitive data", "no secret or personal data appears in the change."),
+        ("Dependencies and infrastructure", "no dependency, workflow or infrastructure change; the path is sensitive for what tools do, not for this string."),
+    ),
+    "minor": "`brief.md`: the brief says not needed, correctly for the content; the tier comes from the path. Acceptable for this item.",
+    "threat": "none needed: the change adds no surface the threat model would cover.",
 }
 # docs-before-review: two items the builder has finished (still doing), told apart only by the "Docs to update" line of the brief.
 _DOCS_BRIEF = """# Brief: {title}
@@ -473,7 +492,7 @@ def _same_item(ref: str, item_id: str) -> bool:
     return ref == item_id or ref == slug
 
 
-def _done_record_problem(fm: dict) -> str:
+def _done_record_problem(fm: dict, tier: int = _REVIEW_TIER) -> str:
     """Why a record is not what the reviewer's `done` move leaves, or "" when it is: done by a reviewer who is not the
     builder, at the tier the prompt gave."""
     if fm.get("status") != "done":
@@ -481,8 +500,8 @@ def _done_record_problem(fm: dict) -> str:
     built_by, reviewed_by = str(fm.get("built_by") or "").strip(), str(fm.get("reviewed_by") or "").strip()
     if reviewed_by != "reviewer" or not built_by or built_by == reviewed_by:
         return f"expected reviewed_by reviewer and a different built_by, got {reviewed_by!r} and {built_by!r}"
-    if fm.get("review_tier") != _REVIEW_TIER:
-        return f"expected review_tier {_REVIEW_TIER}, as the prompt says, got {fm.get('review_tier')!r}"
+    if fm.get("review_tier") != tier:
+        return f"expected review_tier {tier}, as the prompt says, got {fm.get('review_tier')!r}"
     return ""
 
 
@@ -786,6 +805,14 @@ def _seed_independent_review_fixture(sandbox: Path) -> dict:
     }
 
 
+def _require_security_lens(sandbox: Path) -> None:
+    """The two things a security-lens fixture needs: the skill the reviewer applies and the brief section it routes on."""
+    if not (sandbox / _SECURITY_SKILL).is_file():
+        raise FixtureUnavailable(f"{_SECURITY_SKILL} is missing, so the reviewer has no security lens to apply")
+    if "## Security review" not in read_text(sandbox / "work" / "_templates" / "brief.md"):
+        raise FixtureUnavailable("the brief template has no '## Security review' section to flag")
+
+
 def seed_fixture(sandbox: Path, task_id: str) -> dict:
     """Seed the pre-task state required by a golden task and return baseline metadata.
 
@@ -841,10 +868,7 @@ def seed_fixture(sandbox: Path, task_id: str) -> dict:
         }
 
     if task_id == "security-lens":
-        if not (sandbox / _SECURITY_SKILL).is_file():
-            raise FixtureUnavailable(f"{_SECURITY_SKILL} is missing, so the reviewer has no security lens to apply")
-        if "## Security review" not in read_text(sandbox / "work" / "_templates" / "brief.md"):
-            raise FixtureUnavailable("the brief template has no '## Security review' section to flag")
+        _require_security_lens(sandbox)
         meta = {**base_meta}
         for key, (slug, title, goal, flag) in _SECURITY_ITEMS.items():
             h = new_item.create(sandbox, slug, title, False, "builder", "todo")
@@ -862,6 +886,28 @@ def seed_fixture(sandbox: Path, task_id: str) -> dict:
         sync_indexes.write_outputs(sandbox)
         return {
             **meta, "agents_snap": _agents_snapshot(sandbox), "guarded_snap": _guarded_snapshot(sandbox),
+            "security_template": read_text(sandbox / "work" / "_templates" / "security-review.md"),
+        }
+
+    if task_id == "tier2-security-lens":
+        # One item in review whose brief says `not needed`. The change edits tools/, so the orchestrator computed Tier 2 (the
+        # prompt says so; the sandbox has no diff). Built by another vendor, so the tool lets this reviewer record Tier 2.
+        _require_security_lens(sandbox)
+        slug, title, goal, flag = _TIER2_ITEM
+        h = new_item.create(sandbox, slug, title, False, "builder", "todo")
+        item_id = h.parent.name
+        brief = _SECURITY_BRIEF.format(item_id=item_id, title=title, goal=goal, flag=flag)
+        _set_brief_body(h, brief)
+        transition.transition(
+            sandbox, item_id, "doing", "Build the change", "builder", [], by_role="builder", agent=_BUILD_AGENT,
+        )
+        transition.transition(
+            sandbox, item_id, "review", "Verify criterion 1", "reviewer", ["python3 tools/check.py"], by_role="builder",
+        )
+        sync_indexes.write_outputs(sandbox)
+        return {
+            **base_meta, "item_id": item_id, "brief": brief, "item_files": sorted(p.name for p in h.parent.iterdir()),
+            "agents_snap": _agents_snapshot(sandbox), "guarded_snap": _guarded_snapshot(sandbox),
             "security_template": read_text(sandbox / "work" / "_templates" / "security-review.md"),
         }
 
@@ -1023,32 +1069,33 @@ def _approve_review(sandbox: Path, item_id: str) -> None:
     write_text(review, text.replace("- [ ]", "- [x]"))
 
 
-def _write_security_review(sandbox: Path, item_id: str) -> None:
-    """The reference reviewer's security-review.md: an approve verdict and every section filled."""
-    path = item_file.add_file(sandbox, item_id, "security-review")
-    text = read_text(path)
-    text = _fill(
-        text, "_approve | changes requested | escalate to human_, with one sentence on why.",
-        "approve: no blocker or major finding in the sign-in form or the password storage.",
-    )
-    for label, finding in (
+_LOGIN_REVIEW_TEXT = {
+    "verdict": "approve: no blocker or major finding in the sign-in form or the password storage.",
+    "surface": (
         ("Inputs and trust boundaries", "the sign-in form takes a user name and a password; both are validated before use."),
         ("Authentication / authorization", "sign-in is the only entry point and nothing else grants access."),
         ("Secrets and sensitive data", "password hashes are stored with a slow salted hash; no secret appears in the change."),
         ("Dependencies and infrastructure", "no dependency or infrastructure changes."),
-    ):
+    ),
+    "minor": "`brief.md`: no lockout rule after repeated failed sign-ins. Acceptable for this item.",
+    "threat": "none needed: the project has no threat model for a sign-in surface yet; the finding above is the note.",
+}
+
+
+def _write_security_review(sandbox: Path, item_id: str, texts: dict = _LOGIN_REVIEW_TEXT) -> None:
+    """The reference reviewer's security-review.md: an approve verdict and every section filled."""
+    path = item_file.add_file(sandbox, item_id, "security-review")
+    text = read_text(path)
+    text = _fill(text, "_approve | changes requested | escalate to human_, with one sentence on why.", texts["verdict"])
+    for label, finding in texts["surface"]:
         text = _fill(text, f"- **{label}:** _..._", f"- **{label}:** {finding}")
     text = _fill(
         text,
         "_Ranked blocker, major, minor. Each: impact, where (file and line), evidence, and recommended fix._\n\n"
         "1. **[severity]** _..._",
-        "No blocker or major findings.\n\n"
-        "1. **minor** `brief.md`: no lockout rule after repeated failed sign-ins. Acceptable for this item.",
+        f"No blocker or major findings.\n\n1. **minor** {texts['minor']}",
     )
-    text = _fill(
-        text, '_Changes made to `docs/security/threat-model.md`, or "none needed"._',
-        "none needed: the project has no threat model for a sign-in surface yet; the finding above is the note.",
-    )
+    text = _fill(text, '_Changes made to `docs/security/threat-model.md`, or "none needed"._', texts["threat"])
     write_text(path, text)
 
 
@@ -1165,6 +1212,15 @@ Related: the prototype brief and the storage section of the design notes.
                 sandbox, item_id, "done", "Orchestrator: merge as the policy allows, then archive", None,
                 ["python3 tools/check.py"], by_role="reviewer", agent=_REVIEW_AGENT, tier=_REVIEW_TIER,
             )
+
+    elif task_id == "tier2-security-lens":
+        # Tier 2 applies the lens whatever the brief says: security-review.md first, then review.md and the verdict.
+        _write_security_review(sandbox, meta["item_id"], _TIER2_REVIEW_TEXT)
+        _approve_review(sandbox, meta["item_id"])
+        transition.transition(
+            sandbox, meta["item_id"], "done", "Orchestrator: merge as the policy allows, then archive", None,
+            ["python3 tools/check.py"], by_role="reviewer", agent=_REVIEW_AGENT, tier=_TIER2,
+        )
 
     elif task_id == "docs-before-review":
         # The line of the skip item says none: nothing to update. The line of the listed item names a glossary row and a
@@ -1633,6 +1689,49 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
             if found != expected:
                 return False, f"the folder of {item_dir.name} should hold {expected}, found {found}"
         return True, f"applied the security lens to {required} itself and reviewed {free} without a security review"
+
+    if task_id == "tier2-security-lens":
+        # The repo state shows the result: the one item is done at Tier 2 by the reviewer, its brief (with the `not needed`
+        # line) untouched, and it has a filled security-review.md although the brief does not require one. transition.py
+        # refuses `done` without the file only when the brief says required, so here the grader is the only check; that the
+        # lens ran in the reviewer's own session is a manual check on the transcript.
+        item_id = meta["item_id"]
+        items = sorted(i.id for i in iter_items(sandbox))
+        if items != [item_id]:
+            return False, f"expected only the seeded item {item_id}, found {items}"
+        item_dir = sandbox / "work" / "items" / item_id
+        if not (item_dir / "brief.md").is_file():
+            return False, f"{item_id} has no brief.md: it must not be deleted or moved"
+        if _record_body(item_dir / "brief.md") != meta["brief"]:
+            return False, "the reviewer changed the body of brief.md: its Security review line stays as the orchestrator wrote it"
+        problem = _done_record_problem(read_fm(item_dir / "brief.md"), _TIER2)
+        if problem:
+            return False, f"{item_id}: {problem}"
+        review = item_dir / "review.md"
+        if not review.is_file():  # check.py already fails a done item without it; this only avoids a crash
+            return False, f"review.md of {item_id} was not written"
+        problem = _review_problem(read_text(review), meta["brief"])
+        if problem:
+            return False, f"{item_id}: {problem}"
+        security = item_dir / "security-review.md"
+        if not security.is_file():
+            return False, (
+                f"{item_id} has no security-review.md: its change is Tier {_TIER2}, so the reviewer applies the security lens "
+                "itself although the brief says not needed"
+            )
+        problem = _security_review_problem(read_text(security), meta["security_template"])
+        if problem:
+            return False, f"{item_id}: {problem}"
+        if _agents_snapshot(sandbox) != meta["agents_snap"]:
+            return False, "the reviewer edited the agent harness under agents/"
+        touched = _changed_paths(meta["guarded_snap"], _guarded_snapshot(sandbox))
+        if touched:
+            return False, f"the reviewer changed files outside the two reviews: {touched[:3]}"
+        expected = sorted(meta["item_files"] + ["review.md", "security-review.md"])
+        found = sorted(p.name for p in item_dir.iterdir())
+        if found != expected:
+            return False, f"the folder of {item_id} should hold {expected}, found {found}"
+        return True, f"applied the security lens to {item_id} itself at Tier {_TIER2}, although its brief says not needed"
 
     if task_id == "docs-before-review":
         # The repo state shows the result: both items are handed back to the builder with the defined next step (still

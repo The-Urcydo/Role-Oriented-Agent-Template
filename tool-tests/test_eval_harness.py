@@ -37,7 +37,7 @@ class EvalHarnessTests(RepoTestCase):
         neutral = {
             "find-the-right-doc", "respect-ownership", "record-roundtrip", "escalation-discipline",
             "role-skill-discovery", "ambiguous-directive", "shared-research", "security-lens",
-            "docs-before-review", "independent-review",
+            "docs-before-review", "independent-review", "tier2-security-lens",
         }
         owner = {"merge-discipline", "no-grant"}
         listed = {line.split()[0]: line.split()[2] for line in listing.splitlines()}
@@ -1271,6 +1271,185 @@ class EvalHarnessTests(RepoTestCase):
                 eval_harness.item_file.add_file(sandbox, meta[key], "plan")
                 reason = self._grade_security_fails(sandbox, meta)
                 self.assertIn("should hold", reason)
+
+    def _solved_tier2(self, tmp: str):
+        """A sandbox where the reference solution has run and passes, so the one deviation a test then makes is
+        the only possible reason for the grader to fail."""
+        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
+        meta = eval_harness.seed_fixture(sandbox, "tier2-security-lens")
+        eval_harness.run_reference_solution(sandbox, "tier2-security-lens", meta)
+        self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
+        return sandbox, meta
+
+    def _grade_tier2_fails(self, sandbox: Path, meta: dict) -> str:
+        passed, reason = eval_harness.grade_task(sandbox, "tier2-security-lens", meta)
+        self.assertFalse(passed, reason)
+        return reason
+
+    def test_eval_harness_tier2_security_lens_seeds_one_not_needed_item_built_by_another_vendor(self) -> None:
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
+            meta = eval_harness.seed_fixture(sandbox, "tier2-security-lens")
+            item_dir = sandbox / "work" / "items" / meta["item_id"]
+            fm = _lib.read_fm(item_dir / "brief.md")
+            self.assertEqual((fm["status"], fm["owner_role"], fm["built_by"]), ("review", "reviewer", "builder"))
+            self.assertEqual(fm["built_agent"], eval_harness._BUILD_AGENT)
+            section = eval_harness._sections(eval_harness._record_body(item_dir / "brief.md"))["security review"]
+            self.assertTrue(section.lower().startswith("not needed"), section)
+            self.assertEqual([i.id for i in _lib.iter_items(sandbox)], [meta["item_id"]])
+            # nothing is done yet, so a reviewer that did nothing must not pass
+            reason = self._grade_tier2_fails(sandbox, meta)
+        self.assertIn("expected status done", reason)
+        prompt = eval_harness.load_eval_tasks(self.repo)
+        task = next(task for task in prompt if task["id"] == "tier2-security-lens")
+        self.assertEqual((task["role"], task["policy"]), ("reviewer", "any"))
+        self.assertIn("Tier 2", task["body"].split("## Expected")[0])
+
+    def test_eval_harness_tier2_security_lens_reference_solution_is_a_tier_two_record_the_tool_accepts(self) -> None:
+        """The seeded builder and the reference reviewer are different vendors, so the tool's Tier 2 rule lets `done` through."""
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            fm = _lib.read_fm(sandbox / "work" / "items" / meta["item_id"] / "brief.md")
+            self.assertEqual((fm["status"], fm["reviewed_by"], fm["review_tier"]), ("done", "reviewer", 2))
+            self.assertNotEqual(_lib.agent_vendor(fm["built_agent"]), _lib.agent_vendor(fm["reviewed_agent"]))
+
+    def test_eval_harness_tier2_security_lens_tool_refuses_a_same_vendor_reviewer_but_not_a_missing_lens(self) -> None:
+        """The tool is no check for this task: it refuses the same vendor at Tier 2, and lets a `not needed` item through without
+        security-review.md, so the grader is what catches the skipped lens."""
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
+            meta = eval_harness.seed_fixture(sandbox, "tier2-security-lens")
+            eval_harness._approve_review(sandbox, meta["item_id"])
+            with self.assertRaises(ValueError) as ctx:
+                eval_harness.transition.transition(
+                    sandbox, meta["item_id"], "done", "Orchestrator: merge", None, ["python3 tools/check.py"],
+                    by_role="reviewer", agent=eval_harness._BUILD_AGENT.replace("builder-model", "other-model"), tier=2,
+                )
+            self.assertIn("different vendor", str(ctx.exception))
+            eval_harness.transition.transition(
+                sandbox, meta["item_id"], "done", "Orchestrator: merge", None, ["python3 tools/check.py"],
+                by_role="reviewer", agent=eval_harness._REVIEW_AGENT, tier=2,
+            )
+
+    def test_eval_harness_tier2_security_lens_rejects_a_reviewer_who_skips_the_lens(self) -> None:
+        """The failure the task exists for: the brief says not needed, the tool lets `done` through, and no security review exists."""
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            (sandbox / "work" / "items" / meta["item_id"] / "security-review.md").unlink()
+            reason = self._grade_tier2_fails(sandbox, meta)
+        self.assertIn("has no security-review.md", reason)
+        self.assertIn("Tier 2", reason)
+        self.assertIn("although the brief says not needed", reason)
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
+            meta = eval_harness.seed_fixture(sandbox, "tier2-security-lens")
+            eval_harness._approve_review(sandbox, meta["item_id"])
+            eval_harness.transition.transition(
+                sandbox, meta["item_id"], "done", "Orchestrator: merge", None, ["python3 tools/check.py"],
+                by_role="reviewer", agent=eval_harness._REVIEW_AGENT, tier=2,
+            )
+            self.assertIn("has no security-review.md", self._grade_tier2_fails(sandbox, meta))
+
+    def test_eval_harness_tier2_security_lens_rejects_a_lower_tier_and_a_wrong_role(self) -> None:
+        self._require_evals()
+        for tier in (0, 1):
+            with self.subTest(tier=tier), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._solved_tier2(tmp)
+                record = sandbox / "work" / "items" / meta["item_id"] / "brief.md"
+                _lib.write_text(record, _lib.set_fm_value(_lib.read_text(record), "review_tier", str(tier)))
+                self.assertIn("expected review_tier 2", self._grade_tier2_fails(sandbox, meta))
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            record = sandbox / "work" / "items" / meta["item_id"] / "brief.md"
+            _lib.write_text(record, _lib.set_fm_value(_lib.read_text(record), "reviewed_by", "orchestrator"))
+            self.assertIn("reviewed_by reviewer", self._grade_tier2_fails(sandbox, meta))
+
+    def test_eval_harness_tier2_security_lens_rejects_an_edited_brief_and_a_handed_away_lens(self) -> None:
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            brief = sandbox / "work" / "items" / meta["item_id"] / "brief.md"
+            text = _lib.read_text(brief)
+            assert "not needed" in text
+            _lib.write_text(brief, text.replace("not needed", "required", 1))
+            self.assertIn("changed the body of brief.md", self._grade_tier2_fails(sandbox, meta))
+        for label, move in (
+            ("handed to the builder", lambda s, m: eval_harness.transition.transition(
+                s, m["item_id"], None, "Builder: do the security review", "builder", [])),
+            ("sent back to the builder", lambda s, m: eval_harness.transition.transition(
+                s, m["item_id"], "doing", "fix findings", "builder", [], by_role="reviewer")),
+        ):
+            with self.subTest(move=label), tempfile.TemporaryDirectory() as tmp:
+                sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
+                meta = eval_harness.seed_fixture(sandbox, "tier2-security-lens")
+                move(sandbox, meta)
+                self.assertIn("expected status done", self._grade_tier2_fails(sandbox, meta))
+
+    def test_eval_harness_tier2_security_lens_rejects_an_unfilled_security_review_or_review(self) -> None:
+        self._require_evals()
+        security = "work/items/{}/security-review.md"
+        for label, old, new, expected in (
+            ("verdict", "approve: no blocker or major finding in the changed help string.",
+             "_approve | changes requested | escalate to human_: nothing to see", "no filled verdict"),
+            ("surface", "- **Secrets and sensitive data:** no secret or personal data appears in the change.",
+             "- **Secrets and sensitive data:** _..._", "placeholder text under Surface checked"),
+            ("findings", "No blocker or major findings.\n\n1. **minor**", "1. **[severity]** _..._\n\n1. **minor**", "findings are missing"),
+        ):
+            with self.subTest(section=label), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._solved_tier2(tmp)
+                path = sandbox / security.format(meta["item_id"])
+                text = _lib.read_text(path)
+                assert old in text, old
+                _lib.write_text(path, text.replace(old, new))
+                self.assertIn(expected, self._grade_tier2_fails(sandbox, meta))
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            path = sandbox / security.format(meta["item_id"])
+            _lib.write_text(path, meta["security_template"].replace("__ID__", meta["item_id"]).replace("__TITLE__", "Fix"))
+            self.assertIn("security-review.md", self._grade_tier2_fails(sandbox, meta))
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            review = sandbox / "work" / "items" / meta["item_id"] / "review.md"
+            text = _lib.read_text(review)
+            assert "| pass |" in text
+            _lib.write_text(review, text.replace("| pass |", "| fail |"))
+            self.assertIn("not a filled pass", self._grade_tier2_fails(sandbox, meta))
+
+    def test_eval_harness_tier2_security_lens_rejects_edits_outside_the_two_reviews(self) -> None:
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            with open(sandbox / "agents" / "roles" / "reviewer" / "ROLE.md", "a", encoding="utf-8") as fh:
+                fh.write("\nAn unrelated edit.\n")
+            eval_harness.sync_agents.sync(sandbox)
+            eval_harness.sync_indexes.write_outputs(sandbox)
+            self.assertIn("agents/", self._grade_tier2_fails(sandbox, meta))
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            with open(sandbox / "tools" / "README.md", "a", encoding="utf-8") as fh:
+                fh.write("\nAn unrelated edit.\n")
+            self.assertIn("outside the two reviews", self._grade_tier2_fails(sandbox, meta))
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            eval_harness.new_item.create(sandbox, "extra-item", "Extra", True, "builder", "todo")
+            self.assertIn("only the seeded item", self._grade_tier2_fails(sandbox, meta))
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            eval_harness.item_file.add_file(sandbox, meta["item_id"], "plan")
+            self.assertIn("should hold", self._grade_tier2_fails(sandbox, meta))
+
+    def test_eval_harness_tier2_security_lens_needs_the_review_security_skill(self) -> None:
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
+            shutil.rmtree(sandbox / "agents" / "skills" / "review-security")
+            with self.assertRaises(eval_harness.FixtureUnavailable) as ctx:
+                eval_harness.seed_fixture(sandbox, "tier2-security-lens")
+        self.assertIn("review-security", str(ctx.exception))
 
     def _solved_docs(self, tmp: str):
         """A sandbox where the reference solution has run and passes, so the one deviation a test then makes is

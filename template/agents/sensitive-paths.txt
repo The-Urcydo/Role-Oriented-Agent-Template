@@ -19,6 +19,9 @@ agents/
 tools/
 .copier-answers.yml
 justfile
+# Memory facts and ADRs: every session reads memory/, and an accepted ADR binds every agent, so an edit to either changes how agents behave:
+memory/
+docs/decisions/
 # Dependency manifests and lockfiles, at the root and in any folder:
 pyproject.toml
 **/pyproject.toml
