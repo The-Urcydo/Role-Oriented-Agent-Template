@@ -44,8 +44,8 @@ Can a generated project have a merge guard as a tool, without this record decidi
 
 ## Decision outcome
 
-Chosen option: "Ship a Python guard with the `github` module", because it gives a generated project the
-a machine gate modelled on this repository's, with one tier implementation and no new dependency beyond `gh`.
+Chosen option: "Ship a Python guard with the `github` module", because it gives a generated project a
+machine gate modelled on this repository's, with one tier implementation and no new dependency beyond `gh`.
 
 The owner confirmed four decisions on 2026-12-02 for the guard proposed in pull request #45, numbered there
 as below. This record takes decisions 1, 2 and 4 and defers decision 3:
@@ -168,11 +168,12 @@ every other call, so tests can prove which commit it read.
 
 ### What this record supersedes
 
-It supersedes only the sentence of ADR 0019 that says a generated project does not get the guard (its
-orchestrator follows the skill, and the ruleset is the only machine check). The merge policy question, its
+It supersedes only the sentence of ADR 0019 that says a generated project does not get the guard, and with it
+the description of the ruleset as the only machine check available to a project. The merge policy question, its
 default, the ruleset and the rest of ADR 0019 stand, as does its statement that the orchestrator follows the
-skill: nothing here tells an agent to use the guard. The accepted body of ADR 0019 is not edited; the
-decision index notes the supersession.
+skill: nothing here tells an agent to use the guard. The ruleset remains the enforced gate; the guard is a
+further check a project may run, which no instruction requires and no ruleset enforces. The accepted body of
+ADR 0019 is not edited; the decision index notes the supersession.
 
 ### Consequences
 

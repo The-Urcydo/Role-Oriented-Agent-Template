@@ -46,4 +46,4 @@ Record 0020 lets the advisor build or merge in small work and orchestrate medium
 builds-nothing and merges-nothing rule of 0018; the review rules stand.
 Record 0021 ships a Python merge guard tool to generated projects with the `github` module, and supersedes only the
 sentence of 0019 that says a generated project does not get the guard. It changes no instruction about how to
-merge, and this repository keeps its bash guard.
+merge, the ruleset stays the enforced gate, and this repository keeps its bash guard.

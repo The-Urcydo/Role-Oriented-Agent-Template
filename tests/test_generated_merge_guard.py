@@ -138,15 +138,34 @@ def test_the_commands_row_says_what_the_guard_checks_and_what_it_does_not_grant(
     assert "a change of default during the run is not detected" in row and "when that branch is not `main`" in row
 
 
-def test_the_commands_page_introduction_defers_to_each_commands_own_exit_codes(agent_project, owner_project):
+def test_the_commands_page_introduction_claims_only_what_every_command_does(agent_project, owner_project):
     for project in (agent_project, owner_project):
         text = (project / "docs/dev/reference/commands.md").read_text(encoding="utf-8")
         intro = next(line for line in text.splitlines() if line.startswith("Run `python3 tools/<name>.py`"))
         assert "unless the command's own row gives another invocation" in intro
-        assert "Unless a command's own row documents its exit codes" in intro and "that row decides" in intro
-        assert "exit 2 means a usage error" not in intro
+        assert ("Exit 0 means success; any other exit means the command failed or refused, and its message says why. "
+                "Where a row documents its exit codes, that row gives their meaning.") in intro
+        for claim in ("exit 2 a usage error", "exit 2 means a usage error", "exit 1 a failed check",
+                      "a command-specific condition", "that row decides"):
+            assert claim not in intro, claim
         row = next(line for line in text.splitlines() if "`merge_guarded.py" in line)
         assert "python3 -I -B tools/merge_guarded.py" in row and "2 refused, nothing merged" in row
+
+
+def test_a_command_that_refuses_exits_non_zero_with_a_message_as_the_commands_page_says(agent_project, tmp_path):
+    """The intro promises only: exit 0 is success, any other exit is a failure or a refusal and says why. Several
+    commands refuse with exit 2 (not 1) and `item_file.py` refuses to overwrite: run that refusal for real."""
+    project = shutil.copytree(agent_project, tmp_path / "p")
+    made = py(project, "tools/new_item.py", "refusal", "probe")
+    assert made.returncode == 0, made.stderr
+    item = "refusal-probe"
+    first = py(project, "tools/item_file.py", item, "plan")
+    assert first.returncode == 0, first.stderr
+    second = py(project, "tools/item_file.py", item, "plan")
+    assert second.returncode not in (0, 1), "the refusal is exit 2, so the page must not promise exit 1"
+    assert second.returncode == 2 and "already exists" in second.stderr and second.stderr.startswith("error:")
+    usage = py(project, "tools/new_item.py", "--no-such-flag")
+    assert usage.returncode == 2 and "error" in usage.stderr
 
 
 def test_the_tools_readme_row_stands_alone(agent_project):
@@ -170,6 +189,8 @@ def test_adr_0021_states_what_the_guard_does_and_does_not_do():
     assert "(also when GitHub answers `merged: false`)" in adr and "After 3 the caller reads the pull request" in adr
     assert "3. **Deferred, not decided here: required under `agent`, optional under `owner`.**" in adr
     assert "4. **This repository keeps its bash guard**" in adr
+    assert "the description of the ruleset as the only machine check available to a project" in adr
+    assert "The ruleset remains the enforced gate; the guard is a further check a project may run" in adr
 
 
 def test_the_guard_help_explains_unsupported_patterns_without_the_bash_guard(agent_project):
