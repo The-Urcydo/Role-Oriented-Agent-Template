@@ -10,6 +10,8 @@ python3 tools/review_tier.py --base <base> [--head <ref>] [--json]
 
 The tool reads `git diff --numstat` and `git diff --name-status` of `<base>...<head>` (default `origin/main` and `HEAD`) and prints the tier and its reasons. It exits 0 with a tier, or 2 when git or its arguments fail. It reads the project's list of sensitive paths from `.github/sensitive-paths.txt` when the repository has one, else from `agents/sensitive-paths.txt`; `--sensitive FILE` names another. A project without the tool computes the same thing by hand from the inputs below.
 
+Who runs it, and when: the builder, on its final diff, when it moves the item to `review` (the result goes into the item's evidence); the orchestrator in `orchestrate-work` step 5; the reviewer again on the head it reviews, recording the higher tier and never one above the review it performed: if a floor is above that review, it does not approve and reports that a higher-tier review is needed. The builder claims Tier 0 only when the tool prints it.
+
 ## What it computes
 
 - Changed lines: added plus deleted, from `git diff --numstat <base>...HEAD`. A binary file shows `-`: it counts as over the limit.

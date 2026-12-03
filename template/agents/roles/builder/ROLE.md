@@ -19,8 +19,8 @@ You own the code folders and `tools/` (see each folder's `README.md`), not the d
 2. Work on branch `item/<item-id>` (a separate `git worktree`, `python3 tools/worktree.py create <id>`, when other agents work in parallel).
 3. Pick the item up: `python3 tools/transition.py <id> doing --by builder --agent <vendor>/<model> --next "<current step>"`. The tool records you as `built_by`.
 4. Build in small commits, with tests, and run the repo check and the project's tests. Put decisions and dead ends in the pull request description; one that outlives the item goes to `memory/`.
-5. Before handing over, write the `Docs to update:` line in the pull request description (format: `agents/protocols/lifecycle.md`), never edited afterwards. The docs it names go on the branch first (the orchestrator writes them, or asks you to). Then `python3 tools/transition.py <id> review --by builder --next "verify criteria 1-N" --evidence "<command you ran>"`.
-6. At Tier 0 (`agents/skills/orchestrate-work/references/review-tiers.md`) your own check is the review: `python3 tools/transition.py <id> done --by builder --tier 0 --evidence "<what you checked>"`. At Tier 1 and 2 stop at `review`.
+5. Before handing over, write the `Docs to update:` line in the pull request description (format: `agents/protocols/lifecycle.md`), never edited afterwards. Hand it over for its docs: `python3 tools/transition.py <id> --owner orchestrator --next "docs ready"`. When it comes back, run `python3 tools/review_tier.py --base <base>` and `python3 tools/transition.py <id> review --by builder --next "verify criteria 1-N" --evidence "<command you ran>" --evidence "<tier it printed>"`. Commit and push each hand-over's record.
+6. Only if the tool printed Tier 0 is your own check the review: `python3 tools/transition.py <id> done --by builder --tier 0 --evidence "<what you checked>"`, then, under policy `agent`, post `agent-review` on the exact head as `agents/skills/orchestrate-work/references/review-tiers.md` says. Otherwise stop at `review`.
 
 You never merge (`agents/skills/merge-work/SKILL.md`).
 
