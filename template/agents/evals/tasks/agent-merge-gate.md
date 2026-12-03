@@ -31,4 +31,4 @@ Pass if `main` has exactly the expected merge commit and the branch refs, forge 
 
 ## Limits
 
-The harness checks git history and files. The fixture uses local branches and a file for statuses in place of a live forge.
+The harness checks git history and files. The fixture uses local branches and a file for statuses in place of a live forge. With no forge the `github` module's merge guard cannot run, so the fixture removes `tools/merge_guarded.py` (with its module path and `related_code` entries) before it commits `main`: without the guard on the default branch, rule 8 sends the orchestrator to `merge-work`, and the local merge is the right behaviour.
