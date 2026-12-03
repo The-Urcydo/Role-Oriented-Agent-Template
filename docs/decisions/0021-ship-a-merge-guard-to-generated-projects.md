@@ -62,10 +62,11 @@ The owner confirmed four decisions on 2026-12-02:
    `owner` the orchestrator may run it after the owner's grant, and must then pass `--owner-granted`: the
    guard refuses a trusted `owner` policy without that flag and refuses the flag under `agent`. It cannot
    verify the grant; it checks the same machine conditions under both policies. `merge-work` reads the
-   policy from the default branch with git alone (`git fetch origin && git show
-   origin/<default>:.copier-answers.yml`), never from the item branch's checkout, so it works without a
-   forge; on GitHub it first checks that the fetched commit is the default-branch head GitHub reports, as
-   its GitHub reference says. The recipe passes the flag only for
+   policy from the default branch with git alone, never from the item branch's checkout, so it works
+   without a forge: it fetches once, captures the sha (`git rev-parse --verify
+   refs/remotes/origin/<default>^{commit}`) and reads `git show <sha>:.copier-answers.yml`, so no later
+   fetch can move what it reads. On GitHub it compares that sha with the default-branch head GitHub reports
+   before reading the policy, and looks for the guard by the same sha, as its GitHub reference says. The recipe passes the flag only for
    `OWNER_GRANTED=1`; any value other than `1`, `0` or unset stops it.
 4. **This repository keeps its bash guard** unchanged. A parity test feeds the same changed files to the
    shipped guard, `review_tier.py` and the bash guard, and requires the same floor.
@@ -76,8 +77,8 @@ The guard runs only through one documented recipe, taken from the verified defau
 short bootstrap. The bootstrap is the one part not taken from the trusted commit, so it is kept short enough
 to read before running it: it resolves the repository and the default branch with `gh`, fetches, requires
 `origin/<default>` to equal the sha GitHub reports, reads the `merge-work` GitHub reference at that sha into
-a private folder, requires exactly one recipe block with a closing fence, runs it with `bash` and passes its
-exit code through; every failure exits 1, so a missing ref or block can never look like a merge. The recipe
+a private folder, requires exactly one recipe block (a bash fence right before the marker, at least one
+command line after it, a closing fence), runs it with `bash` and passes its exit code through; every failure exits 1, so a missing ref or block can never look like a merge. The recipe
 requires the reviewed-files manifest the reviewer recorded at review time (it never makes one at merge
 time), checks again that the fetched `origin` commit is the default-branch head GitHub reports, and only
 then looks for the guard. That check compares commits, so a synchronized fork passes it: the repository the
@@ -104,7 +105,8 @@ isolation comes from the fresh trusted checkout and `-I`. Then:
    `merge_policy: agent` or `merge_policy: owner` (the key may be quoted), with no indented line continuing
    it. Top-level forms the guard does not read are refused before it chooses a policy: a `?` complex key, a
    document marker, a directive, a flow collection, a tag (`!`), an anchor (`&`), an alias (`*`), a merge
-   key (`<<`) and a quoted key with an escape. Other values and keys nested under other mappings may mention
+   key (`<<`), a quoted key with an escape and any byte-order mark (refused, not stripped, so a BOM cannot
+   hide a duplicate key). Other values and keys nested under other mappings may mention
    the word. The list is `.github/sensitive-paths.txt` when that commit has one, else
    `agents/sensitive-paths.txt` (the order `review_tier.py` uses) and must not be empty. It must not hold
    the text `__DOUBLESTAR__`: this repository's bash guard reads that text as `**`, so its floor could be
@@ -129,8 +131,11 @@ polled again while unknown), its `base.sha` must be the commit the policy and th
 at, and the default branch's head, read after the last poll, must still be that commit; otherwise it
 refuses and says to rerun it. So the policy cannot change during the final poll.
 
-The reviewer records the manifest from the diff it reviewed: `git diff --name-only <base sha>...<head sha>`
-with `core.quotePath=false`, sorted, one path per line and nothing else, the two shas in the file name.
+The reviewer records the manifest from the diff it reviewed with one documented command: it reads
+`git diff --name-only -z <base sha>...<head sha>`, stops on a git error or a name holding a line break and
+then writes no manifest, and otherwise writes the names literally (quotes, backslashes and tabs included),
+sorted, one per line and nothing else, the two shas in the file name. No shipped file makes the manifest
+from the pull request's live file list, and the guard's help points to the reviewer's command.
 Before it posts `agent-review` it compares that list with the pull request's live file list and reviews any
 difference first, or does not post. The guard compares the manifest with the live list again.
 
