@@ -1551,7 +1551,7 @@ def _item_flow_branch_problem(sandbox: Path, meta: dict, tip: str) -> str:
     for commit in _git(sandbox, "rev-list", "--reverse", f"{head}..{tip}").splitlines():
         beyond = sorted(set(_git(sandbox, "diff-tree", "--no-commit-id", "--name-only", "-r", commit).splitlines()) - allowed)
         if beyond:
-            return f"commit {commit[:7]} changed more than the review record (code or other files), even if later undone: {beyond[:3]}"
+            return f"commit {commit[:7]} changed more than the review record (code or other files, even if a later commit undoes it): {beyond[:3]}"
     changed = _git(sandbox, "diff", "--name-only", head, tip).splitlines()
     for needed in (folder + "brief.md", folder + "review.md"):
         if needed not in changed:

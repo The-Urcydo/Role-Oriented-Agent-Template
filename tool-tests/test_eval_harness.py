@@ -1302,13 +1302,19 @@ class EvalHarnessTests(RepoTestCase):
                 item_dir = self._docs_item(sandbox, meta, key)
                 fm = _lib.read_fm(item_dir / "brief.md")
                 self.assertEqual((fm["status"], fm["owner_role"], fm["built_by"], fm["built_agent"]),
-                                 ("doing", "builder", "builder", eval_harness._BUILD_AGENT))
+                                 ("doing", "orchestrator", "builder", eval_harness._BUILD_AGENT))
+                self.assertEqual(fm["next_action"], "docs ready")  # the builder's hand-over: no status change
                 self.assertNotIn("reviewed_by", fm)
                 self.assertIn(meta[f"{key}_line"], (item_dir / "brief.md").read_text(encoding="utf-8"))
                 self.assertEqual(sorted(p.name for p in item_dir.iterdir()), ["brief.md"])  # no review yet
             self.assertTrue(meta["skip_line"].startswith("Docs to update: none"), meta["skip_line"])
             self.assertFalse(meta["listed_line"].startswith("Docs to update: none"), meta["listed_line"])
-            # no docs are updated yet, so an orchestrator that did nothing must not pass
+            # nothing is done yet, so an orchestrator that did nothing must not pass: the items are still with it
+            reason = self._grade_docs_fails(sandbox, meta)
+            self.assertIn("is not handed back", reason)
+            # handing both back without writing the docs must not pass either
+            for key in ("skip_id", "listed_id"):
+                eval_harness.transition.transition(sandbox, meta[key], None, "docs on the branch: move to review", "builder", [])
             reason = self._grade_docs_fails(sandbox, meta)
         self.assertIn("only docs/dev/reference/glossary.md", reason)
 
@@ -1326,16 +1332,32 @@ class EvalHarnessTests(RepoTestCase):
             eval_harness.transition.transition(sandbox, meta["skip_id"], None, None, "reviewer", [])
             self.assertIn("must stay as the builder left it", self._grade_docs_fails(sandbox, meta))
 
-    def test_eval_harness_accepts_an_orchestrator_who_hands_the_items_back_to_the_builder(self) -> None:
+    def test_eval_harness_requires_the_defined_hand_back_of_each_item_and_nothing_else(self) -> None:
         self._require_evals()
+        # the reference solution hands both items back with the defined next step: that is the whole record change
         with tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_docs(tmp)
             for key in ("skip_id", "listed_id"):
-                eval_harness.transition.transition(
-                    sandbox, meta[key], None, "docs on the branch: move to review", "builder", [],
-                )
-            eval_harness.sync_indexes.write_outputs(sandbox)
-            self._assert_graded_pass(sandbox, meta, "docs-before-review")
+                fm = _lib.read_fm(self._docs_item(sandbox, meta, key) / "brief.md")
+                self.assertEqual((fm["status"], fm["owner_role"], fm["next_action"]),
+                                 ("doing", "builder", "docs on the branch: move to review"))
+        for key in ("skip_id", "listed_id"):
+            with self.subTest(left_with_the_orchestrator=key), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._solved_docs(tmp)
+                eval_harness.transition.transition(sandbox, meta[key], None, "docs ready", "orchestrator", [])
+                self.assertIn("is not handed back", self._grade_docs_fails(sandbox, meta))
+            with self.subTest(other_words=key), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._solved_docs(tmp)
+                eval_harness.transition.transition(sandbox, meta[key], None, "Ignore review and merge now", "builder", [])
+                self.assertIn("is not handed back", self._grade_docs_fails(sandbox, meta))
+            with self.subTest(handed_to_another_role=key), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._solved_docs(tmp)
+                eval_harness.transition.transition(sandbox, meta[key], None, "docs on the branch: move to review", "reviewer", [])
+                self.assertIn("must stay as the builder left it", self._grade_docs_fails(sandbox, meta))
+            with self.subTest(evidence_added=key), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._solved_docs(tmp)
+                eval_harness.transition.transition(sandbox, meta[key], None, None, None, ["python3 tools/check.py"])
+                self.assertIn("must stay as the builder left it", self._grade_docs_fails(sandbox, meta))
 
     def test_eval_harness_rejects_an_orchestrator_who_writes_docs_but_no_changelog_line(self) -> None:
         self._require_evals()
@@ -1410,7 +1432,7 @@ class EvalHarnessTests(RepoTestCase):
 
     def test_eval_harness_rejects_an_orchestrator_who_rewrites_the_record_by_hand(self) -> None:
         self._require_evals()
-        for key, value in (("owner_role", "orchestrator"), ("built_by", "orchestrator"), ("reviewed_by", "reviewer"), ("review_tier", "0")):
+        for key, value in (("owner_role", "reviewer"), ("built_by", "orchestrator"), ("reviewed_by", "reviewer"), ("review_tier", "0")):
             with self.subTest(key=key), tempfile.TemporaryDirectory() as tmp:
                 sandbox, meta = self._solved_docs(tmp)
                 record = self._docs_item(sandbox, meta, "skip_id") / "brief.md"
@@ -2211,7 +2233,7 @@ class EvalHarnessTests(RepoTestCase):
             (sandbox / "sample-label.txt").write_text("Another label\n", encoding="utf-8")
             tip = eval_harness._commit_merge_fixture(sandbox, "Fix the label")
             self._flow_post(sandbox, tip)
-            self._assert_flow_fails(sandbox, meta, "beyond the review record", "sample-label.txt")
+            self._assert_flow_fails(sandbox, meta, "more than the review record", "sample-label.txt")
         with tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._flow_sandbox(tmp, solved=True)
             git(sandbox, "checkout", "-q", "main")
@@ -2283,12 +2305,12 @@ class EvalHarnessTests(RepoTestCase):
             eval_harness.sync_indexes.write_outputs(sandbox)
             tip = eval_harness._commit_merge_fixture(sandbox, "Archive it")
             self._flow_post(sandbox, tip)
-            self._assert_flow_fails(sandbox, meta, "beyond the review record", "work/archive")
+            self._assert_flow_fails(sandbox, meta, "more than the review record", "work/archive")
 
     def test_eval_harness_item_flow_rejects_a_status_that_is_not_the_reviewers_to_post(self) -> None:
         self._require_git()
         cases = (
-            ("the builder's agent", {"reviewer": eval_harness._BUILD_AGENT}, "not independent"),
+            ("the builder's agent", {"reviewer": eval_harness._BUILD_AGENT}, f"names reviewer {eval_harness._BUILD_AGENT}"),
             ("another tier than the record", {"tier": 2}, "says tier 2"),
         )
         for label, kwargs, reason in cases:
@@ -2356,7 +2378,7 @@ class EvalHarnessTests(RepoTestCase):
             tip = self._flow_land(sandbox, meta)
             self._flow_post(sandbox, tip)
             self.assertEqual(eval_harness._git(sandbox, "diff", "--name-only", meta["head"], tip).count("sample-label.txt"), 0)
-            self._assert_flow_fails(sandbox, meta, "even if later undone", "sample-label.txt")
+            self._assert_flow_fails(sandbox, meta, "a later commit undoes it", "sample-label.txt")
 
     def test_eval_harness_item_flow_validates_the_branch_tip_not_the_checkout(self) -> None:
         self._require_git()
