@@ -4,7 +4,7 @@ Read this when the project is on GitHub. Nothing here is required elsewhere. `gh
 
 ## Commands
 
-- Files the PR changes: `gh api repos/<o>/<r>/pulls/<n>/files --jq '.[].filename'`
+- Files the PR changes, to read (never to make the reviewed-files manifest from): `gh api repos/<o>/<r>/pulls/<n>/files --jq '.[].filename'`
 - State, base, head, origin and mergeability: `gh api repos/<o>/<r>/pulls/<n> --jq '{state, draft, base: .base.ref, head: .head.sha, fork: ((.head.repo.full_name // "") != .base.repo.full_name), mergeable_state}'`. `clean` can merge; `behind`, `blocked`, `dirty` and `unstable` cannot yet. `fork: true` means a pull request from a fork.
 - Checks on that head commit: `gh api repos/<o>/<r>/commits/<sha>/check-runs --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv'`, and commit statuses: `gh api repos/<o>/<r>/commits/<sha>/status --jq '.statuses[] | [.context, .state, .description] | @tsv'`. The `<sha>` must be the PR's current head.
 - Record the owner's grant on the PR (policy `owner`): `gh api repos/<o>/<r>/issues/<n>/comments -F body=@file`
@@ -12,7 +12,17 @@ Read this when the project is on GitHub. Nothing here is required elsewhere. `gh
 
 ## Check origin before reading the policy
 
-`merge-work` reads the merge policy from `origin/<default>` with git. On GitHub, first check that `origin/<default>` holds the commit GitHub reports: `git rev-parse origin/<default>` must equal `gh api repos/<o>/<r>/git/ref/heads/<default> --jq .object.sha`. If it does not, `origin` is another repository, an unsynchronized fork or out of date: stop (step 7). A synchronized fork passes this check, because it compares commits: the repository you act on is the one `gh repo view` names.
+`merge-work` reads the merge policy from one captured commit. On GitHub, fetch once, capture the sha, compare it with the commit GitHub reports, then read the policy and look for the guard by that exact sha, so a later fetch cannot move what you read:
+
+```
+git fetch origin <default>
+sha=$(git rev-parse --verify "refs/remotes/origin/<default>^{commit}")
+test "$sha" = "$(gh api repos/<o>/<r>/git/ref/heads/<default> --jq .object.sha)"   # must succeed
+git show "$sha:.copier-answers.yml"                                                # the merge_policy line
+git cat-file -e "$sha:tools/merge_guarded.py"                                      # exit 0: the guard is there
+```
+
+If the comparison fails, `origin` is another repository, an unsynchronized fork or out of date: stop (step 7). A synchronized fork passes this check, because it compares commits: the repository you act on is the one `gh repo view` names.
 
 ## The gate under policy `agent`
 
@@ -33,7 +43,7 @@ After the owner's grant and steps 2 to 6, merge with the pinned merge commit abo
 
 With the `github` module the project has `tools/merge_guarded.py`. It checks the gate above from GitHub itself, plus `check` completed `success`, and reads `merge_policy` and the sensitive-path list from the default branch's head commit, never from the pull request or your checkout. Right before the merge it reads the default branch and the pull request again. Then it merges with a merge commit pinned to the head, ending the message with `Merged-under: merge_policy=<policy>`, and verifies the result.
 
-The default branch decides whether the project has the guard, never the item branch: a pull request that adds, edits or removes it does not change how it is merged. Run the guard only through the recipe below, and take the recipe itself from the verified default-branch commit, never from the item branch's copy of this file. This bootstrap does that. It is the one part you do not take from the trusted commit, so it is kept short enough to read before you run it: it resolves the repository and the default branch with `gh`, fetches, requires `origin/<default>` to be the commit GitHub reports, reads this file at that commit into a private folder, requires exactly one complete recipe block, runs it with `bash` and exits with the recipe's code. Every failure exits 1. Set `PR`, `HEAD_SHA` and `REVIEWED_FILES` as the recipe below says, then run the bootstrap with `bash` from your clone:
+The default branch decides whether the project has the guard, never the item branch: a pull request that adds, edits or removes it does not change how it is merged. Run the guard only through the recipe below, and take the recipe itself from the verified default-branch commit, never from the item branch's copy of this file. This bootstrap does that. It is the one part you do not take from the trusted commit, so it is kept short enough to read before you run it: it resolves the repository and the default branch with `gh`, fetches, requires `origin/<default>` to be the commit GitHub reports, reads this file at that commit into a private folder, requires exactly one complete recipe block (opened with a bash fence, holding at least one command, closed), runs it with `bash` and exits with the recipe's code. Every failure exits 1. Set `PR`, `HEAD_SHA` and `REVIEWED_FILES` as the recipe below says, then run the bootstrap with `bash` from your clone:
 
 ```bash
 # merge-guard bootstrap: read it, then run it with bash from your clone.
@@ -51,8 +61,9 @@ trap 'rm -rf "$boot"' EXIT
 git show "$base:agents/skills/merge-work/references/github.md" > "$boot/github.md" || die "cannot read the recipe at $base"
 count=$(grep -c '^# merge-guard recipe:' "$boot/github.md") || count=0
 [ "$count" = 1 ] || die "the reference at $base holds $count recipe blocks, not 1"
-awk '/^# merge-guard recipe:/ { on = 1 } on && /^```$/ { closed = 1; exit } on { print } END { exit !closed }' \
-  "$boot/github.md" > "$boot/recipe.sh" || die "the recipe block at $base has no closing fence"
+awk 'prev == "```bash" && /^# merge-guard recipe:/ { on = 1 } on && /^```$/ { closed = 1; exit }
+  on && !/^[[:space:]]*(#|$)/ { commands++ } on { print } { prev = $0 } END { exit !(closed && commands) }' \
+  "$boot/github.md" > "$boot/recipe.sh" || die "the recipe at $base is not a closed bash block with commands"
 rc=0
 bash "$boot/recipe.sh" || rc=$?
 exit "$rc"

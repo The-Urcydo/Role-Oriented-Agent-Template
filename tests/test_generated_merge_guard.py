@@ -114,17 +114,25 @@ def test_merge_work_reads_the_policy_from_the_default_branch(agent_project):
     # A PR that flips `owner` to `agent` in its own checkout must not pick the grant-free route for itself.
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
     policy = skill.split("**Policy.**", 1)[1].split("\n", 1)[0]
-    assert ("Read it from the trusted default branch with git, never from the item branch's checkout: "
-            "`git fetch origin && git show origin/<default>:.copier-answers.yml`") in policy
+    assert "Read it from the trusted default branch with git, never from the item branch's checkout." in policy
+    assert "Fetch once and read by the captured sha, so the ref cannot move between check and read: `git fetch origin <default> && sha=$(git rev-parse --verify \"refs/remotes/origin/<default>^{commit}\") && git show \"$sha:.copier-answers.yml\"`" in policy
+    assert policy.count("git fetch") == 1 and "origin/<default>:" not in policy, "fetch once, read by the captured sha"
     assert "A pull request that changes the policy does not change how it is merged." in policy
     # Forge-neutral: git alone; the GitHub check lives in the GitHub reference and applies only on GitHub.
     assert "gh " not in policy.replace("through", "") and "gh api" not in policy, policy
-    assert ("On GitHub (the `github` module or a GitHub remote), first check that `origin/<default>` holds the commit "
-            "GitHub reports (`references/github.md`).") in policy
+    assert ("On GitHub (the `github` module or a GitHub remote), compare that sha with the commit GitHub reports "
+            "before you read (`references/github.md`).") in policy
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
     check = github.split("## Check origin before reading the policy", 1)[1].split("\n## ", 1)[0]
-    assert "`git rev-parse origin/<default>` must equal `gh api repos/<o>/<r>/git/ref/heads/<default> --jq .object.sha`" in check
+    steps = ["git fetch origin <default>", 'sha=$(git rev-parse --verify "refs/remotes/origin/<default>^{commit}")',
+             'test "$sha" = "$(gh api repos/<o>/<r>/git/ref/heads/<default> --jq .object.sha)"',
+             'git show "$sha:.copier-answers.yml"', 'git cat-file -e "$sha:tools/merge_guarded.py"']
+    at = [check.index(step) for step in steps]
+    assert at == sorted(at), "fetch, capture, compare, then read by that sha"
+    assert check.count("git fetch") == 1 and "origin/<default>:" not in check
     assert "A synchronized fork passes this check" in check
+    for rel in ("agents/skills/merge-work/SKILL.md", "agents/skills/merge-work/references/github.md"):
+        assert "git show origin/<default>:" not in (agent_project / rel).read_text(encoding="utf-8"), rel
 
 
 def test_every_instruction_points_to_the_one_recipe(agent_project):
@@ -303,7 +311,11 @@ def test_the_bootstrap_runs_the_real_recipe_and_keeps_its_exit_code(agent_projec
     ("missing ref", {"FAKE_SHOW_FAIL": "1"}, None, "cannot read the recipe"),
     ("no block", {}, "# Some page\nno recipe here\n", "holds 0 recipe blocks"),
     ("two blocks", {}, None, "holds 2 recipe blocks"),
-    ("no closing fence", {}, "# page\n```bash\n# merge-guard recipe: x\nexit 0\n", "has no closing fence"),
+    ("no closing fence", {}, "# page\n```bash\n# merge-guard recipe: x\nexit 0\n", "not a closed bash block"),
+    ("marker-only block", {}, "# page\n```bash\n# merge-guard recipe: x\n```\n", "not a closed bash block with commands"),
+    ("no opening fence", {}, "# page\n# merge-guard recipe: x\nexit 0\n```\n", "not a closed bash block"),
+    ("comments-only body", {}, "# page\n```bash\n# merge-guard recipe: x\n# a comment\n\n   # another\n```\n",
+     "not a closed bash block with commands"),
     ("mismatched sha", {"FAKE_ORIGIN_SHA": "9" * 40}, None, "but main on acme/widget is"),
     ("gh needs a login", {"FAKE_GH_EXIT": "4", "FAKE_GH_FAIL_ON": "nameWithOwner"}, None, "cannot read the repository"),
 ])
@@ -415,17 +427,123 @@ def test_the_recipe_tells_an_absent_guard_from_a_failed_lookup(agent_project, tm
     assert _guard_runs(calls) == []
 
 
+def test_the_recipe_exits_0_only_through_the_guard(agent_project):
+    # Every exit of the recipe is 1 (setup), 4 (no guard) or the guard's own code; rc starts at 0 right before the
+    # guard runs and changes only from the guard's status or the mapping to 3.
+    recipe = _recipe(agent_project)
+    code = [re.sub(r'(?<!exit )"[^"]*"', '""', line) for line in recipe.splitlines() if not line.lstrip().startswith("#")]
+    exits = sorted({token.rstrip(";'}") for line in code for token in re.findall(r"\bexit\s+(\S+)", line)})
+    assert exits == ['"$rc"', "1", "4"], exits
+    assignments = re.findall(r"\brc=\S+", recipe)
+    assert assignments == ["rc=0", "rc=$?", "rc=3"], assignments
+    lines = recipe.splitlines()
+    start = lines.index("rc=0")
+    assert "python3 -I -B tools/merge_guarded.py" in lines[start + 1] and lines[start + 1].endswith("|| rc=$?")
+    assert lines[-1] == 'exit "$rc"'
+
+
+def test_no_shipped_file_makes_the_manifest_from_the_live_list():
+    # The only allowed use of `/pulls/<n>/files` is the reviewer's reconcile step; it never writes the manifest.
+    bad = []
+    for path in sorted((TEMPLATE / "template").rglob("*")):
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        for line in text.splitlines():
+            if "/files" in line and "pulls/" in line and re.search(r">\s*\S*reviewed-files", line):
+                bad.append(f"{path.relative_to(TEMPLATE)}: {line.strip()[:120]}")
+    assert not bad, bad
+    guard_help = (TOOLS / "merge_guarded.py").read_text(encoding="utf-8").split('"""', 2)[1]
+    assert "pulls/" not in guard_help and "review-tiers.md" in guard_help
+
+
+MANIFEST_MARK = "# reviewed-files manifest:"
+ODD_NAMES = ['Print "Hello".md', "back\\slash.md", "tab\there.md", "docs/plain.md", "caf\u00e9.md"]
+
+
+def _git_repo(root: Path, names: list[str]) -> tuple[str, str]:
+    def git(*args):
+        r = subprocess.run(["git", "-C", str(root), "-c", "user.email=t@t", "-c", "user.name=t", *args],
+                           capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        return r.stdout.strip()
+    root.mkdir(parents=True)
+    git("init", "-q")
+    (root / "README.md").write_text("base\n")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    for name in names:
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("x\n")
+    git("add", "-A")
+    git("commit", "-qm", "head")
+    return base, git("rev-parse", "HEAD")
+
+
+def _run_manifest(project: Path, repo: Path, base: str, head: str):
+    tiers = (project / "agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
+    script = repo.parent / "manifest.sh"
+    script.write_text(_block(tiers, MANIFEST_MARK))
+    r = subprocess.run(["bash", str(script)], cwd=repo, capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "BASE": base, "HEAD": head, "N": "7"})
+    return r, repo / f"reviewed-files-7-{base}-{head}.txt"
+
+
+def test_the_documented_manifest_keeps_odd_names_literal_and_the_guard_accepts_it(tmp_path):
+    project = generate(tmp_path / "p", profile="full")
+    base, head = _git_repo(tmp_path / "repo", ODD_NAMES)
+    r, manifest = _run_manifest(project, tmp_path / "repo", base, head)
+    assert r.returncode == 0, r.stderr
+    assert manifest.read_bytes().decode("utf-8").splitlines() == sorted(ODD_NAMES, key=lambda n: n.encode())
+    # Feed the manifest to the shipped guard with a fake GitHub that lists the same literal names.
+    (project / "tools/tests").mkdir()
+    shutil.copyfile(SHIPPED_TESTS, project / "tools/tests" / SHIPPED_TESTS.name)
+    probe = (
+        "import io, json, sys\n"
+        "sys.path.insert(0, 'tools/tests')\n"
+        "import test_merge_guarded as t\n"
+        "names = json.loads(sys.argv[1])\n"
+        "routes = t.scenario(files=[t.changed(n) for n in names])\n"
+        "err = io.StringIO()\n"
+        "knobs = {k: '1' for k in ('MERGEABLE_POLLS', 'MAIN_CI_POLLS', 'BRANCH_DELETE_POLLS')}\n"
+        "knobs.update({k: '0' for k in ('MERGEABLE_SLEEP', 'MAIN_CI_SLEEP', 'BRANCH_DELETE_SLEEP')})\n"
+        "code = t.Guard(gh=t.FakeGh(routes), sleep=lambda s: None, environ=knobs, out=io.StringIO(), err=err)"
+        ".run(['7', t.HEAD, sys.argv[2]])\n"
+        "print(code)\n"
+        "print(err.getvalue(), file=sys.stderr)\n"
+    )
+    r = py(project, "-c", probe, json.dumps(ODD_NAMES), str(manifest))
+    assert r.returncode == 0 and r.stdout.strip() == "0", r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("case", ["line break", "bad commit"])
+def test_the_documented_manifest_writes_nothing_on_failure(agent_project, tmp_path, case):
+    names = ["a\nb.md", "c.md"] if case == "line break" else ["c.md"]
+    base, head = _git_repo(tmp_path / "repo", names)
+    if case == "bad commit":
+        base = "f" * 40
+    r, manifest = _run_manifest(agent_project, tmp_path / "repo", base, head)
+    assert r.returncode != 0
+    assert not manifest.exists(), "a failed run must not leave a manifest"
+
+
 def test_the_reviewer_records_the_manifest_at_review_time(agent_project):
     tiers = (agent_project / "agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
-    assert "the reviewer also records the reviewed-files manifest: the paths of the diff it reviewed" in tiers
-    assert ("`git -c core.quotePath=false diff --name-only <base sha>...<head sha> | sort > "
-            "reviewed-files-<n>-<base sha>-<head sha>.txt`") in tiers
+    assert "the reviewer also records the reviewed-files manifest with the command below" in tiers
+    assert "It reads `git diff --name-only -z`, so quotes, backslashes and tabs in a name stay literal." in tiers
+    assert "This reconcile step is the only use of the live list: never make the manifest from it." in tiers
+    assert "| LC_ALL=C sort | diff - <the manifest>" in tiers
     assert "The two shas go in the file name, never in the file." in tiers
     assert "if they differ, it reviews the difference first or does not post" in tiers
     assert "nobody makes it at merge time" in tiers
     review = (agent_project / "agents/skills/review-work/SKILL.md").read_text(encoding="utf-8")
-    assert ("also record the reviewed-files manifest from the diff you reviewed, reconcile it with the live file list, "
-            "and name it in your handoff") in review
+    assert ("also record the reviewed-files manifest from the diff you reviewed with the command in "
+            "`orchestrate-work`'s `references/review-tiers.md` (never from the live file list)") in review
 
 
 def test_the_docs_separate_the_local_floor_from_the_enforced_one(agent_project):
@@ -481,7 +599,7 @@ def test_a_project_without_the_github_module_has_no_guard(tmp_path, answers):
     # Without the github module merge-work still reads the policy with git alone.
     skill = (project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
     policy = skill.split("**Policy.**", 1)[1].split("\n", 1)[0]
-    assert "`git fetch origin && git show origin/<default>:.copier-answers.yml`" in policy
+    assert "Fetch once and read by the captured sha, so the ref cannot move between check and read: `git fetch origin <default> && sha=$(git rev-parse --verify \"refs/remotes/origin/<default>^{commit}\") && git show \"$sha:.copier-answers.yml\"`" in policy
     assert "gh api" not in policy and "gh repo" not in policy
     answers = (project / ".copier-answers.yml").read_text(encoding="utf-8")
     assert f"merge_policy: {answers.split('merge_policy: ', 1)[1].split()[0]}" in answers

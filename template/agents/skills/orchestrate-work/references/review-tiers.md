@@ -36,7 +36,20 @@ gh api repos/<owner>/<repo>/statuses/<HEAD_SHA> -f state=success -f context=agen
 ```
 
 - Only the one who did the review posts it, and names its own vendor and model. You never post it for a reviewer.
-- When it posts the status, the reviewer also records the reviewed-files manifest: the paths of the diff it reviewed, from the same commits, sorted, one per line, nothing else in the file: `git -c core.quotePath=false diff --name-only <base sha>...<head sha> | sort > reviewed-files-<n>-<base sha>-<head sha>.txt`, saved outside the checkout. The two shas go in the file name, never in the file. Before it posts, it compares the manifest with the live list (`gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[].filename' | sort | diff - <manifest>`); if they differ, it reviews the difference first or does not post. Its handoff names the file and its path. The merge guard compares it with the live list again; nobody makes it at merge time.
+- When it posts the status, the reviewer also records the reviewed-files manifest with the command below: the paths of the diff it reviewed, from the same commits, literally, sorted, one per line, nothing else in the file. The two shas go in the file name, never in the file. Before it posts, it compares the manifest with the live list (`gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[].filename' | LC_ALL=C sort | diff - <the manifest>`); if they differ, it reviews the difference first or does not post. This reconcile step is the only use of the live list: never make the manifest from it. Its handoff names the file and its path. The merge guard compares it with the live list again; nobody makes it at merge time.
 - For a blocking finding the reviewer posts `state=failure` or posts nothing.
 - The status is the pull request's record. The work item keeps its own: the `done` move writes `review_tier`, `reviewed_by` and `reviewed_agent` into the item's front matter (`agents/protocols/lifecycle.md`), and the tool refuses a tier-1 or tier-2 `done` by the role that built the item, and (when both agents are recorded) the same agent at tier 1 and the same vendor at tier 2. Like the status, the record is self-declared: an audit aid, not proof of identity.
 - A push to the branch makes the status stale. Recompute the tier on the new diff, have the delta re-reviewed and have the status posted again on the new head.
+
+The reviewed-files manifest: run this in your checkout with `BASE` and `HEAD` set to the two shas you reviewed and `N` to the pull request number. It reads `git diff --name-only -z`, so quotes, backslashes and tabs in a name stay literal. It stops on a git error and on a name holding a line break, which no manifest can list, and then writes no manifest:
+
+```bash
+# reviewed-files manifest: set BASE, HEAD and N first.
+python3 - "$BASE...$HEAD" > "reviewed-files-$N-$BASE-$HEAD.tmp" <<'PY' && mv "reviewed-files-$N-$BASE-$HEAD.tmp" "reviewed-files-$N-$BASE-$HEAD.txt"
+import subprocess, sys
+names = subprocess.run(["git", "diff", "--name-only", "-z", sys.argv[1]], check=True, capture_output=True).stdout.split(b"\0")[:-1]
+if any(b"\n" in name or b"\r" in name for name in names):
+    sys.exit("a changed path holds a line break, so no manifest can list it")
+sys.stdout.buffer.write(b"".join(name + b"\n" for name in sorted(names)))
+PY
+```
