@@ -678,6 +678,9 @@ REFUSED_LISTS = {
     "next line": GENERATED_SENSITIVE + "a\x85b/\n",
     "byte-order mark": "\ufeff" + GENERATED_SENSITIVE,
     "reserved placeholder": GENERATED_SENSITIVE + PLACEHOLDER_PATTERNS,
+    "a lone star": "*\n",
+    "a star among others": GENERATED_SENSITIVE + "*\n",
+    "a double star": "docs/\n**\n",
 }
 
 
@@ -769,3 +772,32 @@ def test_a_no_break_space_would_lower_the_floor_below_the_bash_guard(tmp_path):
                               statuses=[agent_review(description="tier=2 reviewer=anthropic/claude-opus-4.5")])
     result = run_guard(tmp_path, scenario, files=(path,))
     assert result.code == 0 and "tier floor: 2 (" in result.out, result.out + result.err
+
+
+def test_a_star_list_would_lower_the_floor_below_the_bash_guard(tmp_path):
+    # Why a pattern that matches "" is refused: the bash guard tests a missing old path as "", and `*` matches it.
+    files, patterns = [changed_file("docs/note.md", 1)], "*\n"
+    tool = _load_review_tier()
+    assert tool.compute_tier([tool.Change("M", "docs/note.md", None, 1, 0)], tool.parse_patterns(patterns))["tier"] == 0
+    scenario = build_scenario(files=("docs/note.md",), file_objects=files, sensitive_paths=patterns,
+                              statuses=[agent_review(description="tier=2 reviewer=anthropic/claude-opus-4.5")])
+    result = run_guard(tmp_path, scenario, files=("docs/note.md",))
+    assert result.code == 0 and "tier floor: 2 (" in result.out, result.out + result.err
+
+
+EMPTY_SHAPES = ["*", "**", "***", "**/", "*/", "**/*", "*.md", "docs/", "docs/*", "a", "[x]", "?", "*?", "+*"]
+
+
+@pytest.mark.parametrize("pattern", EMPTY_SHAPES)
+def test_the_bash_guard_matches_the_empty_path_exactly_when_python_does(tmp_path, pattern):
+    # The bash guard tests every file's missing old path as "". If it matched "" for a pattern review_tier does not,
+    # the shipped guard would have to refuse that shape too; this pins that no such shape exists in the corpus.
+    tool = _load_review_tier()
+    path = "zz/q.md"
+    expected = 2 if tool.matches(pattern, path) or tool.matches(pattern, "") else 0
+    files = [changed_file(path, 1)]
+    scenario = build_scenario(files=(path,), file_objects=files, sensitive_paths=pattern + "\n",
+                              statuses=[agent_review(description="tier=2 reviewer=anthropic/claude-opus-4.5")])
+    result = run_guard(tmp_path, scenario, files=(path,))
+    assert result.code == 0, result.err
+    assert f"tier floor: {expected} (" in result.out, (pattern, result.out)

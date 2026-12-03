@@ -17,7 +17,8 @@ checkout and `-I`.
 The files file is the reviewer's manifest: the paths of the diff it reviewed, recorded at review time with the
 command in `agents/skills/orchestrate-work/references/review-tiers.md`, one per line. Never make it from the pull
 request's live file list: the guard compares that list with the manifest, so a list made from it proves nothing.
-A file name with a newline or carriage return cannot be written that way, so the guard refuses it.
+A current filename (the new path of a rename) with a newline or carriage return cannot be written that way,
+so the guard refuses it; it refuses a previous filename with one too, which no reader matches the same way.
 
 Before it reads the PR, it needs: the repository and its default branch from `gh repo view` (never from the
 PR); a default branch named `main`, the branch `.github/workflows/check.yml` runs push CI on
@@ -36,7 +37,8 @@ settings hide it; and the source consistency check above. Then, in order (each r
      `__DOUBLESTAR__` is not supported (write `**` to cross directories, or rename the path), and a line holding
      whitespace other than spaces and tabs (a no-break space, a vertical tab, a form feed, a carriage return
      inside a line; a CR that ends a line or the file is fine), or a byte-order mark, is refused: retype the
-     line with plain spaces. Under `owner`,
+     line with plain spaces. A pattern that matches the empty path (`*`, `**` and the like) is refused too:
+     a file without an old path would be judged differently by different readers. Under `owner`,
      `--owner-granted` must be given; under `agent` it must not;
   5. the latest run of every check on the head is completed success, neutral or skipped, and the required
      check `check` from GitHub Actions is completed success;
@@ -86,7 +88,7 @@ from urllib.parse import quote
 # Under `python3 -I` the script's folder is not on sys.path: put it first, from this file, so the guard imports its
 # own review_tier.py and _lib.py and nothing that PYTHONPATH or the current directory offers.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from review_tier import DEFAULT_SENSITIVE, Change, compute_tier, parse_patterns  # noqa: E402
+from review_tier import DEFAULT_SENSITIVE, Change, compute_tier, matches, parse_patterns  # noqa: E402
 
 # The required check. It is the job id in `.github/workflows/check.yml` and the first status context in
 # `.github/rulesets/protect-default-branch.json`; rename all three together.
@@ -173,6 +175,8 @@ def json_values(text: str) -> list:
 
 
 KEY_LINE = re.compile(r"""(["']?)merge_policy\1[ \t]*:""")
+# Characters a YAML loader reads as line breaks besides CR and LF: NEL, LINE SEPARATOR, PARAGRAPH SEPARATOR.
+YAML_ONLY_BREAKS = ("\x85", "\u2028", "\u2029")
 UNSUPPORTED_TOP_LEVEL = ("---", "...", "%", "{", "[", "!", "&", "*", "<<", "|", ">", "@", "`")
 
 
@@ -183,6 +187,10 @@ def parse_merge_policy(text: str) -> str:
     ValueError else."""
     if "\ufeff" in text:
         raise ValueError(f"{ANSWERS_FILE} holds a byte-order mark, which could hide a key: save it as plain UTF-8")
+    breaks = sorted({c for c in text if c in YAML_ONLY_BREAKS})
+    if breaks:
+        raise ValueError(f"{ANSWERS_FILE} holds {', '.join(f'U+{ord(c):04X}' for c in breaks)}, which YAML reads as a "
+                         "line break and this parser does not: save it with plain line ends")
     lines = re.split(r"\r\n|\r|\n", text)
     if any(line == "?" or line.startswith(("? ", "?\t")) for line in lines):
         raise ValueError(f"{ANSWERS_FILE} uses a complex key (`? `), which the guard does not read")
@@ -235,6 +243,10 @@ def sensitive_list_problem(sensitive_text: str) -> str | None:
     if ambiguous:
         return (f"pattern {', '.join(ambiguous)} holds the reserved text {AMBIGUOUS_TEXT}, which no pattern form "
                 "supports: write `**` to cross directories, or rename the path")
+    empty = [pattern for pattern in parse_patterns(sensitive_text) if matches(pattern, "")]
+    if empty:
+        return (f"pattern {', '.join(empty)} matches the empty path, so a file without an old path would be judged "
+                "differently by different readers: name the files or folders it should cover")
     return None
 
 
@@ -535,9 +547,10 @@ class Guard:
                     raise fail(f"cannot parse the PR files: {problem}")
                 files.append(item)
         names = [item["filename"] for item in files]
-        if any("\n" in name or "\r" in name for name in names):
-            raise refuse("a changed file name contains a newline or carriage return, "
-                         "so the file list cannot be compared line by line")
+        previous = [item.get("previous_filename") or "" for item in files]
+        if any("\n" in name or "\r" in name for name in names + previous):
+            raise refuse("a changed file name, or a renamed or copied file's old path, contains a newline or carriage "
+                         "return, so the file list cannot be compared line by line nor matched the same way everywhere")
         expected = reviewed.split("\n")
         if expected and expected[-1] == "":
             expected.pop()

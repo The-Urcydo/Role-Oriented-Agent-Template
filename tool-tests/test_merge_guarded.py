@@ -364,6 +364,12 @@ class FileListTests(GuardTestCase):
         for name in ("docs/a\nb.md", "docs/a\rb.md"):
             self.assertRefused(self.guard(scenario(files=[changed(name)]), reviewed=["x"]), "newline or carriage return")
 
+    def test_an_old_path_with_a_line_break_is_refused(self):
+        for previous in ("tools/a\nb.py", "x.py\n", "a\rb.md"):
+            with self.subTest(previous=previous):
+                self.assertRefused(self.guard(scenario(files=[changed("docs/new.md", 1, 0, "renamed", previous)])),
+                                   "old path, contains a newline or carriage return")
+
     def test_paginated_files_are_all_read(self):
         routes = scenario(files=[changed("a.md"), changed("b.md")])
         routes[f"{API}/pulls/7/files?per_page=100"] = [[[changed("a.md")], [changed("b.md")]]]
@@ -455,6 +461,13 @@ class TrustedSourceTests(GuardTestCase):
                      "merge_policy: agent\n*a : owner\n", "merge_policy: agent\n<<: *base\n", '"merge_policy: agent\n'):
             with self.subTest(text=text):
                 self.assertRefused(self.guard(scenario(trusted={ANS: text})), ".copier-answers.yml")
+
+    def test_yaml_only_line_breaks_are_refused(self):
+        for text in ("merge_policy: agent\ndescription: a\x85merge_policy: owner\n",
+                     "merge_policy: agent\ndescription: a\u2028merge_policy: owner\n",
+                     "description: a\u2029b\nmerge_policy: agent\n"):
+            with self.subTest(text=text):
+                self.assertRefused(self.guard(scenario(trusted={ANS: text})), "which YAML reads as a line break")
 
     def test_a_byte_order_mark_is_refused(self):
         # The parser refuses any BOM rather than strip one: a BOM before a key hides it from the key check.
@@ -565,6 +578,17 @@ class TrustedSourceTests(GuardTestCase):
         self.assertRefused(self.guard(routes), "below the computed floor 2")
         self.assertIsNone(merge_guarded.sensitive_list_problem("docs/\ntools/\r"))
         self.assertIsNotNone(merge_guarded.sensitive_list_problem("docs/\rtools/\n"))
+
+    def test_a_pattern_that_matches_the_empty_path_is_refused(self):
+        # A file without an old path is tested as "" by one reader and not at all by another: `*` would split them.
+        for extra in ("*\n", "**\n", "***\n", "docs/\n*\ntools/\n"):
+            with self.subTest(extra=extra):
+                routes = scenario(files=[changed("docs/note.md")], trusted={"agents/sensitive-paths.txt": SENSITIVE + extra},
+                                  statuses=[review(description="tier=0 reviewer=a/b")])
+                self.assertRefused(self.guard(routes), "matches the empty path")
+        for fine in ("*.md\n", "*/\n", "**/\n", "docs/**\n"):
+            with self.subTest(fine=fine):
+                self.assertIsNone(merge_guarded.sensitive_list_problem(SENSITIVE + fine))
 
     def test_plain_spacing_comments_and_crlf_are_accepted(self):
         text = "# comment\r\n\r\n  tools/ \t\r\nagents/  # trailing comment\r\n\t\n./docs/\n"
