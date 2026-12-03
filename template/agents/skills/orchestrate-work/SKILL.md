@@ -24,7 +24,7 @@ Never do an irreversible action yourself: delete or change visibility of a repos
 
 ## Verify
 
-- Each pull request has its tier, its reviewer (or the builder's self-check at tier 0) and a green `agent-review` status on the merged head.
+- Each pull request has its tier, its reviewer (or the builder's self-check at tier 0) and, under policy `agent`, a green `agent-review` status on the merged head.
 - The merge commit is on the default branch and CI is green there.
 - When the project tracks work items, each pull request's item is `done` with its review tier recorded, then archived.
 - The report to your parent carries every item in step 10.

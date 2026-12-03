@@ -35,10 +35,10 @@ Finish every review with this procedure, in this order, before the item's move: 
 
 The tier you record is the tier of the review you performed: Tier 1 is an independent same-vendor reviewer in a fresh context, Tier 2 a reviewer from a different vendor than the builder who also applied the security lens. Never record a higher one. Whenever a floor is above it (the tool's, the builder's in the item's evidence, the one you were briefed with), push nothing, post nothing and report that a higher-tier review is needed. The builder's own check is Tier 0: if a floor is above 0, it stops at `review`.
 
-1. `git rev-parse HEAD` is the SHA you review (the builder at Tier 0: its commit of the `review` hand-over), and `git status --porcelain` shows nothing except your own `review.md` and `security-review.md`.
-2. Commit those files (Tier 0 writes none). Compute the tier with `review_tier.py` now, before the move.
+1. `git rev-parse HEAD` is the SHA you review (the builder at Tier 0: its commit of the `review` hand-over), and `git status --porcelain` shows nothing except your own `review.md` and `security-review.md` (a light item: the `## Review` section of its single file `work/items/<id>.md`).
+2. Commit those files (Tier 0 writes none; a light item: only that section changes). Compute the tier with `review_tier.py` now, before the move.
 3. Make the item's move once, and commit it with the files it regenerates. Compute the tier on the resulting head.
-4. `git log --no-renames --name-only --format= <reviewed-sha>..HEAD` lists only `review.md`, `security-review.md`, the item's `brief.md` (a light item: its single file), `work/ACTIVE.md` and the generated indexes. Anything else: stop and report. Then push to the pull request's head branch, which must be in this repository, never a fork. Code is never pushed.
+4. `git merge-base --is-ancestor <reviewed-sha> HEAD` succeeds and `git rev-list --merges <reviewed-sha>..HEAD` prints nothing (a linear extension, so no merge hides a change); then `git log --no-renames --name-only --format= <reviewed-sha>..HEAD` lists only `review.md`, `security-review.md`, the item's `brief.md` (a light item: its single file), `work/ACTIVE.md` and the generated indexes. Anything else: stop and report. Then push to the pull request's head branch, which must be in this repository, never a fork. Code is never pushed.
 5. Under policy `agent`, with a `pass` verdict (`briefs.md`, "Severity and verdict"), post the status ("The status", below) on the SHA you pushed (`git rev-parse HEAD`). Push nothing after it.
 
 ## The status
