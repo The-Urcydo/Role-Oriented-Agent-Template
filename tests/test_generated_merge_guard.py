@@ -1142,6 +1142,32 @@ def test_the_floor_comes_from_the_default_branchs_tool_and_list_never_the_checko
     assert "the sensitive list of `<base sha>`, never your checkout's copies" in skill
 
 
+def test_the_floor_ignores_a_repo_root_that_points_at_the_item_checkout(agent_project, tmp_path):
+    # `-I` does not clear REPO_ROOT, and review_tier.py reads it before the working directory. The item was cut
+    # before the default branch made `secret/` sensitive, and its only change is a short Markdown note there, so
+    # nothing but the lists tells the two floors apart: the checkout's list gives Tier 0, the base's gives Tier 2.
+    tool = _tier_tool(agent_project)
+    old_list = tool["agents/sensitive-paths.txt"]
+    files = {".copier-answers.yml": AGENT_ANSWERS, **tool}
+    state = {}
+
+    def item(clone):
+        _git_in(clone, "checkout", "-q", "-b", "item")
+        head = _commit(clone, {"secret/note.md": b"a short note\n"}, "item")
+        # The default branch moves on after the item was cut: it now lists `secret/`.
+        new = _commit(tmp_path / "origin", {"agents/sensitive-paths.txt": old_list + b"secret/\n"}, "secret/ is sensitive")
+        state["new"] = new
+        return {"HEAD_SHA": head, "REPO_ROOT": str(clone), "FAKE_REMOTE_SHA": new}
+    r, shas = _run_policy_check(agent_project, tmp_path, {"main": files}, prepare=item)
+    assert r.returncode == 0, r.stderr
+    assert f"at {state['new']}" in r.stdout and "floor: tier=2 for " in r.stdout, r.stdout
+    stale = subprocess.run([sys.executable, "-I", "-B", "tools/review_tier.py", "--base", shas["main"], "--head", "item",
+                            "--json"], cwd=tmp_path / "clone", env={**os.environ, "REPO_ROOT": str(tmp_path / "clone")},
+                           capture_output=True, text=True)
+    # Without the fix the published command would have read this checkout's list: its floor is lower.
+    assert stale.returncode == 0 and json.loads(stale.stdout)["tier"] < 2, stale.stdout + stale.stderr
+
+
 def test_a_moved_default_branch_voids_the_route_and_the_gate_checks_again(agent_project, tmp_path):
     # The first check says agent and no guard. Then the default branch gains the guard. Running the check again
     # right before the direct merge, as the gate says, shows another sha and the guard: the old route is void.

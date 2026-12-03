@@ -138,7 +138,8 @@ PY
 dir=$(mktemp -d "${TMPDIR:-/tmp}/merge-floor.XXXXXX") || die "cannot create a private folder"
 trap 'git worktree remove --force "$dir/tree" >/dev/null 2>&1 || true; rm -rf "$dir"' EXIT
 git worktree add --quiet --detach "$dir/tree" "$sha" || die "cannot check out $sha"
-tier=$(cd "$dir/tree" && python3 -I -B tools/review_tier.py --base "$sha" --head "$HEAD_SHA" --json |
+# -I does not clear REPO_ROOT, which review_tier.py reads before the working directory: unset it, so the list is $sha's.
+tier=$(cd "$dir/tree" && env -u REPO_ROOT python3 -I -B tools/review_tier.py --base "$sha" --head "$HEAD_SHA" --json |
   python3 -I -c 'import json, sys; print(json.load(sys.stdin)["tier"])') || die "cannot compute the floor at $sha"
 echo "floor: tier=$tier for $sha...$HEAD_SHA (tools/review_tier.py and the sensitive list at $sha)"
 ```
