@@ -23,9 +23,9 @@ The files file is the reviewed-files manifest: the paths of the diff the reviewe
 one repository-relative path per line, in any order, no blank lines, no duplicates, no carriage returns and
 nothing else (no header, comment, quotes or escapes: a name is written literally, so quotes, backslashes, tabs
 and non-ASCII characters stay as they are). A renamed or copied file is listed by its new path only. Record it
-when the review is done, from the reviewed commits: read the names from `git diff --name-only -z
-<base>...<head>` (NUL-separated, so git quotes nothing), split on NUL and write each name followed by a line
-feed (`\\n`). The reader also accepts a last path with no final line feed. If git and GitHub pair a rename
+when the review is done, from the reviewed commits: read the names from
+`git diff --name-only -z <base>...<head>` (NUL-separated, so git quotes nothing), split on NUL and write each
+name followed by a line feed (`\\n`). The reader also accepts a last path with no final line feed. If git and GitHub pair a rename
 differently the lists differ and the guard refuses; do not edit the file to make them match. Never make it
 from the pull request's live file list: the guard compares that list with the manifest, so a list made from it
 proves nothing. A name with a newline or carriage return cannot be written in this format, so the guard
