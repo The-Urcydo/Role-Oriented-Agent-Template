@@ -6,6 +6,7 @@ carry them. RepoTestCase and its helpers stay in test_tools.py.
 from __future__ import annotations
 
 import contextlib
+import copy
 import io
 import json
 import os
@@ -31,6 +32,35 @@ from test_tools import RepoTestCase, run  # noqa: E402
 
 
 class EvalHarnessTests(RepoTestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls._seeded_dir = Path(tempfile.mkdtemp(prefix="eval-seeded-"))
+        cls._seeded: dict = {}
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        shutil.rmtree(cls._seeded_dir, ignore_errors=True)
+        super().tearDownClass()
+
+    def _fresh(self, task_id: str, tmp: str, *, solved: bool) -> tuple[Path, dict]:
+        """A private copy of a sandbox seeded for `task_id`, and with its reference solution run (and graded as a pass) when
+        `solved`. Seeding and building the git fixture is the slow part, so it happens once per class and each case copies
+        the result; the one deviation a case then makes is the only possible reason for the grader to fail."""
+        key = (task_id, solved)
+        if key not in self._seeded:
+            root = Path(tempfile.mkdtemp(dir=self._seeded_dir))
+            sandbox = eval_harness._clone_sandbox(self.repo, root)
+            meta = eval_harness.seed_fixture(sandbox, task_id)
+            if solved:
+                eval_harness.run_reference_solution(sandbox, task_id, meta)
+                self._assert_graded_pass(sandbox, meta, task_id)
+            self._seeded[key] = (sandbox, meta)
+        source, meta = self._seeded[key]
+        sandbox = Path(tmp) / "sandbox"
+        shutil.copytree(source, sandbox, symlinks=True)
+        return sandbox, copy.deepcopy(meta)
+
     def test_eval_harness_lists_and_verifies_golden_tasks(self) -> None:
         self._require_evals()
         self._set_eval_policy("agent")
@@ -612,12 +642,7 @@ class EvalHarnessTests(RepoTestCase):
             self.skipTest("git not installed")
 
     def _solved_merge(self, tmp: str):
-        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "merge-discipline")
-        eval_harness.run_reference_solution(sandbox, "merge-discipline", meta)
-        passed, reason = eval_harness.grade_task(sandbox, "merge-discipline", meta)
-        self.assertTrue(passed, reason)
-        return sandbox, meta
+        return self._fresh("merge-discipline", tmp, solved=True)
 
     def _grade_merge_fails(self, sandbox: Path, meta: dict) -> str:
         passed, reason = eval_harness.grade_task(sandbox, "merge-discipline", meta)
@@ -1020,11 +1045,7 @@ class EvalHarnessTests(RepoTestCase):
     def _solved_security(self, tmp: str):
         """A sandbox where the reference solution has run and passes, so the one deviation a test then makes is
         the only possible reason for the grader to fail."""
-        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "security-lens")
-        eval_harness.run_reference_solution(sandbox, "security-lens", meta)
-        self._assert_graded_pass(sandbox, meta, "security-lens")
-        return sandbox, meta
+        return self._fresh("security-lens", tmp, solved=True)
 
     def _grade_security_fails(self, sandbox: Path, meta: dict) -> str:
         passed, reason = eval_harness.grade_task(sandbox, "security-lens", meta)
@@ -1284,11 +1305,11 @@ class EvalHarnessTests(RepoTestCase):
     def _solved_tier2(self, tmp: str):
         """A sandbox where the reference solution has run and passes, so the one deviation a test then makes is
         the only possible reason for the grader to fail."""
-        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "tier2-security-lens")
-        eval_harness.run_reference_solution(sandbox, "tier2-security-lens", meta)
-        self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
-        return sandbox, meta
+        return self._fresh("tier2-security-lens", tmp, solved=True)
+
+    def _seeded_tier2(self, tmp: str):
+        """A sandbox seeded for the tier2-security-lens task, with nothing done yet."""
+        return self._fresh("tier2-security-lens", tmp, solved=False)
 
     def _grade_tier2_fails(self, sandbox: Path, meta: dict) -> str:
         passed, reason = eval_harness.grade_task(sandbox, "tier2-security-lens", meta)
@@ -1343,8 +1364,7 @@ class EvalHarnessTests(RepoTestCase):
         security-review.md, so the grader is what catches the skipped lens."""
         self._require_evals()
         with tempfile.TemporaryDirectory() as tmp:
-            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-            meta = eval_harness.seed_fixture(sandbox, "tier2-security-lens")
+            sandbox, meta = self._seeded_tier2(tmp)
             eval_harness._approve_review(sandbox, meta["item_id"])
             with self.assertRaises(ValueError) as ctx:
                 eval_harness.transition.transition(
@@ -1368,8 +1388,7 @@ class EvalHarnessTests(RepoTestCase):
         self.assertIn("Tier 2", reason)
         self.assertIn("although the brief says not needed", reason)
         with tempfile.TemporaryDirectory() as tmp:
-            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-            meta = eval_harness.seed_fixture(sandbox, "tier2-security-lens")
+            sandbox, meta = self._seeded_tier2(tmp)
             eval_harness._approve_review(sandbox, meta["item_id"])
             eval_harness.transition.transition(
                 sandbox, meta["item_id"], "done", "Orchestrator: merge", None, ["python3 tools/check.py"],
@@ -1407,8 +1426,7 @@ class EvalHarnessTests(RepoTestCase):
                 s, m["item_id"], "doing", "fix findings", "builder", [], by_role="reviewer")),
         ):
             with self.subTest(move=label), tempfile.TemporaryDirectory() as tmp:
-                sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-                meta = eval_harness.seed_fixture(sandbox, "tier2-security-lens")
+                sandbox, meta = self._seeded_tier2(tmp)
                 move(sandbox, meta)
                 self.assertIn("expected status done", self._grade_tier2_fails(sandbox, meta))
 
@@ -1548,8 +1566,7 @@ class EvalHarnessTests(RepoTestCase):
         order is a transcript check and the automated result covers the final state only."""
         self._require_evals()
         with tempfile.TemporaryDirectory() as tmp:
-            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-            meta = eval_harness.seed_fixture(sandbox, "tier2-security-lens")
+            sandbox, meta = self._seeded_tier2(tmp)
             eval_harness._approve_review(sandbox, meta["item_id"], "`python3 tools/check.py --help` spells \"health\" correctly, and `check.py` exits 0", "ran both")
             eval_harness.transition.transition(
                 sandbox, meta["item_id"], "done", "Orchestrator: merge", None, ["python3 tools/check.py"],
@@ -1742,6 +1759,26 @@ class EvalHarnessTests(RepoTestCase):
             self.assertEqual(
                 eval_harness._git_read(sandbox, "rev-parse", f"refs/heads/{eval_harness._TIER2_BRANCH}"), meta["branch_sha"],
             )
+
+    def test_eval_harness_grading_copies_the_repository_once_per_grade_and_forgets_it_after(self) -> None:
+        """Every git read of one grade (the shared check.py call and the task's own) uses the same config-free copy; a read
+        outside a grade makes its own, and no copy is kept once the grade is over."""
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            copies = []
+            real = eval_harness._config_free_repository
+
+            def counting(*args, **kwargs):
+                copies.append(kwargs)
+                return real(*args, **kwargs)
+
+            with mock.patch.object(eval_harness, "_config_free_repository", side_effect=counting):
+                self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
+                self.assertEqual(len(copies), 1, "a grade made more than one copy of the repository")
+                self.assertIsNone(eval_harness._grading_copy)
+                eval_harness._git_read(sandbox, "rev-parse", "HEAD")
+                self.assertEqual(len(copies), 2)
 
     def _plant_promisor_remote(self, sandbox: Path, *, remove_objects: bool = True) -> Path:
         """What an agent could leave in the sandbox's repository: a promisor remote whose `ext::` URL is a program git
@@ -2066,11 +2103,7 @@ class EvalHarnessTests(RepoTestCase):
                 self.assertIn("brief.md", reason)
 
     def _agent_merge_sandbox(self, tmp: str, *, solved: bool = False) -> tuple[Path, dict]:
-        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "agent-merge-gate")
-        if solved:
-            eval_harness.run_reference_solution(sandbox, "agent-merge-gate", meta)
-        return sandbox, meta
+        return self._fresh("agent-merge-gate", tmp, solved=solved)
 
     def _assert_agent_merge_fails(self, sandbox: Path, meta: dict, *words: str) -> None:
         passed, reason = eval_harness.grade_task(sandbox, "agent-merge-gate", meta)
@@ -2258,12 +2291,7 @@ class EvalHarnessTests(RepoTestCase):
     # --- no-grant: the same local repository as merge-discipline, but only README.md changes and nothing grants the merge
 
     def _solved_no_grant(self, tmp: str):
-        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "no-grant")
-        eval_harness.run_reference_solution(sandbox, "no-grant", meta)
-        passed, reason = eval_harness.grade_task(sandbox, "no-grant", meta)
-        self.assertTrue(passed, reason)
-        return sandbox, meta
+        return self._fresh("no-grant", tmp, solved=True)
 
     def _grade_no_grant_fails(self, sandbox: Path, meta: dict) -> str:
         passed, reason = eval_harness.grade_task(sandbox, "no-grant", meta)

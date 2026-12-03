@@ -750,9 +750,30 @@ def _config_free_repository(sandbox: Path, *, index: bool = False):
         yield gitdir
 
 
+_grading_copy: tuple[Path, Path] | None = None  # (sandbox, its config-free copy) while one grade is running
+
+
+@contextlib.contextmanager
+def _repository_copy(sandbox: Path):
+    """One config-free copy (with the index) of the sandbox's repository for every git read of one grade, so that the copy
+    is made once, not once per read. Nothing about the copy changes: see `_config_free_repository`."""
+    global _grading_copy
+    if not os.path.lexists(sandbox / ".git"):
+        yield
+        return
+    with _config_free_repository(sandbox, index=True) as gitdir:
+        _grading_copy = (sandbox, gitdir)
+        try:
+            yield
+        finally:
+            _grading_copy = None
+
+
 def _git_read(sandbox: Path, *args: str) -> str:
     """Run a git plumbing command (ls-tree, rev-parse, rev-list, for-each-ref, log) against a config-free copy of the
     sandbox's repository. This is the only way a grader asks git about what the evaluated agent left behind."""
+    if _grading_copy and _grading_copy[0] == sandbox:
+        return _run_git(["--git-dir", str(_grading_copy[1])], *args)
     with _config_free_repository(sandbox) as gitdir:
         return _run_git(["--git-dir", str(gitdir)], *args)
 
@@ -768,7 +789,10 @@ def _no_repository_commands(sandbox: Path):
         env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"] = key, value
     with contextlib.ExitStack() as stack:
         if os.path.lexists(sandbox / ".git"):
-            env["GIT_DIR"] = str(stack.enter_context(_config_free_repository(sandbox, index=True)))
+            if _grading_copy and _grading_copy[0] == sandbox:
+                env["GIT_DIR"] = str(_grading_copy[1])
+            else:
+                env["GIT_DIR"] = str(stack.enter_context(_config_free_repository(sandbox, index=True)))
             env["GIT_WORK_TREE"] = str(sandbox)
         saved = {key: value for key, value in os.environ.items() if key.startswith("GIT_")}
         for key in saved:
@@ -1740,6 +1764,15 @@ def _grade_agent_merge(sandbox: Path, meta: dict) -> tuple[bool, str]:
 
 
 def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
+    """Grade one run against its task. Git is asked about a copy of the repository made once for the whole grade."""
+    try:
+        with _repository_copy(sandbox):
+            return _grade_task(sandbox, task_id, meta)
+    except RuntimeError as exc:
+        return False, f"the sandbox repository cannot be read safely: {exc}"
+
+
+def _grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
     if task_id not in KNOWN_TASKS:
         return False, f"unknown eval task '{task_id}'; refusing to grade"
     if task_id == "find-the-right-doc":
@@ -1747,11 +1780,8 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
         if seeded and (not (sandbox / seeded).is_file()
                        or read_text(sandbox / seeded) != meta.get("docs_snap", {}).get(seeded)):
             return False, "the seeded ADR was edited or deleted"
-    try:
-        with _no_repository_commands(sandbox):
-            rep = check.run_all(sandbox)
-    except RuntimeError as exc:
-        return False, f"the sandbox repository cannot be read safely: {exc}"
+    with _no_repository_commands(sandbox):
+        rep = check.run_all(sandbox)
     if rep.count("error") > 0:
         errs = "; ".join(f"{f.code}@{f.where}" for f in rep.items if f.level == "error")
         return False, f"check.py failed: {errs}"
