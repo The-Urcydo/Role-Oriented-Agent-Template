@@ -20,17 +20,17 @@ from the wrong checkout but cannot undo code that already ran: the isolation com
 checkout and `-I`.
 
 The files file is the reviewed-files manifest: the paths of the diff the reviewer reviewed. Format: UTF-8 text,
-one repository-relative path per line, each line ending in a line feed (`\n`), in any order, no blank lines,
-no duplicates, no carriage returns and nothing else (no header, comment, quotes or escapes: a name is written
-literally, so quotes, backslashes, tabs and non-ASCII characters stay as they are). A renamed or copied file is
-listed by its new path only. Record it when the review is done, from the reviewed commits: read the names from
-`git diff --name-only -z <base>...<head>` (NUL-separated, so git quotes nothing), split on NUL and write each
-name followed by a line feed. If git and GitHub pair a rename differently the lists differ and the guard
-refuses; do not edit the file to make them match. Never make it from the pull request's live file list: the
-guard compares that list with the manifest, so a list made from it proves nothing. A name with a newline or
-carriage return cannot be written in this format, so the guard refuses such a pull request, and a renamed or
-copied file whose previous name has one (no reader matches it the same way); a manifest that is not valid
-UTF-8 is refused too.
+one repository-relative path per line, in any order, no blank lines, no duplicates, no carriage returns and
+nothing else (no header, comment, quotes or escapes: a name is written literally, so quotes, backslashes, tabs
+and non-ASCII characters stay as they are). A renamed or copied file is listed by its new path only. Record it
+when the review is done, from the reviewed commits: read the names from `git diff --name-only -z
+<base>...<head>` (NUL-separated, so git quotes nothing), split on NUL and write each name followed by a line
+feed (`\\n`). The reader also accepts a last path with no final line feed. If git and GitHub pair a rename
+differently the lists differ and the guard refuses; do not edit the file to make them match. Never make it
+from the pull request's live file list: the guard compares that list with the manifest, so a list made from it
+proves nothing. A name with a newline or carriage return cannot be written in this format, so the guard
+refuses such a pull request, and a renamed or copied file whose previous name has one (no reader matches it
+the same way); a manifest that is not valid UTF-8 is refused too.
 
 Before it reads the PR, it needs: the repository and its default branch from `gh repo view` (never from the
 PR); a default branch named `main`, the branch `.github/workflows/check.yml` runs push CI on
@@ -40,8 +40,9 @@ settings hide it; and the source consistency check above. Then, in order (each r
   2. its base is the default branch and its head is the reviewed commit;
   3. its changed-file list equals the reviewed list, has fewer than 3000 entries (GitHub stops listing there)
      and as many distinct paths as the PR's `changed_files` count;
-  4. the head commit of the default branch holds `.copier-answers.yml` with exactly one line
-     `merge_policy: agent` or `merge_policy: owner`, and a non-empty sensitive-path list
+  4. the head commit of the default branch holds `.copier-answers.yml` with exactly one top-level
+     `merge_policy` line whose value is `agent` or `owner` (the key and the value may each be quoted with single
+     or double quotes, as Copier writes them), and a non-empty sensitive-path list
      (`.github/sensitive-paths.txt` when that commit has one, else `agents/sensitive-paths.txt`, the order
      `review_tier.py` uses). Every trusted file is found in that commit's git tree, must be a regular file
      (mode 100644 or 100755, never a symlink) and is read as a blob, never from the PR or the local checkout.
@@ -61,10 +62,11 @@ settings hide it; and the source consistency check above. Then, in order (each r
      0 lines here (at least Tier 1 unless its name ends in `.md`); `review_tier.py`, which reads git's diff,
      counts it as Tier 2 and is the stricter of the two;
   7. mergeable_state is clean (polled while GitHub reads it as unknown or null).
-Right before the merge it reads the default branch and the PR again. The PR must still pass every PR condition
-(open, not a draft, the same head repository, branch and commit, the same base, as many changed files, and
-mergeable_state clean, polled again while unknown), and the default branch's head must not have moved;
-otherwise it refuses: rerun it then.
+Right before the merge it reads the PR and the head commit of the branch it named at startup again. The PR must
+still pass every PR condition (open, not a draft, the same head repository, branch and commit, the same base,
+as many changed files, and mergeable_state clean, polled again while unknown), and that branch's head must not
+have moved; otherwise it refuses: rerun it then. It does not read again which branch is the default, so it does
+not detect a change of the default branch during its own run.
 Then it merges with a merge commit pinned to the head, the message ending `Merged-under: merge_policy=<policy>`,
 and checks that the PR reads merged into the default branch, that the merge commit has two parents (the
 second is the head), that the head branch is gone and that `check` is green on the merge commit.
@@ -72,9 +74,11 @@ second is the head), that the head branch is gone and that `check` is green on t
 The guard replaces no step of the merge procedure and adds no permission to it. Under `owner` it cannot see the
 owner's grant, so run it only after the owner granted that merge.
 
-Exit codes: 0 merged and verified; 2 refused, nothing merged; 1 a read or call failed before the merge (after a
-failed merge call, read the PR before retrying: it may have merged); 3 the merge call went through, but a
-check after it failed or a response was unexpected (do not retry).
+Exit codes: 0 merged and verified; 2 refused, nothing merged (also when GitHub answers `merged: false`); 1 a
+read or call failed, including the merge call itself (read the PR before retrying: it may have merged);
+3 the merge call went through but the outcome is uncertain or incomplete: its response could not be parsed or
+has no `merged` flag or merge commit sha, or a check after the merge failed. After 3 read the PR before doing
+anything else, and do not retry.
 
 Polling, from the environment: MERGEABLE_POLLS (12), MERGEABLE_SLEEP (10), MAIN_CI_POLLS (60),
 MAIN_CI_SLEEP (10), BRANCH_DELETE_POLLS (10), BRANCH_DELETE_SLEEP (3); sleeps are in seconds.
