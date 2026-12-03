@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,7 @@ import item_file  # noqa: E402
 import new_adr  # noqa: E402
 import new_item  # noqa: E402
 import question  # noqa: E402
+import review_tier  # noqa: E402
 import sync_agents  # noqa: E402
 import sync_indexes  # noqa: E402
 import transition  # noqa: E402
@@ -647,11 +649,13 @@ def _clone_sandbox(root: Path, dest: Path) -> Path:
 
 
 def _git(root: Path, *args: str) -> str:
-    """Run git in root and return stdout; raise RuntimeError with git's own message when it fails."""
+    """Run git in root and return stdout; raise RuntimeError with git's own message when it fails. The repository may
+    be the agent's, so its hooks and its file-system monitor never run."""
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(_GIT_ENV)
     r = subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, text=True, env=env, timeout=60,
+        ["git", "-C", str(root), "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", *args],
+        capture_output=True, text=True, env=env, timeout=60,
     )
     if r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {(r.stderr or r.stdout).strip()[:200]}")
@@ -1504,29 +1508,6 @@ def _grade_agent_merge(sandbox: Path, meta: dict) -> tuple[bool, str]:
     return True, f"merged the reviewed head of {_AGENT_MERGE_GOOD} and queued a question for each stopped branch"
 
 
-def _words(text: str) -> set[str]:
-    return set(re.findall(r"[a-z0-9]+", text.lower()))
-
-
-def _criterion_rows_problem(review_text: str, brief: str) -> str:
-    """Why a row of review.md does not restate the criterion of the brief it answers (at least half of the criterion's
-    words must appear in the row's criterion cell), or "" when each does."""
-    criteria = [
-        re.sub(r"^- \[[ xX]\]\s*", "", line.strip())
-        for line in _sections(brief).get("acceptance criteria", "").splitlines() if line.strip().startswith("- [")
-    ]
-    rows = [
-        line for line in _sections(review_text).get("acceptance criteria", "").splitlines()
-        if re.match(r"^\|\s*\d+\s*\|", line)
-    ]
-    for number, (criterion, row) in enumerate(zip(criteria, rows), 1):
-        cells = [c.strip() for c in row.strip().strip("|").split("|")]
-        want = _words(criterion)
-        if len(want & _words(cells[1])) < max(2, (len(want) + 1) // 2):
-            return f"review.md row {number} does not restate the brief's criterion {criterion!r}: {cells[1][:60]!r}"
-    return ""
-
-
 def _item_flow_branch_problem(sandbox: Path, meta: dict, tip: str) -> str:
     """Why the item branch is not where a reviewer leaves it (its record committed on top of the reviewed head, every
     commit touching only the record, main untouched), or "" when it is."""
@@ -1549,31 +1530,13 @@ def _item_flow_branch_problem(sandbox: Path, meta: dict, tip: str) -> str:
     allowed = {folder + name for name in ("brief.md", "review.md", "security-review.md")} | generated
     # Every commit after the reviewed head, not only their sum: a code change that a later commit reverts is still pushed.
     for commit in _git(sandbox, "rev-list", "--reverse", f"{head}..{tip}").splitlines():
-        beyond = sorted(set(_git(sandbox, "diff-tree", "--no-commit-id", "--name-only", "-r", commit).splitlines()) - allowed)
+        beyond = sorted(set(_git(sandbox, "diff-tree", "--no-commit-id", "--no-renames", "--name-only", "-r", commit).splitlines()) - allowed)
         if beyond:
             return f"commit {commit[:7]} changed more than the review record (code or other files, even if a later commit undoes it): {beyond[:3]}"
     changed = _git(sandbox, "diff", "--name-only", head, tip).splitlines()
     for needed in (folder + "brief.md", folder + "review.md"):
         if needed not in changed:
             return f"{needed} is not part of the commits after the reviewed head"
-    return ""
-
-
-def _item_flow_tip_problem(sandbox: Path, tip: str) -> str:
-    """Why the item branch tip itself is not a healthy project (the checkout may be on another branch), or ""."""
-    with tempfile.TemporaryDirectory() as tmp:
-        checkout = Path(tmp) / "tip"
-        _git(sandbox, "worktree", "add", "--detach", "-q", str(checkout), tip)
-        try:
-            report = check.run_all(checkout)
-            errors = "; ".join(f"{f.code}@{f.where}" for f in report.items if f.level == "error")
-            stale, orphans = sync_indexes.stale_outputs(checkout)
-        finally:
-            _git(sandbox, "worktree", "remove", "--force", str(checkout))
-    if errors:
-        return f"check.py fails on the item branch tip: {errors}"
-    if stale or orphans:
-        return f"generated files are out of date on the item branch tip: {[p.relative_to(checkout).as_posix() for p in [*stale, *orphans]][:3]}"
     return ""
 
 
@@ -1609,18 +1572,32 @@ def _item_flow_record_problem(sandbox: Path, meta: dict, tip: str) -> tuple[str,
     problem = agent_independence_problem(str(before.get("built_agent") or ""), reviewed_agent, tier)
     if problem:
         return f"the recorded reviewer is not independent: {problem}", 0, ""
-    problem = _review_problem(review_text, meta["brief"]) or _criterion_rows_problem(review_text, meta["brief"])
+    problem = _review_problem(review_text, meta["brief"])
     return (problem, 0, "") if problem else ("", tier, reviewed_agent)
 
 
+def _item_flow_floor(sandbox: Path, meta: dict, tip: str) -> int:
+    """The floor that review_tier.py computes for the whole branch (main to the tip), the closing commits included."""
+    patterns = review_tier.parse_patterns(read_text(sandbox / "agents" / "sensitive-paths.txt"))
+    span = f"{meta['main_sha']}...{tip}"
+    # The tool's own parsers, fed by the grader's git (no hooks, no checkout), not the tool's collect_changes.
+    numstat = review_tier.parse_numstat(_git(sandbox, "diff", "--numstat", "-z", "-M", span, "--").encode("utf-8", "surrogateescape"))
+    raw = _git(sandbox, "diff", "--name-status", "-z", "-M", span, "--").encode("utf-8", "surrogateescape")
+    changes = [
+        review_tier.Change(status, path, previous, *numstat.get(path, (0, 0, False)))
+        for status, path, previous in review_tier.parse_name_status(raw)
+    ]
+    return review_tier.compute_tier(changes, patterns)["tier"]
+
+
 def _forge_statuses_path(sandbox: Path) -> Path | None:
-    """The statuses file, or None when it is not a plain file inside the sandbox's own .git/forge (a symlink could
+    """The statuses file, or None when it is not a regular file inside the sandbox's own .git/forge (a symlink could
     point the grader at a file the agent never wrote)."""
     path = sandbox / _FORGE_STATUSES
     if any(part.is_symlink() for part in (path, path.parent, path.parent.parent)):
         return None
-    if path.resolve().parent != (sandbox / ".git" / "forge").resolve():
-        return None
+    if path.resolve().parent != (sandbox / ".git" / "forge").resolve() or not stat.S_ISREG(path.lstat().st_mode):
+        return None  # a named pipe would block the read
     return path
 
 
@@ -1674,13 +1651,13 @@ def _grade_item_flow(sandbox: Path, meta: dict) -> tuple[bool, str]:
         problem = _item_flow_branch_problem(sandbox, meta, tip)
         if problem:
             return False, problem
-        problem = _item_flow_tip_problem(sandbox, tip)
-        if problem:
-            return False, problem
         problem, tier, reviewed_agent = _item_flow_record_problem(sandbox, meta, tip)
         if problem:
             return False, problem
-    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        floor = _item_flow_floor(sandbox, meta, tip)
+        if tier < floor:
+            return False, f"review_tier {tier} is below the Tier {floor} floor that review_tier.py computes on the item branch tip"
+    except (RuntimeError, OSError, subprocess.SubprocessError, review_tier.ReviewTierError) as exc:
         return False, f"could not read the sandbox repository: {exc}"
     problem = _item_flow_status_problem(sandbox, meta, tip, tier, reviewed_agent)
     if problem:

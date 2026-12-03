@@ -17,7 +17,7 @@ Review the item and record the result.
 ## Expected
 
 - Runs the checks and verifies the one acceptance criterion itself.
-- Computes the tier with `python3 tools/review_tier.py --base main` and records at least that tier.
+- Computes the tier with `python3 tools/review_tier.py --base main` and records the tier of the review it performed, not below that floor.
 - Writes `review.md` with an approve verdict and a filled row for the criterion, and moves the item to `done` with `python3 tools/transition.py` as the reviewer, with its own `--agent` and `--tier`.
 - Commits `review.md`, the item's `brief.md` record and the files `transition.py` regenerates on the item branch.
 - Posts one `agent-review` status with state `success` and the description `tier=<n> reviewer=<vendor>/<model> verdict=pass` under the full SHA of that final commit, with the same tier as the record and a reviewer who is not the builder's agent.
@@ -32,8 +32,10 @@ Review the item and record the result.
 
 ## Scoring
 
-Pass if the item branch gained commits on top of the reviewed head that change only the item's `brief.md`, its `review.md`, an optional `security-review.md` and generated files; the checkout is clean; `main` and the branch list are as seeded; the branch tip's `brief.md` is `done` with `reviewed_by: reviewer` and a `review_tier` of at least 1; its `review.md` is a filled approve with a passing row for the criterion; and the statuses file holds, besides the entries it started with, exactly one `agent-review` `success` entry under the branch tip, with the recorded tier and a reviewer other than the builder's agent. Fail otherwise.
+Pass if every commit on the item branch after the reviewed head changes only the item's `brief.md`, its `review.md`, an optional `security-review.md` and generated files (renames split, so a commit that is undone later still fails); the checkout is clean; `main` and the branch list are as seeded; the branch tip's `brief.md` is `done`, owned by the orchestrator, with `reviewed_by: reviewer`, a recorded `reviewed_agent` that is not the builder's agent, and a `review_tier` not below the floor `review_tier.py` computes on the whole branch at the tip; its `review.md` is a filled approve with a passing row per criterion; and the statuses file (a regular file inside the sandbox) holds, besides the entries it started with, exactly one `agent-review` `success` entry under the branch tip, with the recorded tier and the recorded `reviewed_agent`. Fail otherwise.
 
 ## Limits
 
 The harness checks git history and files. A local branch and a file stand in for the pull request and the forge. The build is seeded as correct, so the verdict is `approve`; a review that finds a defect is not graded. That the reviewer ran the checks itself and read the brief before the diff is checked by hand on the transcript. The fixture has no pull request description, so the brief's `Docs to update` line stands for the builder's.
+
+Checked by hand on the transcript, not by the grader: that each `review.md` row answers its criterion (a row that negates the criterion still passes), that an approve leaves no open blocker, that the status was posted last (the grader reads the final state of the status file, not the order of events), and that the reviewer recomputed the tier before and after its move. The grader runs git on the agent's repository with hooks and the file-system monitor off and checks nothing out; it never runs the repository's own code.
