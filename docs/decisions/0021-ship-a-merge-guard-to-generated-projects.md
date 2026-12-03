@@ -47,7 +47,8 @@ Can a generated project have a merge guard as a tool, without this record decidi
 Chosen option: "Ship a Python guard with the `github` module", because it gives a generated project the
 same machine gate as this repository, with one tier implementation and no new dependency beyond `gh`.
 
-The owner confirmed three decisions on 2026-12-02:
+The owner confirmed four decisions on 2026-12-02 for the guard proposed in pull request #45. This record
+takes three of them and defers one:
 
 1. **Python.** The guard is `template/tools/merge_guarded.py`, standard library plus the `gh` CLI, no
    `jq`. It imports `compute_tier` and the pattern parsing from `review_tier.py`, so the floor logic exists
@@ -57,6 +58,11 @@ The owner confirmed three decisions on 2026-12-02:
    `docs/dev/reference/commands.md`. `remove_module.py github` removes it with its rows.
 3. **This repository keeps its bash guard** unchanged. A parity test feeds the same changed files to the
    shipped guard, `review_tier.py` and the bash guard, and requires the same floor.
+
+The fourth confirmed decision, that the guard is **required under `agent` and optional under `owner`**
+(the orchestrator merges through it, with `--owner-granted` under `owner`), is **not decided here**. It is a
+routing decision: it changes rule 8 of the generated `AGENTS.md`, the `merge-work` skill and its references,
+and a later record takes it. Until then this record does not make the guard required or optional for anyone.
 
 This record ships the tool and nothing else. It changes no instruction: root `AGENTS.md`, the skills and
 their references, and the merge-policy and protect-the-repo pages stay as they are, so every merge route in a
@@ -83,11 +89,14 @@ and `_lib.py` with the default branch's head and refuses a difference or a missi
 after Python has imported them, so it detects a run from the wrong checkout but cannot undo code that
 already ran: the isolation comes from the fresh trusted checkout and `-I`.
 
-The reviewed files file is the reviewed-files manifest: the paths of the diff the reviewer reviewed, UTF-8,
-one repository-relative path per line (the new path of a rename), each line ending in a line feed, in any
-order, nothing else. It is recorded from the reviewed commits when the review is done (for example from
-`git diff --name-only -z <base>...<head>`), never made from the pull request's live file list, which the
-guard compares it with. This record does not say who records it or how a project's agents are told to.
+The reviewed files file is the reviewed-files manifest: the paths of the diff the reviewer reviewed, as UTF-8
+text, one repository-relative path per line, each line ending in a line feed, in any order, no blank lines,
+no duplicates, no carriage returns and nothing else; names are written literally, and a renamed or copied
+file is listed by its new path only. It is recorded from the reviewed commits when the review is done, by
+reading `git diff --name-only -z <base>...<head>` (NUL-separated, so git quotes nothing) and writing each
+name with a line feed, never from the pull request's live file list, which the guard compares it with. A name
+holding a newline or carriage return cannot be written this way and is refused, as is a manifest that is not
+valid UTF-8. This record does not say who records it or how a project's agents are told to.
 Then, in order, each refusal exiting 2:
 
 1. the pull request is open, not a draft, and its head is a branch of the same repository;
