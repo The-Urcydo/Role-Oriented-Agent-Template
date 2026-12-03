@@ -67,8 +67,14 @@ The owner confirmed four decisions on 2026-12-02:
    fetched (`git rev-parse --verify 'FETCH_HEAD^{commit}'`, not the tracking ref, which a narrow fetch can
    leave stale) and reads `git show <sha>:.copier-answers.yml`, so nothing can move what it reads. On GitHub
    it runs the fail-closed merge-policy check of its GitHub reference instead (`set -euo pipefail`, every
-   step dies on failure). It takes the repository and its current default branch together from one
-   `gh repo view` call, never from the caller, so a stale old default that still exists is not read. Then
+   step dies on failure), and only through the bootstrap (below), which takes the check from the verified
+   default-branch commit: an item branch can carry an older or edited copy of the reference, and the check's
+   `guard: absent` is what allows a merge without the guard, so the checkout's copy must never decide the
+   route. The check refuses to run without the bootstrap's `BOOT_SHA` and when the default branch moved
+   since. It takes the repository and its current default branch together from one
+   `gh repo view` call, never from the caller, so a stale old default that still exists is not read, and
+   encodes the branch name for the REST path as the guard does (`urllib.parse.quote(name, safe="/")`), so a
+   legal name such as `release%next` reaches GitHub. Then
    it does the same fetch and capture and exits before anything is read if GitHub reports another commit.
    Then it reads the policy and the guard's presence by that sha, from the commit's whole tree
    (`git ls-tree --full-tree`, so running it from a subdirectory cannot report an installed guard as
@@ -76,7 +82,11 @@ The owner confirmed four decisions on 2026-12-02:
    parser run by `python3 -I -B`: route selection and the guard read one grammar, quoted keys included, and
    a second declaration stops both. The copy is in the reference because a project without the guard needs
    it too; a template test and a shipped guard test compare its syntax tree with the guard's. The recipe's
-   own absence lookup reads the whole tree as well. The recipe passes the flag only for
+   own absence lookup reads the whole tree as well. The check prints the commit it read; the manual gate and
+   `merge-work`'s scope, audit and update steps use that sha and the reviewed head
+   (`review_tier.py --base <base sha> --head <head sha>`, `git diff <base sha>...<head sha>`), never
+   `origin/main`, which a project with another default branch lacks and a stale tracking ref would point at
+   another diff. The recipe passes the flag only for
    `OWNER_GRANTED=1`; any value other than `1`, `0` or unset stops it.
 4. **This repository keeps its bash guard** unchanged. A parity test feeds the same changed files to the
    shipped guard, `review_tier.py` and the bash guard, and requires the same floor.
@@ -84,10 +94,12 @@ The owner confirmed four decisions on 2026-12-02:
 ### What the guard checks
 
 The guard runs only through one documented recipe, taken from the verified default-branch commit by a
-short bootstrap. The bootstrap is the one part not taken from the trusted commit, so it is kept short enough
-to read before running it: it resolves the repository and the default branch with `gh`, fetches the default
+short bootstrap, which also runs the merge-policy check: `bash <file> check` or `bash <file> merge`. The
+bootstrap is the only executable part not taken from the trusted commit, so it is kept short enough
+to read before running it: it resolves the repository and the default branch with one `gh repo view` call,
+encodes the branch name for the REST path, fetches the default
 branch and takes the commit actually fetched (`FETCH_HEAD`), requires it to equal the sha GitHub reports, reads the `merge-work` GitHub reference at that sha into
-a private folder, requires exactly one recipe block (a bash fence right before the marker, at least one
+a private folder, requires exactly one block for the step named (a bash fence right before the marker, at least one
 command line after it, a closing fence), runs it with `bash` with that sha as `BOOT_SHA` and passes its exit
 code through; every failure exits 1, so a missing ref or block can never look like a merge. The recipe
 requires the reviewed-files manifest the reviewer recorded at review time (it never makes one at merge
@@ -160,11 +172,17 @@ sorted, one per line and nothing else, the two shas in the file name. No shipped
 from the pull request's live file list, and the guard's help points to the reviewer's command.
 Before it posts `agent-review` it runs the documented reconcile block: it saves every page of the pull
 request's live file list as GitHub sent it first, so a failed read exits non-zero instead of reporting a
-match. Then `python3 -I -B` reads each file record whole and stops on a filename or old path holding CR or
-LF, which would otherwise pose as two reviewed paths once written one per line. Only then does it write the
-names, sort them by byte and compare. On a difference or a failed read it reviews the difference first, or does
+match; it reads the pull request before and after the list. Then `python3 -I -B` checks what the guard
+checks: the head is the reviewed head in both reads and `changed_files` did not change; at least one page
+came back; each record has a filename, and a renamed or copied one a non-empty old path; no filename or old
+path holds CR or LF, which would otherwise pose as two reviewed paths once written one per line; there are
+fewer than 3000 records (GitHub stops listing there, so a 3001-file pull request whose manifest holds the
+3000 listed paths would otherwise compare equal); and the distinct names number `changed_files`. Only then
+does it write the names, sort them by byte and compare. A caller-supplied `MANIFEST_DIR` must be outside the
+checkout. On a difference or a failed read it reviews the difference first, or does
 not post. The manual gate reads in the GitHub reference (files, check runs, statuses) use `--paginate`, and
-the manual status read says that only the newest `agent-review` counts, even a failure above an older success. The guard compares the manifest with the live list again.
+the manual status read says that only the newest `agent-review` counts, the context compared without regard
+to case as the guard does, even a failure above an older success. The guard compares the manifest with the live list again.
 
 It merges with a merge commit pinned to the head, the message ending
 `Merged-under: merge_policy=<policy>`. Then it re-reads the pull request and requires it merged into the
