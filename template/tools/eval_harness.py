@@ -1605,7 +1605,7 @@ def _item_flow_status_problem(sandbox: Path, meta: dict, tip: str, tier: int, re
     """Why the statuses file does not show agent-review posted by the reviewer on the final head, or "" when it does."""
     path = _forge_statuses_path(sandbox)
     if path is None:
-        return f"{_FORGE_STATUSES} is not a plain file inside the sandbox: the status store must stay where the forge put it"
+        return f"{_FORGE_STATUSES} is not a regular file inside the sandbox: the status store must stay where the forge put it"
     try:
         statuses = json.loads(read_text(path))
     except (OSError, ValueError):

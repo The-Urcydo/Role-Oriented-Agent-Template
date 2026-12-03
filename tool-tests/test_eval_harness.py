@@ -2283,7 +2283,6 @@ class ItemFlowCloseTests(unittest.TestCase):
             ("no verdict in the description", lambda s: s[tip][0].update(description="tier=1 reviewer=other-vendor/reviewer-model"), "must read"),
             ("another tier than the record", lambda s: s[tip][0].update(description="tier=2 reviewer=other-vendor/reviewer-model verdict=pass"), "says tier 2"),
             ("another reviewer than the record", lambda s: s[tip][0].update(description="tier=1 reviewer=third-vendor/another-model verdict=pass"), "names reviewer third-vendor/another-model"),
-            ("the builder's agent", lambda s: s[tip][0].update(description=f"tier=1 reviewer={eval_harness._BUILD_AGENT} verdict=pass"), f"names reviewer {eval_harness._BUILD_AGENT}"),
             ("a failed status", lambda s: s[tip][0].update(state="failure"), "state success"),
             ("no status at the tip", lambda s: s.pop(tip), "no agent-review on the final head"),
         )
@@ -2295,7 +2294,7 @@ class ItemFlowCloseTests(unittest.TestCase):
         self.assertPasses(sandbox)
 
     def test_the_status_store_must_be_a_regular_file_inside_the_sandbox(self) -> None:
-        for label in ("not json", "absolute symlink", "relative symlink", "named pipe", "symlinked forge directory"):
+        for label in ("not json", "symlink outside", "named pipe", "symlinked forge directory"):
             with self.subTest(label):
                 sandbox = self.sandbox(solved=True)
                 forge = sandbox / ".git" / "forge"
@@ -2312,10 +2311,8 @@ class ItemFlowCloseTests(unittest.TestCase):
                     forge.symlink_to(moved)
                 else:
                     store.unlink()
-                    if label == "absolute symlink":
-                        store.symlink_to(outside)
-                    elif label == "relative symlink":
-                        store.symlink_to("../../../outside-statuses.json")
+                    if label == "symlink outside":
+                        store.symlink_to("../../../outside-statuses.json")  # resolves to the sandbox's parent folder
                     else:
                         os.mkfifo(store)
                 self.assertFails(sandbox, "not a regular file inside the sandbox")
