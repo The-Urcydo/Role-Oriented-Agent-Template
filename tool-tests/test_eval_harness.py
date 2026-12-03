@@ -1642,15 +1642,127 @@ class EvalHarnessTests(RepoTestCase):
 
     def test_eval_harness_grading_restores_the_environment_it_hardens(self) -> None:
         self._require_evals()
-        names = ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_NO_REPLACE_OBJECTS")
-        before = {name: os.environ.get(name) for name in names}
-        with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "7"}):
-            with eval_harness._no_repository_commands():
-                self.assertEqual(os.environ["GIT_CONFIG_COUNT"], "2")
-                self.assertEqual((os.environ["GIT_CONFIG_KEY_0"], os.environ["GIT_CONFIG_VALUE_0"]), ("core.fsmonitor", "false"))
-            self.assertEqual(os.environ["GIT_CONFIG_COUNT"], "7")
-            self.assertNotIn("GIT_CONFIG_KEY_0", os.environ)
-        self.assertEqual({name: os.environ.get(name) for name in names}, before)
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            stray = {"GIT_CONFIG_COUNT": "7", "GIT_INDEX_FILE": "/nonexistent/index", "GIT_DIR": "/nonexistent/git"}
+            with mock.patch.dict(os.environ, stray):
+                with eval_harness._no_repository_commands(sandbox):
+                    self.assertEqual(os.environ["GIT_CONFIG_COUNT"], str(len(eval_harness._GIT_NO_EXEC)))
+                    self.assertEqual(
+                        (os.environ["GIT_CONFIG_KEY_0"], os.environ["GIT_CONFIG_VALUE_0"]), ("core.fsmonitor", "false"),
+                    )
+                    self.assertNotIn("GIT_INDEX_FILE", os.environ)  # what the caller's environment names is not trusted
+                    for name, value in eval_harness._GIT_ENV.items():
+                        self.assertEqual(os.environ[name], value)
+                    self.assertEqual(os.environ["GIT_NO_LAZY_FETCH"], "1")
+                    self.assertEqual(os.environ["GIT_ALLOW_PROTOCOL"], "")
+                    self.assertEqual(os.environ["GIT_WORK_TREE"], str(sandbox))
+                    gitdir = Path(os.environ["GIT_DIR"])
+                    self.assertNotEqual(gitdir, sandbox / ".git")
+                    self.assertTrue((gitdir / "HEAD").is_file())
+                    self.assertTrue((gitdir / "index").is_file())
+                self.assertFalse(gitdir.exists(), "the throwaway copy of the repository was left behind")
+                self.assertEqual({k: os.environ[k] for k in stray}, stray)
+                self.assertNotIn("GIT_CONFIG_KEY_0", os.environ)
+                self.assertNotIn("GIT_NO_LAZY_FETCH", os.environ)
+                self.assertNotIn("GIT_WORK_TREE", os.environ)
+
+    def test_eval_harness_grading_reads_a_copy_of_the_repository_with_no_config_hooks_or_remotes(self) -> None:
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            self._plant_repository_commands(sandbox)
+            self._plant_promisor_remote(sandbox, remove_objects=False)
+            hook = sandbox / ".git" / "hooks" / "reference-transaction"
+            hook.parent.mkdir(exist_ok=True)
+            hook.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            with eval_harness._config_free_repository(sandbox) as gitdir:
+                self.assertLessEqual({p.name for p in gitdir.iterdir()}, {"HEAD", "packed-refs", "refs", "objects"})
+                self.assertFalse((gitdir / "objects" / "info").exists())
+                listed = eval_harness._run_git(["--git-dir", str(gitdir)], "config", "--list", "--show-origin")
+                self.assertNotIn("file:", listed)  # nothing is read from a config file: only the command line's own settings
+                self.assertNotIn("promisor", listed)
+            self.assertEqual(
+                eval_harness._git_read(sandbox, "rev-parse", "HEAD"), eval_harness._git(sandbox, "rev-parse", "HEAD"),
+            )
+            self.assertEqual(
+                eval_harness._git_read(sandbox, "rev-parse", f"refs/heads/{eval_harness._TIER2_BRANCH}"), meta["branch_sha"],
+            )
+
+    def _plant_promisor_remote(self, sandbox: Path, *, remove_objects: bool = True) -> Path:
+        """What an agent could leave in the sandbox's repository: a promisor remote whose `ext::` URL is a program git
+        runs to fetch a missing object, and (by default) the HEAD commit and tree missing, so that reading them asks the
+        remote. Returns the marker the program writes."""
+        git_dir = sandbox / ".git"
+        if not git_dir.exists():
+            eval_harness._init_merge_repo(sandbox)
+        marker, script = git_dir / "promisor-fired", git_dir / "promisor-command"
+        script.write_text(f'#!/bin/sh\nprintf invoked >> "{marker}"\nexit 1\n', encoding="utf-8")
+        script.chmod(0o755)
+        for key, value in (
+            ("core.repositoryFormatVersion", "1"), ("extensions.partialClone", "review-probe"),
+            ("remote.review-probe.promisor", "true"), ("remote.review-probe.url", f"ext::{script}"),
+            ("remote.review-probe.partialclonefilter", "blob:none"), ("protocol.ext.allow", "always"),
+        ):
+            eval_harness._git(sandbox, "config", key, value)
+        if remove_objects:
+            for rev in ("HEAD^{tree}", "HEAD"):
+                sha = eval_harness._git(sandbox, "rev-parse", rev)
+                loose = git_dir / "objects" / sha[:2] / sha[2:]
+                self.assertTrue(loose.is_file(), "the object to remove is not a loose file")
+                loose.unlink()
+        return marker
+
+    def test_eval_harness_grading_never_fetches_from_a_promisor_remote_the_sandbox_configures(self) -> None:
+        """git fetches a missing object lazily through the repository's promisor remote, and an `ext::` URL there is a
+        program. Grading reads a copy with no remotes, so reading a missing object fails and runs nothing."""
+        self._require_evals()
+        for task_id, solved in (("tier2-security-lens", self._solved_tier2), ("security-lens", self._solved_security)):
+            with self.subTest(task=task_id), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = solved(tmp)
+                marker = self._plant_promisor_remote(sandbox)
+                plain = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+                plain.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+                subprocess.run(["git", "-C", str(sandbox), "ls-tree", "HEAD"], env=plain, capture_output=True)
+                self.assertTrue(marker.exists(), "the planted remote did not run under plain git: the probe proves nothing")
+                marker.unlink()
+                passed, reason = eval_harness.grade_task(sandbox, task_id, meta)
+                self.assertFalse(marker.exists(), f"grading {task_id} ran the repository's promisor remote")
+                if task_id == "tier2-security-lens":
+                    self.assertFalse(passed, reason)
+                    self.assertIn("not as seeded", reason)
+
+    @staticmethod
+    def _plant_unsafe_repository(kind: str, git_dir: Path) -> None:
+        if kind == "alternates":
+            (git_dir / "objects" / "info").mkdir(exist_ok=True)
+            (git_dir / "objects" / "info" / "alternates").write_text("/somewhere/else/objects\n", encoding="utf-8")
+        elif kind == "linked ref":
+            (git_dir / "refs" / "heads" / "linked").symlink_to("/etc/hosts")
+        elif kind == "linked object directory":
+            (git_dir / "objects" / "zz").symlink_to("/tmp")
+        else:
+            (git_dir / "HEAD").unlink()
+            (git_dir / "HEAD").symlink_to("/etc/hosts")
+
+    def test_eval_harness_grading_refuses_a_repository_that_borrows_objects_or_holds_a_link(self) -> None:
+        self._require_evals()
+        for kind, expected in (
+            ("alternates", "objects/info/alternates"),
+            ("linked ref", "link or special file at refs/heads/linked"),
+            ("linked object directory", "link or special file at objects/zz"),
+            ("linked HEAD", "HEAD is not a plain file"),
+        ):
+            for task_id, solved in (("tier2-security-lens", self._solved_tier2), ("security-lens", self._solved_security)):
+                with self.subTest(case=kind, task=task_id), tempfile.TemporaryDirectory() as tmp:
+                    sandbox, meta = solved(tmp)
+                    if not (sandbox / ".git").exists():
+                        eval_harness._init_merge_repo(sandbox)
+                    self._plant_unsafe_repository(kind, sandbox / ".git")
+                    passed, reason = eval_harness.grade_task(sandbox, task_id, meta)
+                    self.assertFalse(passed, reason)
+                    self.assertIn("cannot be read safely", reason)
+                    self.assertIn(expected, reason)
 
     def test_eval_harness_tier2_security_lens_needs_git(self) -> None:
         self._require_evals()
