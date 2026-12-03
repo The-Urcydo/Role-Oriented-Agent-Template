@@ -71,6 +71,16 @@ Do each once per repository (or once per organization, where GitHub offers that)
 
 Turn release immutability on once the project publishes releases: a release's tag and assets can then never be changed, which is the same promise `protect-release-tags.json` makes for the tag alone.
 
+## Known limits
+
+What this setup does not protect. Read it before you rely on it.
+
+- The ruleset (required `check`, and `agent-review` under `agent`) is the enforced gate, and it is the owner's to set up: nothing in the repository applies it. Without it no merge route below is enforced.
+- Without the guard (no `github` module, or a default branch that lacks `tools/merge_guarded.py`) the orchestrator follows the manual gate in `merge-work`. That depends on it following the published blocks and is weaker than the guard. Keep the `github` module so the guard ships.
+- The guard computes its tier floor from GitHub's file records, which can be lower than the local `tools/review_tier.py` floor (a binary file has no line count there). The review procedure still requires the local floor.
+- The guard does not detect a change of which branch is the default during its own run.
+- `agent-review` is only as strong as the reviewer's independence: GitHub cannot prove who posted it.
+
 ## If something goes wrong
 
 - The import fails: read the importer's message. GitHub rejects a file it cannot parse or validate. Compare with a ruleset exported from a working repository.
