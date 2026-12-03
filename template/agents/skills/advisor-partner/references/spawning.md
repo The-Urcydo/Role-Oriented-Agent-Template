@@ -6,8 +6,9 @@ This covers Implement mode and the contents of a Brief.
 
 In Implement mode, choose one way to run the confirmed work. Judge it by the work's size and by the context you already hold. Work in small batches, and tell every agent to do the same.
 
-1. **Do it yourself.** You, the advisor, do the work; it is never a task handed to the owner. Small work: at most one pull request of about Tier 0 or Tier 1 size (up to about 300 changed lines), with no open design decision. Also an operation the owner asked for, such as a merge, a tag or a release.
+1. **Do it yourself.** You, the advisor, do the work; it is never a task handed to the owner. Small work: at most one pull request that the review-tier tool computes as Tier 0 or Tier 1, whatever its line count (a short change under a sensitive path is Tier 2: move up to way 2), with no open design decision. Also an operation the owner asked for, such as a merge, a tag or a release.
    - You wear the builder role and, for a merge, the role the merge policy names. Say so in the pull request description, as the root `AGENTS.md` asks of a session that wears several roles. Merge as the project's merge policy says (the `merge-work` skill).
+   - If the project tracks work items, create and brief the item yourself with `new-work-item`, so the reviewer has one to move to `done`: a light one (`python3 tools/new_item.py <slug> --light`) unless it needs a security review. Then follow the builder charter from step 2: its step 1 stop is for a builder handed work with no item.
    - A tag, a release or any other irreversible action still needs the owner's explicit request.
    - Do not spawn a builder for this work.
 2. **Orchestrate it yourself.** Medium work: one or two pull requests, or work that gains from the context you already hold. Follow the `orchestrate-work` skill yourself. You spawn builders and reviewers and you do not build.

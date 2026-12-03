@@ -1504,7 +1504,11 @@ class DocsBeforeReviewTests(RepoTestCase):
         self.assertIn("change nothing", orchestrator)
         self.assertIn("A `done` item you own: merge", orchestrator)
         self.assertNotIn("after `done`", orchestrator)
-        self.assertIn("The docs it names go on the branch first", read("agents/roles/builder/ROLE.md"))
+        # the builder signals that its code is final with an owner change and no status change; the orchestrator hands back
+        self.assertIn('--owner orchestrator --next "docs ready"', read("agents/roles/builder/ROLE.md"))
+        self.assertIn('--owner orchestrator --next "docs ready"', read("agents/protocols/lifecycle.md"))
+        self.assertIn("`next_action` says `docs ready`", orchestrator)
+        self.assertIn('--owner builder --next "docs on the branch: move to review"', orchestrator)
         table = read("agents/README.md")
         doing = next(r for r in table.splitlines() if r.startswith("| `doing`"))
         self.assertIn("Docs to update", doing)
