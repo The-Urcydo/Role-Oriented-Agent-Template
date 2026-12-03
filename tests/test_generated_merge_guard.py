@@ -251,7 +251,8 @@ def test_merge_work_reads_the_policy_from_the_default_branch(agent_project):
     # A PR that flips `owner` to `agent` in its own checkout must not pick the grant-free route for itself.
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
     policy = skill.split("**Policy.**", 1)[1].split("\n", 1)[0]
-    assert "Read it from the trusted default branch with git, never from the item branch's checkout." in policy
+    assert "Read it from the trusted default branch with git, never from the item branch's checkout (`<default>` is its name: on GitHub the check below names it, elsewhere `git symbolic-ref --short refs/remotes/origin/HEAD` without the `origin/` prefix)." in policy
+    policy = policy.replace("`git symbolic-ref --short refs/remotes/origin/HEAD`", "")  # only the name is read from that ref
     assert ("Fetch once and read by the commit actually fetched, so nothing can move between check and read: "
             "`git fetch origin \"refs/heads/<default>\" && sha=$(git rev-parse --verify 'FETCH_HEAD^{commit}') && "
             "git show \"$sha:.copier-answers.yml\"`") in policy
