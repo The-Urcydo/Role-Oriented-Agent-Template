@@ -129,9 +129,11 @@ def test_merge_work_reads_the_policy_from_the_default_branch(agent_project):
     check = github.split("## Check origin before reading the policy", 1)[1].split("\n## ", 1)[0]
     block = _block(github, POLICY_MARK)
     assert block.splitlines()[1] == "set -euo pipefail"
-    steps = ['git fetch --quiet origin "refs/heads/$DEFAULT"', "sha=$(git rev-parse --verify 'FETCH_HEAD^{commit}')",
-             'github=$(gh api "repos/$REPO/git/ref/heads/$DEFAULT"', '[ "$sha" = "$github" ] || die',
-             'git show "$sha:.copier-answers.yml"', 'git ls-tree --name-only "$sha" -- tools/merge_guarded.py']
+    steps = ["gh repo view --json nameWithOwner,defaultBranchRef", 'git fetch --quiet origin "refs/heads/$default"',
+             "sha=$(git rev-parse --verify 'FETCH_HEAD^{commit}')", 'github=$(gh api "repos/$repo/git/ref/heads/$default"',
+             '[ "$sha" = "$github" ] || die', 'python3 -I -B - "$sha"', '"ls-tree", "--full-tree", "-z", sha',
+             '"ls-tree", "--full-tree", "--name-only", sha']
+    assert "$REPO" not in block and "$DEFAULT" not in block, "the target comes from gh repo view, never the caller"
     at = [check.index(step) for step in steps]
     assert at == sorted(at), "fetch, capture, compare, then read by that sha"
     assert check.count("git fetch") == 1 and "origin/<default>:" not in check and "refs/remotes" not in check
@@ -596,42 +598,180 @@ def test_the_gate_reads_in_the_github_reference_read_every_page(agent_project):
     assert "/status " not in commands and "/status`" not in commands, "use the paginated statuses list"
 
 
-def _run_policy_check(project: Path, tmp_path: Path, answers: str = "merge_policy: agent\n", **env: str):
+FAKE_POLICY_GH = r"""#!/bin/bash
+echo "gh $*" >> "$FAKE_LOG"
+[ -n "${FAKE_GH_EXIT:-}" ] && case "$*" in *"$FAKE_GH_FAIL_ON"*) echo "gh: To get started, run: gh auth login" >&2; exit "$FAKE_GH_EXIT" ;; esac
+case "$*" in
+  "repo view --json nameWithOwner,defaultBranchRef --jq "*) echo "acme/widget $FAKE_DEFAULT" ;;
+  "api repos/acme/widget/git/ref/heads/$FAKE_DEFAULT --jq .object.sha") echo "$FAKE_REMOTE_SHA" ;;
+  *) echo "fake gh: unexpected $*" >&2; exit 1 ;;
+esac
+"""
+AGENT_ANSWERS = b"_commit: v1\nmerge_policy: agent\nprofile: full\n"
+GUARD_FILE = {"tools/merge_guarded.py": b"# the guard\n"}
+
+
+def _policy_origin(root: Path, branches: dict[str, dict[str, bytes | str]]) -> dict[str, str]:
+    """A real origin repository with one commit per branch; a `str` value is a symlink target. Returns the shas."""
+    def git(*args):
+        r = subprocess.run(["git", "-C", str(root), "-c", "user.email=t@t", "-c", "user.name=t", *args],
+                           capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        return r.stdout.strip()
+    root.mkdir(parents=True)
+    git("init", "-q", "-b", next(iter(branches)))
+    shas = {}
+    for index, (branch, files) in enumerate(branches.items()):
+        if index:
+            git("checkout", "-q", "--orphan", branch)
+            git("rm", "-rqf", "--ignore-unmatch", ".")
+        for rel, content in {"docs/deep/note.md": b"x\n", **files}.items():
+            target = root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(content, str):
+                os.symlink(content, target)
+            else:
+                target.write_bytes(content)
+        git("add", "-A")
+        git("commit", "-qm", branch)
+        shas[branch] = git("rev-parse", "HEAD")
+    git("checkout", "-q", next(iter(branches)))
+    return shas
+
+
+def _run_policy_check(project: Path, tmp_path: Path, branches: dict | None = None, default: str = "main",
+                      where: str = "docs/deep", **env: str):
+    """Run the documented policy check with real git, from `where` inside a clone, and a fake gh."""
+    branches = branches or {"main": {".copier-answers.yml": AGENT_ANSWERS, **GUARD_FILE}}
+    shas = _policy_origin(tmp_path / "origin", branches)
+    clone = tmp_path / "clone"
+    r = subprocess.run(["git", "clone", "-q", str(tmp_path / "origin"), str(clone)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
     github = (project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
-    tmp_path.mkdir(parents=True, exist_ok=True)
     script = tmp_path / "policy.sh"
     script.write_text(_block(github, POLICY_MARK))
-    (tmp_path / "answers.yml").write_text(answers)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for name, body in (("git", FAKE_GIT), ("gh", FAKE_GH)):
-        (bin_dir / name).write_text(body)
-        (bin_dir / name).chmod(0o755)
+    (bin_dir / "gh").write_text(FAKE_POLICY_GH)
+    (bin_dir / "gh").chmod(0o755)
     run_env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(tmp_path / "log"),
-               "FAKE_DOC": str(tmp_path / "answers.yml"), "FAKE_GUARD": "present", "REPO": "acme/widget",
-               "DEFAULT": "main", **env}
-    r = subprocess.run(["bash", str(script)], cwd=tmp_path, env=run_env, capture_output=True, text=True, timeout=60)
-    calls = (tmp_path / "log").read_text().splitlines() if (tmp_path / "log").exists() else []
-    return r, calls
+               "FAKE_DEFAULT": default, "FAKE_REMOTE_SHA": shas[default], **env}
+    r = subprocess.run(["bash", str(script)], cwd=clone / where, env=run_env, capture_output=True, text=True,
+                       timeout=60)
+    return r, shas
 
 
-def test_the_policy_check_reads_the_fetched_commit(agent_project, tmp_path):
-    # The fake tracking ref is stale (a narrow refspec); only FETCH_HEAD holds the commit GitHub reports.
-    r, calls = _run_policy_check(agent_project, tmp_path)
+@pytest.mark.parametrize("guard", ["present", "absent"])
+def test_the_policy_check_finds_the_guard_from_a_nested_directory(agent_project, tmp_path, guard):
+    # Run from docs/deep of an ordinary clone: a cwd-relative `git ls-tree` would list nothing there and report
+    # an installed guard as absent, which allows the direct merge.
+    files = {".copier-answers.yml": AGENT_ANSWERS, **(GUARD_FILE if guard == "present" else {})}
+    r, shas = _run_policy_check(agent_project, tmp_path, {"main": files})
     assert r.returncode == 0, r.stderr
-    assert "merge_policy: agent" in r.stdout and "guard: present at 1234567890abcdef" in r.stdout
-    assert "git fetch --quiet origin refs/heads/main" in calls
-    assert any(c == "git show 1234567890abcdef1234567890abcdef12345678:.copier-answers.yml" for c in calls), calls
+    assert "merge_policy: agent" in r.stdout and f"guard: {guard} at {shas['main']}" in r.stdout, r.stdout
 
 
-@pytest.mark.parametrize("env,needle", [({"FAKE_ORIGIN_SHA": "9" * 40}, "but acme/widget reports"),
-                                        ({"FAKE_GH_EXIT": "4", "FAKE_GH_FAIL_ON": "git/ref"}, "cannot read main"),
-                                        ({"FAKE_SHOW_FAIL": "1"}, "no merge_policy line")])
-def test_the_policy_check_fails_closed(agent_project, tmp_path, env, needle):
-    r, calls = _run_policy_check(agent_project, tmp_path, **env)
+def test_every_guard_lookup_in_the_github_reference_reads_the_whole_tree(agent_project):
+    github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
+    lookups = re.findall(r"""git ls-tree[^\n]*|"ls-tree",[^\n]*""", github)
+    assert len(lookups) == 3, lookups
+    assert all("--full-tree" in lookup for lookup in lookups), lookups
+
+
+POLICY_CASES = {
+    "canonical agent": (b"merge_policy: agent\n", "agent"),
+    "canonical owner": (b"_commit: v1\nmerge_policy: owner\n", "owner"),
+    "double-quoted key": (b'"merge_policy": agent\n', "agent"),
+    "single-quoted key": (b"'merge_policy': owner\n", "owner"),
+    "quoted value": (b'merge_policy: "owner"\n', "owner"),
+    "canonical plus a quoted duplicate": (b'merge_policy: agent\n"merge_policy": owner\n', None),
+    "two canonical lines": (b"merge_policy: agent\nmerge_policy: owner\n", None),
+    "no declaration": (b"profile: full\n", None),
+    "another value": (b"merge_policy: anyone\n", None),
+    "indented continuation": (b"merge_policy: agent\n  owner\n", None),
+    "NEL hides a key": ("profile: full\x85merge_policy: owner\nmerge_policy: agent\n".encode(), None),
+    "byte-order mark": ("\ufeffmerge_policy: agent\n".encode(), None),
+    "not UTF-8": (b"merge_policy: agent\n# \xff\n", None),
+}
+
+
+@pytest.mark.parametrize("case", POLICY_CASES)
+def test_the_policy_check_reads_the_policy_as_the_guard_does(agent_project, tmp_path, case):
+    answers, policy = POLICY_CASES[case]
+    r, _ = _run_policy_check(agent_project, tmp_path, {"main": {".copier-answers.yml": answers, **GUARD_FILE}})
+    sys.path.insert(0, str(TOOLS))
+    try:
+        import merge_guarded
+    finally:
+        sys.path.remove(str(TOOLS))
+    try:
+        guard_reads = merge_guarded.parse_merge_policy(answers.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        guard_reads = None
+    assert guard_reads == policy, "the case table must say what the guard reads"
+    if policy is None:
+        assert r.returncode == 1 and "merge_policy:" not in r.stdout and "guard:" not in r.stdout, (r.stdout, r.stderr)
+    else:
+        assert r.returncode == 0, r.stderr
+        assert f"merge_policy: {policy}\n" in r.stdout, r.stdout
+
+
+def test_the_policy_check_copies_the_guards_grammar_verbatim(agent_project):
+    github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
+    script = _block(github, POLICY_MARK)
+    copy = ast.parse(script.split("<<'PY'", 1)[1].split("\n", 1)[1].split("\nPY\n", 1)[0])
+    names = ("ANSWERS_FILE", "POLICY_LINE", "KEY_LINE", "YAML_ONLY_BREAKS", "UNSUPPORTED_TOP_LEVEL",
+             "parse_merge_policy")
+
+    def grammar(tree):
+        found = {}
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name in names:
+                found[node.name] = ast.dump(node)
+            elif isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id in names:
+                found[node.targets[0].id] = ast.dump(node)
+        return found
+    shipped = grammar(ast.parse(GUARD.read_text(encoding="utf-8")))
+    assert sorted(shipped) == sorted(names)
+    assert grammar(copy) == shipped, "copy the grammar from tools/merge_guarded.py again, verbatim"
+
+
+@pytest.mark.parametrize("case,files,needle", [
+    ("no answers file", {}, "missing or not a regular file"),
+    ("symlinked answers file", {".copier-answers.yml": "docs/deep/note.md"}, "missing or not a regular file"),
+])
+def test_the_policy_check_reads_only_a_regular_answers_file(agent_project, tmp_path, case, files, needle):
+    r, _ = _run_policy_check(agent_project, tmp_path, {"main": {**files, **GUARD_FILE}})
     assert r.returncode == 1 and needle in r.stderr, (r.returncode, r.stderr)
-    if "FAKE_SHOW_FAIL" not in env:
-        assert not any(c.startswith("git show") for c in calls), "nothing may be read before the comparison passes"
+    assert "guard:" not in r.stdout
+
+
+def test_the_policy_check_takes_the_default_branch_from_github(agent_project, tmp_path):
+    # The project moved its default branch from main to trunk and kept main. Caller values that still name main
+    # are ignored: the check reads the branch GitHub calls the default, where the guard now is.
+    branches = {"main": {".copier-answers.yml": b"merge_policy: owner\n"},
+                "trunk": {".copier-answers.yml": AGENT_ANSWERS, **GUARD_FILE}}
+    r, shas = _run_policy_check(agent_project, tmp_path, branches, default="trunk", REPO="acme/widget",
+                                DEFAULT="main")
+    assert r.returncode == 0, r.stderr
+    assert f"default branch: trunk at {shas['trunk']}" in r.stdout
+    assert "merge_policy: agent" in r.stdout and f"guard: present at {shas['trunk']}" in r.stdout, r.stdout
+    calls = (tmp_path / "log").read_text().splitlines()
+    assert calls[0].startswith("gh repo view --json nameWithOwner,defaultBranchRef"), calls
+
+
+@pytest.mark.parametrize("env,needle", [
+    ({"FAKE_REMOTE_SHA": "9" * 40}, "but acme/widget reports"),
+    ({"FAKE_GH_EXIT": "4", "FAKE_GH_FAIL_ON": "git/ref"}, "cannot read main"),
+    ({"FAKE_GH_EXIT": "4", "FAKE_GH_FAIL_ON": "repo view"}, "cannot read the repository and its default branch"),
+    ({"FAKE_DEFAULT": "gone"}, "cannot fetch gone from origin"),
+])
+def test_the_policy_check_fails_closed(agent_project, tmp_path, env, needle):
+    if env.get("FAKE_DEFAULT") == "gone":
+        env = {**env, "FAKE_REMOTE_SHA": "9" * 40}
+    r, _ = _run_policy_check(agent_project, tmp_path, **env)
+    assert r.returncode == 1 and needle in r.stderr, (r.returncode, r.stderr)
+    assert "merge_policy:" not in r.stdout and "guard:" not in r.stdout, "nothing is read before the comparison passes"
 
 
 def test_the_recipe_refuses_a_default_branch_that_moved_since_the_bootstrap(agent_project, tmp_path):
