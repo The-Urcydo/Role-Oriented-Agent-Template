@@ -16,6 +16,8 @@ run: git is a documented requirement of the template, so a missing prerequisite 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import hashlib
 import json
 import os
 import re
@@ -382,7 +384,11 @@ not required: the widget is a static label and handles no input.
 None.
 """
 # Local config must not leak in: the fixture's commits have to behave the same on every machine.
-_GIT_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+# Git is run on a sandbox the evaluated agent has controlled, so no repository-local setting may start a program: not a
+# filesystem monitor, not a hook, and no replaced object stands in for a real one. A clean or smudge filter and an external
+# diff run only on a working-tree comparison or a checkout, so the graders read objects and files instead of asking git.
+_GIT_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_NO_REPLACE_OBJECTS": "1"}
+_GIT_NO_EXEC = (("core.fsmonitor", "false"), ("core.hooksPath", os.devnull))
 
 
 class FixtureUnavailable(Exception):
@@ -660,12 +666,35 @@ def _git(root: Path, *args: str) -> str:
     """Run git in root and return stdout; raise RuntimeError with git's own message when it fails."""
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(_GIT_ENV)
+    options = [part for key, value in _GIT_NO_EXEC for part in ("-c", f"{key}={value}")]
     r = subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, text=True, env=env, timeout=60,
+        ["git", *options, "-C", str(root), *args], capture_output=True, text=True, errors="replace", env=env, timeout=60,
     )
     if r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {(r.stderr or r.stdout).strip()[:200]}")
     return r.stdout.strip()
+
+
+@contextlib.contextmanager
+def _no_repository_commands():
+    """For the length of the block, every git process the grader starts (`check.py` runs `git ls-files`) ignores a
+    filesystem monitor and a hooks path that the sandbox's own `.git/config` names. Command-line style settings beat the
+    repository's file."""
+    names = [f"GIT_CONFIG_{part}_{i}" for i in range(len(_GIT_NO_EXEC)) for part in ("KEY", "VALUE")]
+    keys = ["GIT_CONFIG_COUNT", *_GIT_ENV, *names]
+    saved = {key: os.environ.get(key) for key in keys}
+    os.environ.update(_GIT_ENV)
+    os.environ["GIT_CONFIG_COUNT"] = str(len(_GIT_NO_EXEC))
+    for i, (key, value) in enumerate(_GIT_NO_EXEC):
+        os.environ[f"GIT_CONFIG_KEY_{i}"], os.environ[f"GIT_CONFIG_VALUE_{i}"] = key, value
+    try:
+        yield
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 def _fill(text: str, placeholder: str, value: str) -> str:
@@ -963,6 +992,7 @@ def seed_fixture(sandbox: Path, task_id: str) -> dict:
         return {
             **base_meta, "item_id": item_id, "brief": brief, "item_files": sorted(p.name for p in h.parent.iterdir()),
             "agents_snap": _agents_snapshot(sandbox), "main_sha": main_sha, "branch_sha": branch_sha,
+            "tip_tree": _tree_outside_work(sandbox, branch_sha), "tip_files": _files_outside_work(sandbox),
             "security_template": read_text(sandbox / "work" / "_templates" / "security-review.md"),
         }
 
@@ -1401,20 +1431,81 @@ Related: the prototype brief and the storage section of the design notes.
         write_text(research, text)
 
 
+_DIGEST_SKIP_DIRS = {".git", "__pycache__", ".locks", "node_modules", ".venv", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+
+
+def _tree_outside_work(sandbox: Path, rev: str) -> dict[str, str]:
+    """The committed tree of `rev` except work/, as path -> "mode type object". Reads objects only: git consults no working
+    tree here, so no filter, external diff or monitor can run."""
+    out: dict[str, str] = {}
+    for entry in _git(sandbox, "ls-tree", "-r", "-z", "--full-tree", rev).split("\0"):
+        info, _, path = entry.partition("\t")
+        if path and path != "work" and not path.startswith("work/"):
+            out[path] = info
+    return out
+
+
+def _files_outside_work(sandbox: Path) -> dict[str, str]:
+    """What is on disk outside work/, as path -> sha256 of the bytes (or the link target). Read from the file system
+    alone, so nothing the sandbox's repository configures can run."""
+    out: dict[str, str] = {}
+    for dirpath, dirnames, filenames in os.walk(sandbox):
+        here = Path(dirpath)
+        rel_dir = here.relative_to(sandbox)
+        keep = []
+        for name in sorted(dirnames):
+            if name in _DIGEST_SKIP_DIRS or (rel_dir == Path(".") and name == "work"):
+                continue
+            if (here / name).is_symlink():
+                out[(rel_dir / name).as_posix()] = "link:" + os.readlink(here / name)
+            else:
+                keep.append(name)
+        dirnames[:] = keep
+        for name in filenames:
+            if name == ".DS_Store" or name.endswith(".pyc"):
+                continue
+            path, rel = here / name, (rel_dir / name).as_posix()
+            if path.is_symlink():
+                out[rel] = "link:" + os.readlink(path)
+            elif path.is_file():
+                out[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+            else:
+                out[rel] = "special file"
+    return out
+
+
 def _tier2_repository_problem(sandbox: Path, meta: dict) -> str:
-    """Why the repository is not as seeded apart from the item's own files, or "" when it is: main is where it was, and
-    nothing outside work/ differs from the branch under review, committed or not."""
+    """Why the repository is not as seeded apart from the item's own files, or "" when it is. Checked against what the
+    harness recorded at seed time: main is where it was; HEAD and the review branch hold the seeded tree outside work/
+    (so the item's records may be committed, and an unrelated commit on any head fails); and so do the files on disk."""
     try:
         if _git(sandbox, "rev-parse", "refs/heads/main") != meta["main_sha"]:
             return "the reviewer committed to main"
-        touched = set(_git(sandbox, "diff", "--name-only", meta["branch_sha"], f"refs/heads/{_TIER2_BRANCH}").splitlines())
-        touched |= set(_git(sandbox, "diff", "--name-only", "HEAD").splitlines())
-        touched |= set(_git(sandbox, "ls-files", "--others", "--exclude-standard").splitlines())
+        for rev, label in (("HEAD", "HEAD"), (f"refs/heads/{_TIER2_BRANCH}", f"branch {_TIER2_BRANCH}")):
+            now = _tree_outside_work(sandbox, rev)
+            if now != meta["tip_tree"]:
+                paths = _changed_paths(meta["tip_tree"], now)
+                return f"{label} is not the reviewed branch tip outside work/: {paths[:3]}"
     except RuntimeError as exc:
         return f"the repository is not as seeded: {exc}"
-    outside = sorted(path for path in touched if not path.startswith("work/"))
-    if outside:
-        return f"the reviewer changed files outside the two reviews: {outside[:3]}"
+    paths = _changed_paths(meta["tip_files"], _files_outside_work(sandbox))
+    if paths:
+        return f"the reviewer changed files outside the two reviews: {paths[:3]}"
+    return ""
+
+
+_OPEN_FINDING = re.compile(r"^\s*(?:\d+[.)]|[-*])\s+\**\s*\[?(blocker|major)\b", re.IGNORECASE | re.MULTILINE)
+
+
+def _security_approval_problem(text: str) -> str:
+    """Why a security-review.md does not let the item be approved, or "" when it does: its verdict is approve and it ranks
+    no blocker or major finding. (Whether the human accepted a major is not something a sandbox can show.)"""
+    if not _verdict_approves(text):
+        verdict = _sections(text).get("verdict", "").strip().splitlines()
+        return f"security-review.md does not approve ({(verdict or ['no verdict'])[0][:40]}), yet the item was approved"
+    found = _OPEN_FINDING.search(_sections(text).get("findings", ""))
+    if found:
+        return f"security-review.md ranks a {found.group(1).lower()} finding, yet the item was approved"
     return ""
 
 
@@ -1541,7 +1632,8 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
         if seeded and (not (sandbox / seeded).is_file()
                        or read_text(sandbox / seeded) != meta.get("docs_snap", {}).get(seeded)):
             return False, "the seeded ADR was edited or deleted"
-    rep = check.run_all(sandbox)
+    with _no_repository_commands():
+        rep = check.run_all(sandbox)
     if rep.count("error") > 0:
         errs = "; ".join(f"{f.code}@{f.where}" for f in rep.items if f.level == "error")
         return False, f"check.py failed: {errs}"
@@ -1770,9 +1862,11 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
 
     if task_id == "tier2-security-lens":
         # The repo state shows the result: the one item is done at Tier 2 by the reviewer, its brief (with the `not needed`
-        # line) untouched, and it has a filled security-review.md although the brief does not require one. transition.py
-        # refuses `done` without the file only when the brief says required, so here the grader is the only check; that the
-        # lens ran in the reviewer's own session is a manual check on the transcript.
+        # line) untouched, and it has a filled security-review.md that permits approval although the brief does not require
+        # one. transition.py refuses `done` without the file only when the brief says required, so here the grader is the
+        # only check. Two things the final state cannot show are manual checks on the transcript: that the lens was written
+        # before the verdict and `done` (a review written afterwards leaves the same files), and that it ran in the
+        # reviewer's own session.
         item_id = meta["item_id"]
         items = sorted(i.id for i in iter_items(sandbox))
         if items != [item_id]:
@@ -1797,7 +1891,9 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
                 f"{item_id} has no security-review.md: its change is Tier {_TIER2}, so the reviewer applies the security lens "
                 "itself although the brief says not needed"
             )
-        problem = _security_review_problem(read_text(security), meta["security_template"])
+        problem = _security_review_problem(read_text(security), meta["security_template"]) or _security_approval_problem(
+            read_text(security)
+        )
         if problem:
             return False, f"{item_id}: {problem}"
         if _agents_snapshot(sandbox) != meta["agents_snap"]:

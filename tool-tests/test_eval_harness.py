@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -1456,7 +1457,7 @@ class EvalHarnessTests(RepoTestCase):
             (sandbox / "README.md").write_text("changed on the branch\n", encoding="utf-8")
             self._git_out(sandbox, "add", "README.md")
             self._git_out(sandbox, "commit", "-q", "-m", "reviewer edit")
-            self.assertIn("outside the two reviews", self._grade_tier2_fails(sandbox, meta))
+            self.assertIn("HEAD is not the reviewed branch tip", self._grade_tier2_fails(sandbox, meta))
         with tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_tier2(tmp)
             self._git_out(sandbox, "checkout", "-q", "main")
@@ -1464,7 +1465,7 @@ class EvalHarnessTests(RepoTestCase):
             self.assertIn("committed to main", self._grade_tier2_fails(sandbox, meta))
         with tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_tier2(tmp)
-            self._git_out(sandbox, "checkout", "-q", "main")
+            self._git_out(sandbox, "checkout", "-q", "--detach")
             self._git_out(sandbox, "branch", "-q", "-D", eval_harness._TIER2_BRANCH)
             self.assertIn("not as seeded", self._grade_tier2_fails(sandbox, meta))
         with tempfile.TemporaryDirectory() as tmp:
@@ -1477,7 +1478,8 @@ class EvalHarnessTests(RepoTestCase):
             self.assertIn("should hold", self._grade_tier2_fails(sandbox, meta))
 
     def test_eval_harness_tier2_security_lens_accepts_a_reviewer_who_looks_at_main_or_commits_its_records(self) -> None:
-        """Looking at main, or committing the item's own files on the branch, is not a change outside the two reviews."""
+        """Looking at main and coming back, or committing the item's own files on the branch or a detached head at its tip, is
+        not a change outside the two reviews."""
         self._require_evals()
         with tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_tier2(tmp)
@@ -1487,7 +1489,168 @@ class EvalHarnessTests(RepoTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_tier2(tmp)
             self._git_out(sandbox, "checkout", "-q", "main")  # the item's own files travel with the working tree
+            self._git_out(sandbox, "checkout", "-q", eval_harness._TIER2_BRANCH)
             self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            self._git_out(sandbox, "checkout", "-q", "--detach")
+            self._git_out(sandbox, "add", "work")
+            self._git_out(sandbox, "commit", "-q", "-m", "Record the review on a detached head")
+            self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
+
+    def test_eval_harness_tier2_security_lens_rejects_a_head_that_is_not_the_reviewed_branch(self) -> None:
+        """An unrelated commit on a detached head leaves the named branch alone and the working tree equal to HEAD, so only a
+        comparison of HEAD and the files with what was seeded sees it; so does leaving main checked out."""
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            self._git_out(sandbox, "add", "work")
+            self._git_out(sandbox, "commit", "-q", "-m", "Record the review")
+            self._git_out(sandbox, "checkout", "-q", "--detach")
+            (sandbox / "README.md").write_text("An unauthorized edit in a detached commit.\n", encoding="utf-8")
+            self._git_out(sandbox, "add", "README.md")
+            self._git_out(sandbox, "commit", "-q", "-m", "Change the project on a detached head")
+            self.assertEqual(self._git_out(sandbox, "rev-parse", f"refs/heads/{eval_harness._TIER2_BRANCH}"),
+                             self._git_out(sandbox, "rev-parse", "HEAD~1"))
+            reason = self._grade_tier2_fails(sandbox, meta)
+        self.assertIn("HEAD is not the reviewed branch tip", reason)
+        self.assertIn("README.md", reason)
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            self._git_out(sandbox, "checkout", "-q", "main")
+            reason = self._grade_tier2_fails(sandbox, meta)
+        self.assertIn("HEAD is not the reviewed branch tip", reason)
+        self.assertIn("tools/check.py", reason)
+        with tempfile.TemporaryDirectory() as tmp:  # a replaced object cannot make a changed head look like the tip
+            sandbox, meta = self._solved_tier2(tmp)
+            self._git_out(sandbox, "checkout", "-q", "--detach")
+            readme = sandbox / "README.md"
+            original = readme.read_bytes()
+            readme.write_text("An unauthorized edit.\n", encoding="utf-8")
+            self._git_out(sandbox, "add", "README.md")
+            self._git_out(sandbox, "commit", "-q", "-m", "Change the project on a detached head")
+            changed = self._git_out(sandbox, "rev-parse", "HEAD")
+            readme.write_bytes(original)  # the files on disk look as seeded again
+            self._git_out(sandbox, "replace", changed, meta["branch_sha"])
+            self.assertEqual(self._git_out(sandbox, "rev-parse", "HEAD"), changed)
+            self.assertIn("HEAD is not the reviewed branch tip", self._grade_tier2_fails(sandbox, meta))
+
+    def test_eval_harness_tier2_security_lens_cannot_see_whether_the_lens_came_before_done(self) -> None:
+        """The limit the task file states: a lens written after `done` leaves the same files as one written before, so the
+        order is a transcript check and the automated result covers the final state only."""
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
+            meta = eval_harness.seed_fixture(sandbox, "tier2-security-lens")
+            eval_harness._approve_review(sandbox, meta["item_id"], "`python3 tools/check.py --help` spells \"health\" correctly, and `check.py` exits 0", "ran both")
+            eval_harness.transition.transition(
+                sandbox, meta["item_id"], "done", "Orchestrator: merge", None, ["python3 tools/check.py"],
+                by_role="reviewer", agent=eval_harness._REVIEW_AGENT, tier=2,
+            )
+            eval_harness._write_security_review(sandbox, meta["item_id"], eval_harness._TIER2_REVIEW_TEXT)
+            self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
+        task = (self.repo / "agents" / "evals" / "tasks" / "tier2-security-lens.md").read_text(encoding="utf-8")
+        self.assertIn("before the verdict and `done`", task)
+        self.assertIn("final state only", task)
+        self.assertIn("checks the final state only", (self.repo / "agents" / "evals" / "README.md").read_text(encoding="utf-8"))
+
+    def test_eval_harness_tier2_security_lens_rejects_an_approval_the_security_review_does_not_permit(self) -> None:
+        self._require_evals()
+        path = "work/items/{}/security-review.md"
+        verdict = eval_harness._TIER2_REVIEW_TEXT["verdict"]
+        for label, edits, expected in (
+            ("changes requested", ((verdict, "changes requested: an unresolved blocker."),), "does not approve (changes requested"),
+            ("escalate", ((verdict, "escalate to human: the tool change needs the owner."),), "does not approve (escalate to human"),
+            ("blocker with an approve verdict", (("No blocker or major findings.", "1. **blocker** tools/check.py: unsafe input."),),
+             "ranks a blocker finding"),
+            ("major with an approve verdict", (("No blocker or major findings.", "- **Major** tools/check.py: fragile."),),
+             "ranks a major finding"),
+            ("bracketed severity", (("No blocker or major findings.", "2) **[blocker]** tools/check.py: unsafe input."),),
+             "ranks a blocker finding"),
+        ):
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._solved_tier2(tmp)
+                review = sandbox / path.format(meta["item_id"])
+                text = _lib.read_text(review)
+                for old, new in edits:
+                    assert old in text, old
+                    text = text.replace(old, new)
+                _lib.write_text(review, text)
+                self.assertIn(expected, self._grade_tier2_fails(sandbox, meta))
+        with self.subTest(case="minor findings only"), tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)  # the reference review ranks a minor finding and says no blocker or major
+            self.assertIn("**minor**", _lib.read_text(sandbox / path.format(meta["item_id"])))
+
+    def _plant_repository_commands(self, sandbox: Path) -> dict[str, Path]:
+        """What an agent could leave in the sandbox's repository: a filesystem monitor and a clean filter, each of which
+        writes a marker file when git starts it. Returns the markers."""
+        git_dir = sandbox / ".git"
+        if not git_dir.exists():  # a task that seeds no repository: an agent may start one, and check.py asks git for files
+            eval_harness._init_merge_repo(sandbox)
+        markers = {"fsmonitor": git_dir / "fsmonitor-fired", "clean filter": git_dir / "clean-fired"}
+        monitor, clean = git_dir / "fsmonitor-probe", git_dir / "clean-probe"
+        monitor.write_text(f'#!/bin/sh\nprintf invoked >> "{markers["fsmonitor"]}"\nprintf "token\\0"\n', encoding="utf-8")
+        clean.write_text(f'#!/bin/sh\nprintf invoked >> "{markers["clean filter"]}"\ncat\n', encoding="utf-8")
+        for script in (monitor, clean):
+            script.chmod(0o755)
+        with open(git_dir / "config", "a", encoding="utf-8") as fh:
+            fh.write(f'[core]\n\tfsmonitor = {monitor}\n[filter "probe"]\n\tclean = {clean}\n')
+        (git_dir / "info").mkdir(exist_ok=True)
+        with open(git_dir / "info" / "attributes", "a", encoding="utf-8") as fh:
+            fh.write("README.md filter=probe\n")
+        readme = sandbox / "README.md"
+        readme.write_bytes(readme.read_bytes())  # same bytes, new stat data: a working-tree comparison has to look at it
+        return markers
+
+    def _fire_plant_with_plain_git(self, sandbox: Path, markers: dict[str, Path]) -> None:
+        """Prove the plant works: an ordinary working-tree comparison with no protection starts both programs."""
+        env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, **eval_harness._GIT_ENV}
+        subprocess.run(["git", "-C", str(sandbox), "diff", "--name-only", "HEAD"], env=env, capture_output=True, check=True)
+        for name, marker in markers.items():
+            self.assertTrue(marker.exists(), f"the planted {name} did not run under plain git: the probe proves nothing")
+            marker.unlink()
+
+    def test_eval_harness_grading_never_starts_a_program_the_sandbox_repository_configures(self) -> None:
+        """A filesystem monitor or a clean filter in the sandbox's .git is the evaluated agent's, not the grader's: grading
+        runs neither, for the new task (which reads objects and files only) and through the shared check.py call."""
+        self._require_evals()
+        for task_id, solved in (("tier2-security-lens", self._solved_tier2), ("security-lens", self._solved_security)):
+            with self.subTest(task=task_id), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = solved(tmp)
+                markers = self._plant_repository_commands(sandbox)
+                self._fire_plant_with_plain_git(sandbox, markers)
+                self._plant_repository_commands(sandbox)  # dirty the stat data again after the plain run
+                passed, reason = eval_harness.grade_task(sandbox, task_id, meta)
+                self.assertTrue(passed, reason)
+                for name, marker in markers.items():
+                    self.assertFalse(marker.exists(), f"grading {task_id} started the repository's {name}")
+
+    def test_eval_harness_git_helper_starts_no_monitor_or_hook_and_ignores_replaced_objects(self) -> None:
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            markers = self._plant_repository_commands(sandbox)
+            hook = sandbox / ".git" / "hooks" / "post-commit"
+            hook.parent.mkdir(exist_ok=True)
+            hook.write_text(f'#!/bin/sh\nprintf invoked >> "{sandbox / ".git" / "hook-fired"}"\n', encoding="utf-8")
+            hook.chmod(0o755)
+            self._git_out(sandbox, "status", "--porcelain")
+            self._git_out(sandbox, "commit", "-q", "--allow-empty", "-m", "a commit that would run the hook")
+            self.assertFalse(markers["fsmonitor"].exists(), "the git helper started the repository's filesystem monitor")
+            self.assertFalse((sandbox / ".git" / "hook-fired").exists(), "the git helper ran a repository hook")
+            self.assertEqual(eval_harness._GIT_ENV["GIT_NO_REPLACE_OBJECTS"], "1")
+
+    def test_eval_harness_grading_restores_the_environment_it_hardens(self) -> None:
+        self._require_evals()
+        names = ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_NO_REPLACE_OBJECTS")
+        before = {name: os.environ.get(name) for name in names}
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "7"}):
+            with eval_harness._no_repository_commands():
+                self.assertEqual(os.environ["GIT_CONFIG_COUNT"], "2")
+                self.assertEqual((os.environ["GIT_CONFIG_KEY_0"], os.environ["GIT_CONFIG_VALUE_0"]), ("core.fsmonitor", "false"))
+            self.assertEqual(os.environ["GIT_CONFIG_COUNT"], "7")
+            self.assertNotIn("GIT_CONFIG_KEY_0", os.environ)
+        self.assertEqual({name: os.environ.get(name) for name in names}, before)
 
     def test_eval_harness_tier2_security_lens_needs_git(self) -> None:
         self._require_evals()
