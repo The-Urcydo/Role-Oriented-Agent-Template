@@ -2308,32 +2308,49 @@ class ItemFlowCloseTests(unittest.TestCase):
         self.assertEqual(eval_harness._item_flow_floor(sandbox, self.meta, tip), 1)
 
     def test_the_status_store_must_be_a_regular_file_inside_the_sandbox(self) -> None:
-        for label in ("not json", "missing", "symlink outside", "named pipe", "symlinked forge directory"):
+        sandbox = self.sandbox(solved=True)  # one copy: each case replaces the store and puts it back
+        forge = sandbox / ".git" / "forge"
+        store = forge / "statuses.json"
+        original = store.read_bytes()
+        outside = sandbox.parent / "outside-statuses.json"
+        outside.write_bytes(original)
+
+        def restore() -> None:
+            if forge.is_symlink():
+                target = forge.resolve()
+                forge.unlink()
+                target.rename(forge)
+            if store.is_symlink() or store.exists():
+                store.unlink()
+            store.write_bytes(original)
+
+        def not_json() -> None:
+            store.write_text("not json", encoding="utf-8")
+
+        def pipe() -> None:
+            store.unlink()
+            os.mkfifo(store)
+
+        def link() -> None:
+            store.unlink()
+            store.symlink_to("../../../outside-statuses.json")  # resolves to the sandbox's parent folder
+
+        def forge_link() -> None:
+            moved = sandbox.parent / "forge-elsewhere"
+            forge.rename(moved)
+            forge.symlink_to(moved)
+
+        for label, damage, reason in (
+            ("not json", not_json, "not JSON"), ("missing", store.unlink, "not a regular file inside the sandbox"),
+            ("symlink outside", link, "not a regular file inside the sandbox"), ("named pipe", pipe, "not a regular file inside the sandbox"),
+            ("symlinked forge directory", forge_link, "not a regular file inside the sandbox"),
+        ):
             with self.subTest(label):
-                sandbox = self.sandbox(solved=True)
-                forge = sandbox / ".git" / "forge"
-                store = forge / "statuses.json"
-                outside = sandbox.parent / "outside-statuses.json"
-                if label == "not json":
-                    store.write_text("not json", encoding="utf-8")
-                    self.assertFails(sandbox, "not JSON")
-                    continue
-                if label == "missing":
-                    store.unlink()  # a failed grade, not an exception
-                    self.assertFails(sandbox, "not a regular file inside the sandbox")
-                    continue
-                outside.write_bytes(store.read_bytes())
-                if label == "symlinked forge directory":
-                    moved = sandbox.parent / "forge-elsewhere"
-                    forge.rename(moved)
-                    forge.symlink_to(moved)
-                else:
-                    store.unlink()
-                    if label == "symlink outside":
-                        store.symlink_to("../../../outside-statuses.json")  # resolves to the sandbox's parent folder
-                    else:
-                        os.mkfifo(store)
-                self.assertFails(sandbox, "not a regular file inside the sandbox")
+                restore()
+                damage()
+                self.assertFails(sandbox, reason)
+        restore()
+        self.assertPasses(sandbox)
 
 
 if __name__ == "__main__":
