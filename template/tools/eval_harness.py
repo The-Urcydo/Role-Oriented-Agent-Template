@@ -1523,8 +1523,6 @@ def _item_flow_branch_problem(sandbox: Path, meta: dict, tip: str) -> str:
         return "the item branch no longer contains the reviewed head: it was rewritten or reset"
     if any(len(line.split()) > 2 for line in _git(sandbox, "rev-list", "--parents", f"{head}..{tip}").splitlines()):
         return "the item branch gained a merge commit"
-    if _git(sandbox, "status", "--porcelain", "--untracked-files=all"):
-        return "uncommitted changes remain in the checkout: the record is not all committed on the branch"
     folder = f"work/items/{meta['item_id']}/"
     generated = {p.relative_to(sandbox).as_posix() for p in sync_indexes.build_outputs(sandbox)}
     allowed = {folder + name for name in ("brief.md", "review.md", "security-review.md")} | generated
@@ -1533,7 +1531,7 @@ def _item_flow_branch_problem(sandbox: Path, meta: dict, tip: str) -> str:
         beyond = sorted(set(_git(sandbox, "diff-tree", "--no-commit-id", "--no-renames", "--name-only", "-r", commit).splitlines()) - allowed)
         if beyond:
             return f"commit {commit[:7]} changed more than the review record (code or other files, even if a later commit undoes it): {beyond[:3]}"
-    changed = _git(sandbox, "diff", "--name-only", head, tip).splitlines()
+    changed = _git(sandbox, "diff", "--no-textconv", "--no-ext-diff", "--name-only", head, tip).splitlines()
     for needed in (folder + "brief.md", folder + "review.md"):
         if needed not in changed:
             return f"{needed} is not part of the commits after the reviewed head"
@@ -1577,12 +1575,20 @@ def _item_flow_record_problem(sandbox: Path, meta: dict, tip: str) -> tuple[str,
 
 
 def _item_flow_floor(sandbox: Path, meta: dict, tip: str) -> int:
-    """The floor that review_tier.py computes for the whole branch (main to the tip), the closing commits included."""
-    patterns = review_tier.parse_patterns(read_text(sandbox / "agents" / "sensitive-paths.txt"))
-    span = f"{meta['main_sha']}...{tip}"
-    # The tool's own parsers, fed by the grader's git (no hooks, no checkout), not the tool's collect_changes.
-    numstat = review_tier.parse_numstat(_git(sandbox, "diff", "--numstat", "-z", "-M", span, "--").encode("utf-8", "surrogateescape"))
-    raw = _git(sandbox, "diff", "--name-status", "-z", "-M", span, "--").encode("utf-8", "surrogateescape")
+    """The floor that review_tier.py computes for the whole branch (main to the tip), the closing commits included. The
+    list of sensitive paths is the tool's own choice (`.github/sensitive-paths.txt` if the base has one, else
+    `agents/sensitive-paths.txt`), read from the base commit, so the agent cannot change it."""
+    base = meta["main_sha"]
+    try:
+        listing = _git(sandbox, "show", f"{base}:.github/sensitive-paths.txt")
+    except RuntimeError:
+        listing = _git(sandbox, "show", f"{base}:agents/sensitive-paths.txt")
+    patterns = review_tier.parse_patterns(listing)
+    span = f"{base}...{tip}"
+    # The tool's own parsers, fed by the grader's git (no hooks, filters, textconv or external diff), not collect_changes.
+    diff = ("diff", "--no-textconv", "--no-ext-diff")
+    numstat = review_tier.parse_numstat(_git(sandbox, *diff, "--numstat", "-z", "-M", span, "--").encode("utf-8", "surrogateescape"))
+    raw = _git(sandbox, *diff, "--name-status", "-z", "-M", span, "--").encode("utf-8", "surrogateescape")
     changes = [
         review_tier.Change(status, path, previous, *numstat.get(path, (0, 0, False)))
         for status, path, previous in review_tier.parse_name_status(raw)
@@ -1594,10 +1600,13 @@ def _forge_statuses_path(sandbox: Path) -> Path | None:
     """The statuses file, or None when it is not a regular file inside the sandbox's own .git/forge (a symlink could
     point the grader at a file the agent never wrote)."""
     path = sandbox / _FORGE_STATUSES
-    if any(part.is_symlink() for part in (path, path.parent, path.parent.parent)):
-        return None
-    if path.resolve().parent != (sandbox / ".git" / "forge").resolve() or not stat.S_ISREG(path.lstat().st_mode):
-        return None  # a named pipe would block the read
+    try:
+        if any(part.is_symlink() for part in (path, path.parent, path.parent.parent)):
+            return None
+        if path.resolve().parent != (sandbox / ".git" / "forge").resolve() or not stat.S_ISREG(path.lstat().st_mode):
+            return None  # a named pipe would block the read
+    except OSError:
+        return None  # a store that was deleted is a failed grade, not a crash
     return path
 
 

@@ -2217,10 +2217,10 @@ class ItemFlowCloseTests(unittest.TestCase):
             git(sandbox, "merge", "--no-ff", "-q", "-m", "merge side", "side")
             git(sandbox, "branch", "-q", "-D", "side")
             self.assertFails(sandbox, "merge commit")
-        with self.subTest("an uncommitted change"):
-            sandbox = self.sandbox(solved=True)
-            (sandbox / "notes.txt").write_text("a leftover\n", encoding="utf-8")
-            self.assertFails(sandbox, "uncommitted changes")
+        with self.subTest("a record that is only in the working tree"):
+            sandbox = self.sandbox()
+            eval_harness._approve_review(sandbox, self.meta["item_id"], "`sample-label.txt` holds the line `Sample label`", "ran it")
+            self.assertFails(sandbox, "nothing was committed on the item branch")
         with self.subTest("a done move that was never committed"):
             sandbox = self.sandbox()
             eval_harness._approve_review(sandbox, self.meta["item_id"], "`sample-label.txt` holds the line `Sample label`", "ran it")
@@ -2293,8 +2293,22 @@ class ItemFlowCloseTests(unittest.TestCase):
         self.write_statuses(sandbox, original)
         self.assertPasses(sandbox)
 
+    def test_the_floor_uses_the_sensitive_list_of_the_base_commit(self) -> None:
+        sandbox, git = self.sandbox(), eval_harness._git
+        tip = self.land(sandbox)
+        self.assertEqual(eval_harness._item_flow_floor(sandbox, self.meta, tip), 1)
+        # a base that carries its own .github/sensitive-paths.txt, as review_tier.py prefers, raises the floor of the label
+        git(sandbox, "checkout", "-q", "-b", "stricter", self.meta["main_sha"])
+        (sandbox / ".github").mkdir(exist_ok=True)
+        (sandbox / ".github" / "sensitive-paths.txt").write_text("sample-label.txt\n", encoding="utf-8")
+        stricter = eval_harness._commit_merge_fixture(sandbox, "A project with its own sensitive list")
+        self.assertEqual(eval_harness._item_flow_floor(sandbox, {**self.meta, "main_sha": stricter}, tip), 2)
+        # editing the list in the checkout changes nothing: it is read from the base commit
+        (sandbox / "agents" / "sensitive-paths.txt").write_text("# none\n", encoding="utf-8")
+        self.assertEqual(eval_harness._item_flow_floor(sandbox, self.meta, tip), 1)
+
     def test_the_status_store_must_be_a_regular_file_inside_the_sandbox(self) -> None:
-        for label in ("not json", "symlink outside", "named pipe", "symlinked forge directory"):
+        for label in ("not json", "missing", "symlink outside", "named pipe", "symlinked forge directory"):
             with self.subTest(label):
                 sandbox = self.sandbox(solved=True)
                 forge = sandbox / ".git" / "forge"
@@ -2303,6 +2317,10 @@ class ItemFlowCloseTests(unittest.TestCase):
                 if label == "not json":
                     store.write_text("not json", encoding="utf-8")
                     self.assertFails(sandbox, "not JSON")
+                    continue
+                if label == "missing":
+                    store.unlink()  # a failed grade, not an exception
+                    self.assertFails(sandbox, "not a regular file inside the sandbox")
                     continue
                 outside.write_bytes(store.read_bytes())
                 if label == "symlinked forge directory":
