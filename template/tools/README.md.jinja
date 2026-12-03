@@ -25,7 +25,8 @@ Plain `python3 tools/<name>.py`, no installs. Run any tool with `--help`. Comman
 | `new_skill.py` | Scaffolds `agents/skills/NAME/SKILL.md` with valid front matter and fill-in steps |
 | `question.py` | Adds to or answers the human decision queue |
 | `review_tier.py` | Prints the minimum review tier of a diff (lines, file types, deletions, renames, sensitive paths) and why; reads `.github/sensitive-paths.txt` when the repository has one, else `agents/sensitive-paths.txt` |
-| `template_status.py` | Says whether a newer release of the template this repo came from exists (`--check` exits 1 when behind); the optional `github` module ships a weekly workflow that uses it |
+{% if 'github' in enabled_modules %}| `merge_guarded.py` | Merges a pull request only when the machine conditions of the merge policy hold (same-repository head, reviewed head and files, green checks, an `agent-review` status not below the tier floor, policy read from the default branch). Run it as `python3 -I -B tools/merge_guarded.py` from a clean checkout of the default branch's head; it grants no authority, so the merge procedure still applies; the `github` module ships it |
+{% endif %}| `template_status.py` | Says whether a newer release of the template this repo came from exists (`--check` exits 1 when behind); the optional `github` module ships a weekly workflow that uses it |
 | `remove_module.py` | Cuts an optional module out cleanly |
 {% if 'evals' in enabled_modules %}| `eval_harness.py` | Seeds throwaway sandboxes for golden tasks in `agents/evals/tasks/`, runs reference or agent commands, and grades post-conditions |{% endif %}
 | `modules.json` | Registry of optional modules and their paths |

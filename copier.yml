@@ -29,6 +29,7 @@ _exclude:
   - "{% if 'evals' not in enabled_modules %}/tools/eval_harness.py{% endif %}"
   - "{% if 'github' not in enabled_modules %}/.github{% endif %}"
   - "{% if 'github' not in enabled_modules %}/docs/dev/how-to/protect-the-repo.md{% endif %}"
+  - "{% if 'github' not in enabled_modules %}/tools/merge_guarded.py{% endif %}"
   - "{% if layout != 'workspace' %}/apps{% endif %}"
   - "{% if layout != 'workspace' %}/packages{% endif %}"
   - "{% if layout not in ['single', 'data-ml'] %}/src{% endif %}"
