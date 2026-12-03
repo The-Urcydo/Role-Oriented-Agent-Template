@@ -137,6 +137,20 @@ def test_the_guard_help_explains_unsupported_patterns_without_the_bash_guard(age
     assert "bash" not in r.stdout.lower() and "template repository" not in r.stdout
 
 
+def test_the_guard_help_states_its_prerequisites(agent_project):
+    r = py(agent_project, "-I", "tools/merge_guarded.py", "--help")
+    assert r.returncode == 0
+    out = " ".join(r.stdout.split())  # the help wraps lines: compare the words, not the line breaks
+    for text in ("a default branch named `main`", "(CI_PUSH_BRANCH; change both together)",
+                 "automatic deletion of head branches", "python3 -I -B tools/merge_guarded.py",
+                 "clean, trusted checkout", "Running the guard grants no authority",
+                 "only records a grant the caller already", "merge commit pinned to the head",
+                 "Exit codes: 0 merged and verified; 2 refused"):
+        assert text in out, text
+    for text in ("references/", "recipe", "orchestrator merges"):
+        assert text not in out, text
+
+
 def test_the_guard_prerequisite_in_the_workflow_is_documented():
     workflow = (TEMPLATE / "template/.github/workflows/check.yml").read_text(encoding="utf-8")
     assert "tools/merge_guarded.py waits for push CI here: keep this branch equal to its CI_PUSH_BRANCH" in workflow

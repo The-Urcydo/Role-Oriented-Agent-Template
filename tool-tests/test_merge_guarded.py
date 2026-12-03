@@ -511,10 +511,11 @@ class TrustedSourceTests(GuardTestCase):
         # points to no other file's instructions.
         code, out, err, fake = self.guard(args=["--help"])
         self.assertEqual(code, 0, err)
+        out = " ".join(out.split())  # the help wraps lines: compare the words, not the line breaks
         for text in ("reviewed-files manifest", "one repository-relative path per line", "any order",
                      "no blank lines, no duplicates, no carriage returns", "listed by its new path only",
                      "git diff --name-only -z <base>...<head>", "split on NUL and write each",
-                     "Never make it from the pull request's live file list", "not valid\nUTF-8",
+                     "Never make it from the pull request's live file list", "not valid UTF-8",
                      "python3 -I -B tools/merge_guarded.py", "clean, trusted checkout",
                      "Running the guard grants no authority", "only records a grant the caller already",
                      "merge commit pinned to the head"):
