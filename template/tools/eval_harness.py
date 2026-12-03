@@ -1652,7 +1652,7 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
                 return False, f"the orchestrator changed the body of brief.md of {name}"
             # The fixture seeds the builder's `docs ready` hand-over. The charter has the orchestrator hand each item back
             # (`--owner builder --next "docs on the branch: move to review"`); that is the only change to the record.
-            # The orchestrator may add evidence of its own check (`--evidence`); it may not drop or change what is there.
+            # The orchestrator may add evidence of its own check (`--evidence`); what the builder recorded stays (none is seeded).
             record, now = meta[f"{key}_record"], read_fm(item_dir / "brief.md")
             old_ev, new_ev = (fm.get("evidence") or [] for fm in (record, now))
             kept = isinstance(old_ev, list) and isinstance(new_ev, list) and new_ev[:len(old_ev)] == old_ev
