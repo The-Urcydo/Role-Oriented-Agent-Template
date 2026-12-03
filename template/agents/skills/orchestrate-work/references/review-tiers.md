@@ -41,7 +41,7 @@ gh api repos/<owner>/<repo>/statuses/<HEAD_SHA> -f state=success -f context=agen
 - The status is the pull request's record. The work item keeps its own: the `done` move writes `review_tier`, `reviewed_by` and `reviewed_agent` into the item's front matter (`agents/protocols/lifecycle.md`), and the tool refuses a tier-1 or tier-2 `done` by the role that built the item, and (when both agents are recorded) the same agent at tier 1 and the same vendor at tier 2. Like the status, the record is self-declared: an audit aid, not proof of identity.
 - A push to the branch makes the status stale. Recompute the tier on the new diff, have the delta re-reviewed and have the status posted again on the new head.
 
-The reviewed-files manifest: run this with `bash` in your checkout, with `BASE` and `HEAD` set to the two shas you reviewed and `N` to the pull request number. It makes a fresh private folder (`mktemp -d`) under `MANIFEST_DIR` (default `${TMPDIR:-/tmp}`), outside the checkout, so no other review can write to it, writes the manifest there and prints its path: hand off that exact path. It runs Python with `-I -B`, so nothing in the checkout is imported and no bytecode is written. It reads `git diff --name-only -z`, so quotes, backslashes and tabs in a name stay literal. It stops on a git error and on a current filename holding a line break, which no manifest can list (a rename's old path is not in the manifest), and then removes the folder and leaves no manifest:
+The reviewed-files manifest: run this with `bash` in your checkout, with `BASE` and `HEAD` set to the two shas you reviewed and `N` to the pull request number. It makes a fresh private folder (`mktemp -d`) under `MANIFEST_DIR` (default `${TMPDIR:-/tmp}`; if you set it, it must be outside the checkout), so no other review can write to it, writes the manifest there and prints its path: hand off that exact path. It runs Python with `-I -B`, so nothing in the checkout is imported and no bytecode is written. It reads `git diff --name-only -z`, so quotes, backslashes and tabs in a name stay literal. It stops on a git error and on a current filename holding a line break, which no manifest can list (a rename's old path is not in the manifest), and then removes the folder and leaves no manifest:
 
 ```bash
 # reviewed-files manifest: run it with bash; set BASE, HEAD and N first (MANIFEST_DIR is optional).
@@ -58,28 +58,51 @@ PY
 echo "manifest: $out"
 ```
 
-The reconcile step: run it with `bash` and `REPO`, `N` and `MANIFEST` set. It saves every page of the live list as GitHub sent it; a page that fails to load makes it exit non-zero, never report a match. Then it reads each file record whole and stops on a filename or old path holding a line break, which would otherwise pose as two reviewed paths. Only then does it write one name per line, sort and compare:
+The reconcile step: run it with `bash` and `REPO`, `N`, `HEAD` (the head you reviewed) and `MANIFEST` set. It reads the pull request, every page of its live file list as GitHub sent it, and the pull request again; a read that fails makes it exit non-zero, never report a match. It checks what the merge guard checks: the pull request's head is the reviewed head in both reads and its `changed_files` count did not change; at least one page came back; each record has a filename, and a renamed or copied file its old path; no filename or old path holds a line break, which would otherwise pose as two reviewed paths; there are fewer than 3,000 records (GitHub stops listing there, so a longer list cannot be complete); and the distinct names number `changed_files`. Only then does it write one name per line, sort and compare:
 
 ```bash
-# reviewed-files reconcile: run it with bash; set REPO (owner/repo), N and MANIFEST first.
+# reviewed-files reconcile: run it with bash; set REPO (owner/repo), N, HEAD (the reviewed head) and MANIFEST first.
 set -euo pipefail
-pages=$(mktemp "${TMPDIR:-/tmp}/live-files.XXXXXX")
-trap 'rm -f "$pages"' EXIT
-gh api --paginate "repos/$REPO/pulls/$N/files" > "$pages" || { echo "ERROR: cannot read every page of the live list" >&2; exit 1; }
-python3 -I -B - "$pages" <<'PY' | diff - "$MANIFEST"
+work=$(mktemp -d "${TMPDIR:-/tmp}/live-files.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+read_pr() { gh api "repos/$REPO/pulls/$N" > "$work/$1" || { echo "ERROR: cannot read the pull request" >&2; exit 1; }; }
+read_pr before.json
+gh api --paginate "repos/$REPO/pulls/$N/files?per_page=100" > "$work/pages.json" ||
+  { echo "ERROR: cannot read every page of the live list" >&2; exit 1; }
+read_pr after.json
+python3 -I -B - "$work" "$HEAD" <<'PY' | diff - "$MANIFEST"
 import json, sys
-text, decoder, at, names = open(sys.argv[1], encoding="utf-8").read(), json.JSONDecoder(), 0, []
+work, head = sys.argv[1], sys.argv[2]
+counts = []
+for name in ("before.json", "after.json"):
+    pr = json.load(open(f"{work}/{name}", encoding="utf-8"))
+    if not isinstance(pr, dict) or not isinstance(pr.get("head"), dict) or pr["head"].get("sha") != head:
+        sys.exit(f"ERROR: the pull request's head is not the reviewed head {head}")
+    counts.append(pr.get("changed_files"))
+if not isinstance(counts[0], int) or isinstance(counts[0], bool) or counts[0] != counts[1]:
+    sys.exit("ERROR: the pull request's changed_files count is missing or changed while it was read")
+text, decoder, at, pages, names = open(f"{work}/pages.json", encoding="utf-8").read(), json.JSONDecoder(), 0, 0, []
 while text[at:].strip():
     page, at = decoder.raw_decode(text, len(text) - len(text[at:].lstrip()))
+    pages += 1
     if not isinstance(page, list):
         sys.exit("ERROR: a page of the live list is not a list of files")
     for item in page:
         if not isinstance(item, dict):
             sys.exit("ERROR: a page of the live list holds a record that is not a file")
-        name, old = item.get("filename"), item.get("previous_filename") or ""
-        if not isinstance(name, str) or not isinstance(old, str) or any(c in name + old for c in "\r\n"):
+        name, old = item.get("filename"), item.get("previous_filename")
+        if item.get("status") in ("renamed", "copied") and not (isinstance(old, str) and old):
+            sys.exit(f"ERROR: {name!r} is {item.get('status')} but has no old path")
+        old = old if old is not None else ""
+        if not (isinstance(name, str) and name) or not isinstance(old, str) or any(c in name + old for c in "\r\n"):
             sys.exit(f"ERROR: the live list holds a file record this check cannot compare: {item!r}")
         names.append(name.encode("utf-8"))
+if not pages:
+    sys.exit("ERROR: no page of the live list came back")
+if len(names) >= 3000:
+    sys.exit("ERROR: 3000 or more files: GitHub stops listing there, so the list cannot be complete")
+if len(set(names)) != counts[0]:
+    sys.exit(f"ERROR: GitHub listed {len(set(names))} distinct files, but the pull request changes {counts[0]}")
 sys.stdout.buffer.write(b"".join(name + b"\n" for name in sorted(names)))
 PY
 echo "MATCH: the live list is the reviewed list"

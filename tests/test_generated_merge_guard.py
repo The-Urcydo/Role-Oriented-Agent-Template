@@ -605,48 +605,83 @@ def test_the_manifest_block_isolates_python():
 
 FAKE_RECONCILE_GH = r"""#!/bin/bash
 echo "gh $*" >> "$FAKE_LOG"
-printf '%s' "$FAKE_PAGE1"
-[ -n "${FAKE_PAGE2_FAIL:-}" ] && { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
-printf '%s' "$FAKE_PAGE2"
+case "$*" in
+  "api repos/acme/widget/pulls/7")
+    if [ -e "$FAKE_DIR/pr-read" ]; then cat "$FAKE_DIR/pr-after.json"; else touch "$FAKE_DIR/pr-read"; cat "$FAKE_DIR/pr-before.json"; fi ;;
+  "api --paginate repos/acme/widget/pulls/7/files?per_page=100")
+    cat "$FAKE_DIR/page1.json"
+    [ -e "$FAKE_DIR/page2-fails" ] && { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
+    cat "$FAKE_DIR/page2.json" ;;
+  *) echo "fake gh: unexpected $*" >&2; exit 1 ;;
+esac
 """
-PAGE1 = json.dumps([{"filename": "a.md", "status": "added"}])
-PAGE2 = json.dumps([{"filename": "b.md", "status": "renamed", "previous_filename": "old.md"}])
+REVIEWED_HEAD = "0123456789abcdef0123456789abcdef01234567"
+A_MD = {"filename": "a.md", "status": "added"}
+B_MD = {"filename": "b.md", "status": "renamed", "previous_filename": "old.md"}
+CAP = [{"filename": f"f{i:04}.md", "status": "added"} for i in range(3000)]
 RECONCILE_CASES = {
-    # case: (first page, second page or None for a failed read, manifest, exit 0?, needle in stderr)
-    "match": (PAGE1, PAGE2, "a.md\nb.md\n", True, ""),
-    "page 2 fails": (PAGE1, None, "a.md\nb.md\n", False, "cannot read every page"),
-    "differs": (PAGE1, PAGE2, "a.md\nc.md\n", False, ""),
+    # case: (first page, second page or None for a failed read, manifest, changed_files before/after, heads
+    #        before/after, exit 0?, needle in stderr)
+    "match": ([A_MD], [B_MD], "a.md\nb.md\n", (2, 2), None, True, ""),
+    "page 2 fails": ([A_MD], None, "a.md\nb.md\n", (2, 2), None, False, "cannot read every page"),
+    "differs": ([A_MD], [B_MD], "a.md\nc.md\n", (2, 2), None, False, ""),
     # One live file whose name holds a line feed must not pass as the two reviewed paths a.md and b.md.
-    "LF filename": (json.dumps([{"filename": "a.md\nb.md"}]), "[]", "a.md\nb.md\n", False, "cannot compare"),
-    "CR filename": (json.dumps([{"filename": "a.md\r"}]), PAGE2, "a.md\r\nb.md\n", False, "cannot compare"),
-    "LF old path": (PAGE1, json.dumps([{"filename": "b.md", "previous_filename": "x\nold.md"}]),
-                    "a.md\nb.md\n", False, "cannot compare"),
-    "not a list": (PAGE1, json.dumps({"message": "Not Found"}), "a.md\n", False, "not a list"),
-    "no filename": (PAGE1, json.dumps([{"status": "added"}]), "a.md\n", False, "cannot compare"),
+    "LF filename": ([{"filename": "a.md\nb.md", "status": "added"}], [], "a.md\nb.md\n", (1, 1), None, False,
+                    "cannot compare"),
+    "CR filename": ([{"filename": "a.md\r", "status": "added"}], [B_MD], "a.md\r\nb.md\n", (2, 2), None, False,
+                    "cannot compare"),
+    "LF old path": ([A_MD], [{**B_MD, "previous_filename": "x\nold.md"}], "a.md\nb.md\n", (2, 2), None, False,
+                    "cannot compare"),
+    "not a list": ([A_MD], {"message": "Not Found"}, "a.md\n", (1, 1), None, False, "not a list"),
+    "no filename": ([A_MD], [{"status": "added"}], "a.md\n", (2, 2), None, False, "cannot compare"),
+    "no page": ("", "", "", (0, 0), None, False, "no page of the live list came back"),
+    "rename without old path": ([A_MD], [{"filename": "b.md", "status": "renamed"}], "a.md\nb.md\n", (2, 2), None,
+                                False, "has no old path"),
+    "copy with an empty old path": ([A_MD], [{"filename": "b.md", "status": "copied", "previous_filename": ""}],
+                                    "a.md\nb.md\n", (2, 2), None, False, "has no old path"),
+    # GitHub lists at most 3000 files: a 3001-file PR whose manifest holds the 3000 listed ones must not MATCH.
+    "at the cap": (CAP[:1500], CAP[1500:], "".join(f"{r['filename']}\n" for r in CAP), (3001, 3001), None, False,
+                   "3000 or more files"),
+    "count mismatch": ([A_MD], [B_MD], "a.md\nb.md\n", (3, 3), None, False, "but the pull request changes 3"),
+    "a duplicate record": ([A_MD], [A_MD], "a.md\na.md\n", (2, 2), None, False, "GitHub listed 1 distinct files"),
+    "count changed between reads": ([A_MD], [B_MD], "a.md\nb.md\n", (2, 3), None, False, "changed while it was read"),
+    "head is not the reviewed head": ([A_MD], [B_MD], "a.md\nb.md\n", (2, 2), ("f" * 40, "f" * 40), False,
+                                      "is not the reviewed head"),
+    "head moved during the read": ([A_MD], [B_MD], "a.md\nb.md\n", (2, 2), (REVIEWED_HEAD, "f" * 40), False,
+                                   "is not the reviewed head"),
 }
 
 
 @pytest.mark.parametrize("case", RECONCILE_CASES)
-def test_the_reconcile_step_matches_only_whole_live_records(agent_project, tmp_path, case):
-    page1, page2, manifest_text, ok, needle = RECONCILE_CASES[case]
+def test_the_reconcile_step_matches_only_a_complete_live_list(agent_project, tmp_path, case):
+    page1, page2, manifest_text, counts, heads, ok, needle = RECONCILE_CASES[case]
+    heads = heads or (REVIEWED_HEAD, REVIEWED_HEAD)
     tiers = (agent_project / "agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
     script = tmp_path / "reconcile.sh"
     script.write_text(_block(tiers, RECONCILE_MARK))
-    bin_dir = tmp_path / "bin"
+    bin_dir, fake = tmp_path / "bin", tmp_path / "fake"
     bin_dir.mkdir()
+    fake.mkdir()
     (bin_dir / "gh").write_text(FAKE_RECONCILE_GH)
     (bin_dir / "gh").chmod(0o755)
+    for name, count, head in (("pr-before.json", counts[0], heads[0]), ("pr-after.json", counts[1], heads[1])):
+        (fake / name).write_text(json.dumps({"number": 7, "head": {"sha": head}, "changed_files": count}))
+    (fake / "page1.json").write_text(page1 if isinstance(page1, str) else json.dumps(page1))
+    (fake / "page2.json").write_text(page2 if isinstance(page2, str) else json.dumps(page2 if page2 is not None else []))
+    if page2 is None:
+        (fake / "page2-fails").touch()
     manifest = tmp_path / "manifest.txt"
     manifest.write_bytes(manifest_text.encode())
     (tmp_path / "tmp").mkdir()
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(tmp_path / "log"),
-           "REPO": "acme/widget", "N": "7", "MANIFEST": str(manifest), "TMPDIR": str(tmp_path / "tmp"),
-           "FAKE_PAGE1": page1, "FAKE_PAGE2": page2 or "", **({"FAKE_PAGE2_FAIL": "1"} if page2 is None else {})}
+           "FAKE_DIR": str(fake), "REPO": "acme/widget", "N": "7", "HEAD": REVIEWED_HEAD, "MANIFEST": str(manifest),
+           "TMPDIR": str(tmp_path / "tmp")}
     r = subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True, timeout=60)
-    assert (r.returncode == 0) == ok, (r.returncode, r.stdout, r.stderr)
-    assert ("MATCH" in r.stdout) == ok, r.stdout
-    assert needle in r.stderr, r.stderr
-    assert "--paginate" in (tmp_path / "log").read_text() and "--jq" not in (tmp_path / "log").read_text()
+    assert (r.returncode == 0) == ok, (r.returncode, r.stdout[-500:], r.stderr[-500:])
+    assert ("MATCH" in r.stdout) == ok, r.stdout[-500:]
+    assert needle in r.stderr, r.stderr[-500:]
+    log = (tmp_path / "log").read_text()
+    assert "--paginate" in log and "--jq" not in log
     assert list((tmp_path / "tmp").iterdir()) == []
 
 
@@ -952,7 +987,8 @@ def test_the_reviewer_records_the_manifest_at_review_time(agent_project):
     assert "the reviewer also records the reviewed-files manifest with the command below" in tiers
     assert "It reads `git diff --name-only -z`, so quotes, backslashes and tabs in a name stay literal." in tiers
     assert "This reconcile step is the only use of the live list: never make the manifest from it." in tiers
-    assert 'python3 -I -B - "$pages" <<\'PY\' | diff - "$MANIFEST"' in tiers
+    assert 'python3 -I -B - "$work" "$HEAD" <<\'PY\' | diff - "$MANIFEST"' in tiers
+    assert "if you set it, it must be outside the checkout" in tiers
     assert "hand off that exact path" in tiers
     assert "with the reconcile block below; if they differ or the read fails" in tiers
     assert "The two shas go in the file name, never in the file." in tiers
