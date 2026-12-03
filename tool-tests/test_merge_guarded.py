@@ -518,6 +518,7 @@ class TrustedSourceTests(GuardTestCase):
         # points to no other file's instructions.
         code, out, err, fake = self.guard(args=["--help"])
         self.assertEqual(code, 0, err)
+        self.assertIn("`git diff --name-only -z <base>...<head>`", out)  # one line, so it can be copied
         out = " ".join(out.split())  # the help wraps lines: compare the words, not the line breaks
         for text in ("reviewed-files manifest", "one repository-relative path per line", "any order",
                      "no blank lines, no duplicates, no carriage returns", "listed by its new path only",

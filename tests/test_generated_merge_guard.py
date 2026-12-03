@@ -132,6 +132,21 @@ def test_the_commands_row_says_what_the_guard_checks_and_what_it_does_not_grant(
     assert "a missing final line feed is also read" in row
     assert "2 refused, nothing merged (also when GitHub answers `merged: false`)" in row
     assert "the outcome is uncertain" in row and "never retry after 3" in row
+    assert "based on the branch identified as the default at startup" in row
+    assert "based on the default branch" not in row and "when the default branch is not" not in row
+    assert "from that branch's head, never from the PR" in row
+    assert "a change of default during the run is not detected" in row and "when that branch is not `main`" in row
+
+
+def test_the_commands_page_introduction_defers_to_each_commands_own_exit_codes(agent_project, owner_project):
+    for project in (agent_project, owner_project):
+        text = (project / "docs/dev/reference/commands.md").read_text(encoding="utf-8")
+        intro = next(line for line in text.splitlines() if line.startswith("Run `python3 tools/<name>.py`"))
+        assert "unless the command's own row gives another invocation" in intro
+        assert "Unless a command's own row documents its exit codes" in intro and "that row decides" in intro
+        assert "exit 2 means a usage error" not in intro
+        row = next(line for line in text.splitlines() if "`merge_guarded.py" in line)
+        assert "python3 -I -B tools/merge_guarded.py" in row and "2 refused, nothing merged" in row
 
 
 def test_the_tools_readme_row_stands_alone(agent_project):
