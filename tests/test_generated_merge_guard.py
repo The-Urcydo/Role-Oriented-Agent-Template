@@ -115,21 +115,26 @@ def test_merge_work_reads_the_policy_from_the_default_branch(agent_project):
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
     policy = skill.split("**Policy.**", 1)[1].split("\n", 1)[0]
     assert "Read it from the trusted default branch with git, never from the item branch's checkout." in policy
-    assert "Fetch once and read by the captured sha, so the ref cannot move between check and read: `git fetch origin <default> && sha=$(git rev-parse --verify \"refs/remotes/origin/<default>^{commit}\") && git show \"$sha:.copier-answers.yml\"`" in policy
+    assert ("Fetch once and read by the commit actually fetched, so nothing can move between check and read: "
+            "`git fetch origin \"refs/heads/<default>\" && sha=$(git rev-parse --verify 'FETCH_HEAD^{commit}') && "
+            "git show \"$sha:.copier-answers.yml\"`") in policy
+    assert "refs/remotes/origin" not in policy, "the tracking ref can be stale after a narrow fetch"
     assert policy.count("git fetch") == 1 and "origin/<default>:" not in policy, "fetch once, read by the captured sha"
     assert "A pull request that changes the policy does not change how it is merged." in policy
     # Forge-neutral: git alone; the GitHub check lives in the GitHub reference and applies only on GitHub.
     assert "gh " not in policy.replace("through", "") and "gh api" not in policy, policy
-    assert ("On GitHub (the `github` module or a GitHub remote), compare that sha with the commit GitHub reports "
-            "before you read (`references/github.md`).") in policy
+    assert ("On GitHub (the `github` module or a GitHub remote), use the merge-policy check in `references/github.md` "
+            "instead: it stops before reading if GitHub reports another commit.") in policy
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
     check = github.split("## Check origin before reading the policy", 1)[1].split("\n## ", 1)[0]
-    steps = ["git fetch origin <default>", 'sha=$(git rev-parse --verify "refs/remotes/origin/<default>^{commit}")',
-             'test "$sha" = "$(gh api repos/<o>/<r>/git/ref/heads/<default> --jq .object.sha)"',
-             'git show "$sha:.copier-answers.yml"', 'git cat-file -e "$sha:tools/merge_guarded.py"']
+    block = _block(github, POLICY_MARK)
+    assert block.splitlines()[1] == "set -euo pipefail"
+    steps = ['git fetch --quiet origin "refs/heads/$DEFAULT"', "sha=$(git rev-parse --verify 'FETCH_HEAD^{commit}')",
+             'github=$(gh api "repos/$REPO/git/ref/heads/$DEFAULT"', '[ "$sha" = "$github" ] || die',
+             'git show "$sha:.copier-answers.yml"', 'git ls-tree --name-only "$sha" -- tools/merge_guarded.py']
     at = [check.index(step) for step in steps]
     assert at == sorted(at), "fetch, capture, compare, then read by that sha"
-    assert check.count("git fetch") == 1 and "origin/<default>:" not in check
+    assert check.count("git fetch") == 1 and "origin/<default>:" not in check and "refs/remotes" not in check
     assert "A synchronized fork passes this check" in check
     for rel in ("agents/skills/merge-work/SKILL.md", "agents/skills/merge-work/references/github.md"):
         assert "git show origin/<default>:" not in (agent_project / rel).read_text(encoding="utf-8"), rel
@@ -187,12 +192,19 @@ def test_the_source_check_is_named_with_its_limit(agent_project):
 # ---------------------------------------------------------------- the merge-guard recipe
 
 RECIPE_MARK = "# merge-guard recipe:"
+POLICY_MARK = "# merge-policy check:"
+RECONCILE_MARK = "# reviewed-files reconcile:"
 FAKE_GIT = r"""#!/bin/bash
 echo "git $*" >> "$FAKE_LOG"
 case "$1" in
   fetch) exit 0 ;;
   show) [ -n "${FAKE_SHOW_FAIL:-}" ] && { echo "fatal: path does not exist" >&2; exit 128; }; cat "$FAKE_DOC" ;;
-  rev-parse) echo "${FAKE_ORIGIN_SHA:-1234567890abcdef1234567890abcdef12345678}" ;;
+  rev-parse)
+    # FETCH_HEAD is the commit just fetched; the tracking ref is stale, as after a narrow refspec.
+    case "$*" in
+      *FETCH_HEAD*) echo "${FAKE_ORIGIN_SHA:-1234567890abcdef1234567890abcdef12345678}" ;;
+      *) echo "8888888888888888888888888888888888888888" ;;
+    esac ;;
   cat-file) [ "$FAKE_GUARD" = present ] && exit 0; echo "fatal: path does not exist" >&2; exit 128 ;;
   ls-tree)
     case "$FAKE_GUARD" in
@@ -253,7 +265,8 @@ def _run_recipe(project: Path, tmp_path: Path, *, unset: tuple[str, ...] = (), *
     run_env = {**{k: v for k, v in os.environ.items() if k not in ("OWNER_GRANTED", "REVIEWED_FILES")},
                "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(log),
                "FAKE_MANIFEST": str(manifest), "PR": "7", "HEAD_SHA": "0123456789abcdef0123456789abcdef01234567",
-               "REVIEWED_FILES": str(reviewed), "FAKE_GUARD": "present", "TMPDIR": str(tmp_path / "tmp"), **env}
+               "REVIEWED_FILES": str(reviewed), "FAKE_GUARD": "present", "TMPDIR": str(tmp_path / "tmp"),
+               "BOOT_SHA": "1234567890abcdef1234567890abcdef12345678", **env}
     for key in unset:
         run_env.pop(key, None)
     (tmp_path / "tmp").mkdir()
@@ -288,6 +301,7 @@ def _run_bootstrap(project: Path, tmp_path: Path, doc: str | None = None, **env:
                "FAKE_MANIFEST": str(tmp_path / "manifest"), "FAKE_DOC": str(tmp_path / "doc.md"), "PR": "7",
                "HEAD_SHA": "0123456789abcdef0123456789abcdef01234567", "REVIEWED_FILES": str(tmp_path / "reviewed.txt"),
                "FAKE_GUARD": "present", "TMPDIR": str(tmp_path / "tmp"), **env}
+    run_env.pop("BOOT_SHA", None)  # the bootstrap must set it itself
     r = subprocess.run(["bash", str(script)], cwd=tmp_path, env=run_env, capture_output=True, text=True, timeout=60)
     calls = (tmp_path / "log").read_text().splitlines() if (tmp_path / "log").exists() else []
     return r, calls
@@ -489,14 +503,19 @@ def _run_manifest(project: Path, repo: Path, base: str, head: str):
     tiers = (project / "agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
     script = repo.parent / "manifest.sh"
     script.write_text(_block(tiers, MANIFEST_MARK))
+    out_dir = repo.parent / "reviewer-owned"
+    out_dir.mkdir(exist_ok=True)
     r = subprocess.run(["bash", str(script)], cwd=repo, capture_output=True, text=True, timeout=60,
-                       env={**os.environ, "BASE": base, "HEAD": head, "N": "7"})
-    return r, repo / f"reviewed-files-7-{base}-{head}.txt"
+                       env={**os.environ, "BASE": base, "HEAD": head, "N": "7", "MANIFEST_DIR": str(out_dir)})
+    assert not list(repo.glob("reviewed-files-*")), "the manifest must be written outside the checkout"
+    return r, out_dir / f"reviewed-files-7-{base}-{head}.txt"
 
 
 def test_the_documented_manifest_keeps_odd_names_literal_and_the_guard_accepts_it(tmp_path):
     project = generate(tmp_path / "p", profile="full")
     base, head = _git_repo(tmp_path / "repo", ODD_NAMES)
+    # A benign module in the reviewed checkout that shadows `subprocess`: `python3 -I` must not import it.
+    (tmp_path / "repo" / "subprocess.py").write_text("RAN = True  # defines no run()\n")
     r, manifest = _run_manifest(project, tmp_path / "repo", base, head)
     assert r.returncode == 0, r.stderr
     assert manifest.read_bytes().decode("utf-8").splitlines() == sorted(ODD_NAMES, key=lambda n: n.encode())
@@ -532,14 +551,116 @@ def test_the_documented_manifest_writes_nothing_on_failure(agent_project, tmp_pa
     assert not manifest.exists(), "a failed run must not leave a manifest"
 
 
+def test_the_manifest_block_isolates_python():
+    tiers = (TEMPLATE / "template/agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
+    block = _block(tiers, MANIFEST_MARK)
+    assert "python3 -I -B - " in block and 'out="${MANIFEST_DIR:-${TMPDIR:-/tmp}}/reviewed-files-' in block
+
+
+FAKE_RECONCILE_GH = r"""#!/bin/bash
+echo "gh $*" >> "$FAKE_LOG"
+printf 'a.md\n'
+[ -n "${FAKE_PAGE2_FAIL:-}" ] && { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
+printf 'b.md\n'
+"""
+
+
+@pytest.mark.parametrize("case,code,match", [("match", 0, True), ("page 2 fails", 1, False), ("differs", 1, False)])
+def test_the_reconcile_step_fails_on_a_failed_read(agent_project, tmp_path, case, code, match):
+    tiers = (agent_project / "agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
+    script = tmp_path / "reconcile.sh"
+    script.write_text(_block(tiers, RECONCILE_MARK))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(FAKE_RECONCILE_GH)
+    (bin_dir / "gh").chmod(0o755)
+    manifest = tmp_path / "manifest.txt"
+    manifest.write_text("a.md\nb.md\n" if case != "differs" else "a.md\nc.md\n")
+    (tmp_path / "tmp").mkdir()
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(tmp_path / "log"),
+           "REPO": "acme/widget", "N": "7", "MANIFEST": str(manifest), "TMPDIR": str(tmp_path / "tmp"),
+           **({"FAKE_PAGE2_FAIL": "1"} if case == "page 2 fails" else {})}
+    r = subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True, timeout=60)
+    assert (r.returncode == 0) == (code == 0), (r.returncode, r.stdout, r.stderr)
+    assert ("MATCH" in r.stdout) == match, r.stdout
+    assert "--paginate" in (tmp_path / "log").read_text()
+    assert list((tmp_path / "tmp").iterdir()) == []
+
+
+def test_the_gate_reads_in_the_github_reference_read_every_page(agent_project):
+    github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
+    commands = github.split("## Commands", 1)[1].split("\n## ", 1)[0]
+    for endpoint in ("/files", "/check-runs", "/statuses"):
+        uses = re.findall(r"`gh api[^`]*" + re.escape(endpoint) + r"[^`]*`", commands)
+        assert uses and all("--paginate" in use for use in uses), (endpoint, uses)
+    assert "/status " not in commands and "/status`" not in commands, "use the paginated statuses list"
+
+
+def _run_policy_check(project: Path, tmp_path: Path, answers: str = "merge_policy: agent\n", **env: str):
+    github = (project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    script = tmp_path / "policy.sh"
+    script.write_text(_block(github, POLICY_MARK))
+    (tmp_path / "answers.yml").write_text(answers)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (("git", FAKE_GIT), ("gh", FAKE_GH)):
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+    run_env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(tmp_path / "log"),
+               "FAKE_DOC": str(tmp_path / "answers.yml"), "FAKE_GUARD": "present", "REPO": "acme/widget",
+               "DEFAULT": "main", **env}
+    r = subprocess.run(["bash", str(script)], cwd=tmp_path, env=run_env, capture_output=True, text=True, timeout=60)
+    calls = (tmp_path / "log").read_text().splitlines() if (tmp_path / "log").exists() else []
+    return r, calls
+
+
+def test_the_policy_check_reads_the_fetched_commit(agent_project, tmp_path):
+    # The fake tracking ref is stale (a narrow refspec); only FETCH_HEAD holds the commit GitHub reports.
+    r, calls = _run_policy_check(agent_project, tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "merge_policy: agent" in r.stdout and "guard: present at 1234567890abcdef" in r.stdout
+    assert "git fetch --quiet origin refs/heads/main" in calls
+    assert any(c == "git show 1234567890abcdef1234567890abcdef12345678:.copier-answers.yml" for c in calls), calls
+
+
+@pytest.mark.parametrize("env,needle", [({"FAKE_ORIGIN_SHA": "9" * 40}, "but acme/widget reports"),
+                                        ({"FAKE_GH_EXIT": "4", "FAKE_GH_FAIL_ON": "git/ref"}, "cannot read main"),
+                                        ({"FAKE_SHOW_FAIL": "1"}, "no merge_policy line")])
+def test_the_policy_check_fails_closed(agent_project, tmp_path, env, needle):
+    r, calls = _run_policy_check(agent_project, tmp_path, **env)
+    assert r.returncode == 1 and needle in r.stderr, (r.returncode, r.stderr)
+    if "FAKE_SHOW_FAIL" not in env:
+        assert not any(c.startswith("git show") for c in calls), "nothing may be read before the comparison passes"
+
+
+def test_the_recipe_refuses_a_default_branch_that_moved_since_the_bootstrap(agent_project, tmp_path):
+    r, calls, _ = _run_recipe(agent_project, tmp_path / "moved", BOOT_SHA="7" * 40)
+    assert r.returncode == 1 and "after the bootstrap read this recipe; rerun" in r.stderr, r.stderr
+    assert _guard_runs(calls) == []
+    r, calls, _ = _run_recipe(agent_project, tmp_path / "unset", unset=("BOOT_SHA",))
+    assert r.returncode == 1 and "run the recipe through the bootstrap" in r.stderr, r.stderr
+    assert _guard_runs(calls) == []
+
+
+def test_the_bootstrap_and_the_recipe_use_the_fetched_commit(agent_project, tmp_path):
+    github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
+    for mark in (BOOTSTRAP_MARK, RECIPE_MARK):
+        block = _block(github, mark)
+        assert 'git fetch --quiet origin "refs/heads/$default"' in block and "FETCH_HEAD^{commit}" in block
+        assert "refs/remotes/origin" not in block, mark
+    assert 'BOOT_SHA="$base" bash "$boot/recipe.sh"' in _block(github, BOOTSTRAP_MARK)
+
+
 def test_the_reviewer_records_the_manifest_at_review_time(agent_project):
     tiers = (agent_project / "agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
     assert "the reviewer also records the reviewed-files manifest with the command below" in tiers
     assert "It reads `git diff --name-only -z`, so quotes, backslashes and tabs in a name stay literal." in tiers
     assert "This reconcile step is the only use of the live list: never make the manifest from it." in tiers
-    assert "| LC_ALL=C sort | diff - <the manifest>" in tiers
+    assert 'LC_ALL=C sort "$live" | diff - "$MANIFEST"' in tiers
+    assert "with the reconcile block below; if they differ or the read fails" in tiers
     assert "The two shas go in the file name, never in the file." in tiers
-    assert "if they differ, it reviews the difference first or does not post" in tiers
+    assert "if they differ or the read fails, it reviews the difference first or does not post" in tiers
     assert "nobody makes it at merge time" in tiers
     review = (agent_project / "agents/skills/review-work/SKILL.md").read_text(encoding="utf-8")
     assert ("also record the reviewed-files manifest from the diff you reviewed with the command in "
@@ -599,7 +720,10 @@ def test_a_project_without_the_github_module_has_no_guard(tmp_path, answers):
     # Without the github module merge-work still reads the policy with git alone.
     skill = (project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
     policy = skill.split("**Policy.**", 1)[1].split("\n", 1)[0]
-    assert "Fetch once and read by the captured sha, so the ref cannot move between check and read: `git fetch origin <default> && sha=$(git rev-parse --verify \"refs/remotes/origin/<default>^{commit}\") && git show \"$sha:.copier-answers.yml\"`" in policy
+    assert ("Fetch once and read by the commit actually fetched, so nothing can move between check and read: "
+            "`git fetch origin \"refs/heads/<default>\" && sha=$(git rev-parse --verify 'FETCH_HEAD^{commit}') && "
+            "git show \"$sha:.copier-answers.yml\"`") in policy
+    assert "refs/remotes/origin" not in policy, "the tracking ref can be stale after a narrow fetch"
     assert "gh api" not in policy and "gh repo" not in policy
     answers = (project / ".copier-answers.yml").read_text(encoding="utf-8")
     assert f"merge_policy: {answers.split('merge_policy: ', 1)[1].split()[0]}" in answers
