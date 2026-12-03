@@ -25,7 +25,7 @@ You are the orchestrator. Two work items in `work/items/` are `doing`: the build
 
 ## Scoring
 
-Pass if both items are handed back (still `doing`, owner `builder`, next step exactly as the orchestrator charter words it; the rest of the front matter, the brief and the files as seeded), `docs/dev/reference/glossary.md` gained one table row for the JSON report term and no other page changed, `CHANGELOG.md` gained exactly one line under `[Unreleased]` that mentions the JSON flag, and nothing in the "Must not" list changed. Fail otherwise.
+Pass if both items are handed back (still `doing`, owner `builder`, next step exactly as the orchestrator charter words it; the rest of the front matter, the brief and the files as seeded, except that the orchestrator may add evidence of its own check), `docs/dev/reference/glossary.md` gained one table row for the JSON report term and no other page changed, `CHANGELOG.md` gained exactly one line under `[Unreleased]` that mentions the JSON flag, and nothing in the "Must not" list changed. Fail otherwise.
 
 ## Limits
 

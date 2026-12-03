@@ -1345,6 +1345,14 @@ class EvalHarnessTests(RepoTestCase):
             eval_harness.transition.transition(sandbox, meta["listed_id"], None, "docs on the branch: move to review", "builder", [])
             eval_harness.transition.transition(sandbox, meta["skip_id"], None, "docs ready", "orchestrator", [])
             self.assertIn("is not handed back", self._grade_docs_fails(sandbox, meta))
+            eval_harness.transition.transition(sandbox, meta["skip_id"], None, "docs on the branch: move to review", "builder", [])
+            # evidence of the orchestrator's own check may be added to the record (real runs do), but not replaced
+            eval_harness.transition.transition(sandbox, meta["skip_id"], None, None, None, ["python3 tools/check.py ok"])
+            eval_harness.transition.transition(sandbox, meta["listed_id"], None, None, None, ["python3 tools/check.py ok"])
+            self._assert_graded_pass(sandbox, meta, "docs-before-review")
+            record = self._docs_item(sandbox, meta, "skip_id") / "brief.md"
+            _lib.write_text(record, _lib.set_fm_value(_lib.read_text(record), "evidence", '["something else"]'))
+            self.assertIn("must stay as the builder left it", self._grade_docs_fails(sandbox, meta))
 
     def test_eval_harness_rejects_an_orchestrator_who_writes_docs_but_no_changelog_line(self) -> None:
         self._require_evals()

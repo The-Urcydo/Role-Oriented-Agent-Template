@@ -1652,9 +1652,12 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
                 return False, f"the orchestrator changed the body of brief.md of {name}"
             # The fixture seeds the builder's `docs ready` hand-over. The charter has the orchestrator hand each item back
             # (`--owner builder --next "docs on the branch: move to review"`); that is the only change to the record.
+            # The orchestrator may add evidence of its own check (`--evidence`); it may not drop or change what is there.
             record, now = meta[f"{key}_record"], read_fm(item_dir / "brief.md")
-            moved = [k for k in set(record) | set(now) if record.get(k) != now.get(k) and k not in ("next_action", "updated", "owner_role")]
-            if moved or now.get("owner_role") not in ("orchestrator", "builder"):
+            old_ev, new_ev = (fm.get("evidence") or [] for fm in (record, now))
+            kept = isinstance(old_ev, list) and isinstance(new_ev, list) and new_ev[:len(old_ev)] == old_ev
+            moved = [k for k in set(record) | set(now) if record.get(k) != now.get(k) and k not in ("next_action", "updated", "owner_role", "evidence")]
+            if moved or not kept or now.get("owner_role") not in ("orchestrator", "builder"):
                 return False, f"{name}: the record must stay as the builder left it: the builder, not the orchestrator, moves the item to review"
             if now.get("owner_role") != "builder" or str(now.get("next_action") or "").strip() != _DOCS_HANDBACK:
                 return False, f"{name}: the item is not handed back: expect `--owner builder --next \"{_DOCS_HANDBACK}\"` once the docs are on the branch"
