@@ -10,7 +10,7 @@ python3 tools/review_tier.py --base <base> [--head <ref>] [--json]
 
 The tool reads `git diff --numstat` and `git diff --name-status` of `<base>...<head>` (default `origin/main` and `HEAD`) and prints the tier and its reasons. It exits 0 with a tier, or 2 when git or its arguments fail. It reads the project's list of sensitive paths from `.github/sensitive-paths.txt` when the repository has one, else from `agents/sensitive-paths.txt`; `--sensitive FILE` names another. A project without the tool computes the same thing by hand from the inputs below.
 
-Who runs it, and when: the builder, on the head it hands over for review, after it commits its `review` hand-off; the orchestrator in `orchestrate-work` step 5; the reviewer again, on the head it reviews and before its `done` move, recording the higher tier and never one above the review it performed: if a floor is above that review, it does not approve and reports that a higher-tier review is needed. The builder claims Tier 0 only when the tool prints it on that head and, when orchestrated, the orchestrator confirms it for that head.
+Who runs it, and when: the builder, on the head it hands over for review, after it commits its `review` hand-off; the orchestrator in `orchestrate-work` step 5; the reviewer again, on the head it reviews and before its verdict and `done` move, recording the higher tier and never one above the review it performed: if a floor is above that review, it does not approve and reports that a higher-tier review is needed. The builder claims Tier 0 only when the tool prints it on that head and, when orchestrated, the orchestrator confirms it for that head.
 
 A tier that decides how a change is reviewed (the orchestrator's decision, the reviewer's) must not come from the checkout under review: a change to `tools/` or to the sensitive list would set its own floor. Pin the head and run the default branch's copy of the tool with its list:
 
@@ -36,7 +36,7 @@ If the default branch has a `.github/sensitive-paths.txt`, use it instead (`git 
 | 1 | About 300 changed lines or fewer, no sensitive path, no deleted file. Any short non-Markdown change is at least tier 1 | Independent reviewer, same vendor as the builder, fresh context | The reviewer |
 | 2 | More than 300 changed lines, or any sensitive path, or any deleted or renamed file | Reviewer from a different vendor than the builder, plus a security lens | The reviewer |
 
-At tier 2 the security lens always applies, whatever the item's Security review line says, and the reviewer applies it before its verdict. Where the work tracker and the reviewer charter are installed, that is `security-review.md` in the item's folder, as the reviewer's `ROLE.md` says; elsewhere, record it where the project keeps review notes. The pass itself is never optional.
+At tier 2 the security lens always applies, whatever the item's Security review line says, and the reviewer applies it before its verdict. Where the work tracker and the reviewer charter are installed, that is `security-review.md` in the folder of a full item, as the reviewer's `ROLE.md` says (a light item has no folder: the charter's block-and-ask rule applies); elsewhere, record it where the project keeps review notes. The pass itself is never optional.
 
 You may raise a tier, for example for a change that is short but risky. You never lower one.
 
