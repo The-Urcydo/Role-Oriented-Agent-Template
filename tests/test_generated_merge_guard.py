@@ -374,4 +374,3 @@ def test_the_bash_guard_matches_the_empty_path_exactly_when_python_does(tmp_path
     result = run_guard(tmp_path, scenario, files=(path,))
     assert result.code == 0, result.err
     assert f"tier floor: {expected} (" in result.out, (pattern, result.out)
-
