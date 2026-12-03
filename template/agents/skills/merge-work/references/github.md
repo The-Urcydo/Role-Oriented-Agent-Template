@@ -136,7 +136,7 @@ print(f"guard: {'present' if guard else 'absent'} at {sha}")
 PY
 ```
 
-If it stops on the comparison, `origin` is another repository, an unsynchronized fork or out of date: stop (step 7). A synchronized fork passes this check, because it compares commits: the repository you act on is the one `gh repo view` names. If it stops on the policy, the answers file is not one the guard reads: stop (step 7) and tell the owner. Only `guard: absent` from this check, run through the bootstrap, allows the merge command above under `agent`.
+If it stops on the comparison, `origin` is another repository, an unsynchronized fork or out of date: stop (step 7). A synchronized fork passes this check, because it compares commits: the repository you act on is the one `gh repo view` names. If it stops on the policy, the answers file is not one the guard reads: stop (step 7) and tell the owner. Only `guard: absent` from this check, run through the bootstrap, allows the merge command above under `agent`. Keep the sha it prints: it is `<base sha>` in the gate below and in `merge-work`'s steps 3 to 5.
 
 ## The gate under policy `agent`
 
@@ -145,7 +145,7 @@ Right before step 8, read the live pull request and the head's checks and status
 - the PR is open, not a draft, its base is the default branch, `fork` is `false` and `mergeable_state` is `clean`;
 - `head` is the commit the reviewer reviewed, and the changed files are the ones it saw;
 - every check run is completed with `success`, `neutral` or `skipped`;
-- the newest `agent-review` status on that head is `success`, its description names a tier (`tier=<n>`) and a reviewer, and the tier is not below the floor from `python3 tools/review_tier.py --base origin/main`.
+- the newest `agent-review` status on that head is `success`, its description names a tier (`tier=<n>`) and a reviewer, and the tier is not below the floor from `python3 tools/review_tier.py --base <base sha> --head <head sha>`, with `<base sha>` the default-branch commit the merge-policy check printed and `<head sha>` the reviewed head (never `origin/main`: the default branch may have another name, and a stale tracking ref gives the floor of another diff).
 
 Anything else: stop (step 7). Under `agent`, when the default branch has `tools/merge_guarded.py`, the merge-guard recipe below is the only merge route, never the merge command above. Only without the guard, merge with the pinned merge commit above, and read the pull request again to see that it merged.
 

@@ -883,6 +883,45 @@ def test_a_default_branch_name_is_encoded_in_every_rest_path(agent_project, tmp_
     assert github.count('git/ref/heads/$ref"') == 3 and 'git/ref/heads/$default"' not in github
 
 
+def test_the_manual_gate_compares_the_reviewed_head_with_the_verified_base(agent_project, tmp_path):
+    # A clone whose only branch is trunk: `origin/main` does not exist, so the floor must come from the sha the
+    # policy check printed and the reviewed head, never from a hard-coded branch.
+    sensitive = (agent_project / "agents/sensitive-paths.txt").read_bytes()
+    files = {".copier-answers.yml": AGENT_ANSWERS, "agents/sensitive-paths.txt": sensitive}
+    r, shas = _run_policy_check(agent_project, tmp_path, {"trunk": files}, default="trunk")
+    assert r.returncode == 0 and f"default branch: trunk at {shas['trunk']}" in r.stdout, r.stderr
+    assert "guard: absent" in r.stdout
+    base = r.stdout.split("default branch: trunk at ", 1)[1].split()[0]
+    clone = tmp_path / "clone"
+
+    def git(*args):
+        done = subprocess.run(["git", "-C", str(clone), "-c", "user.email=t@t", "-c", "user.name=t", *args],
+                              capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        return done.stdout.strip()
+    git("checkout", "-q", "-b", "item")
+    (clone / "docs/new.md").write_text("a short note\n")
+    git("add", "-A")
+    git("commit", "-qm", "item")
+    head = git("rev-parse", "HEAD")
+    assert subprocess.run(["git", "-C", str(clone), "rev-parse", "--verify", "-q", "origin/main"]).returncode != 0
+    github = (agent_project / REFERENCE).read_text(encoding="utf-8")
+    gate = github.split("## The gate under policy `agent`", 1)[1].split("\n## ", 1)[0]
+    [command] = re.findall(r"`(python3 tools/review_tier\.py [^`]*)`", gate)
+    assert command == "python3 tools/review_tier.py --base <base sha> --head <head sha>", command
+    args = command.replace("<base sha>", base).replace("<head sha>", head).split()[2:]
+    done = subprocess.run([sys.executable, "-B", str(agent_project / "tools/review_tier.py"), *args], cwd=clone,
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0 and "Tier 0" in done.stdout, done.stdout + done.stderr
+    skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
+    assert "origin/main" not in skill, "merge-work names no branch: it uses the shas the check printed"
+    assert not re.findall(r"`[^`]*origin/main[^`]*`", gate.replace("(never `origin/main`:", "")), gate
+    assert "`python3 tools/review_tier.py --base <base sha> --head <head sha>`" in skill
+    for step in ("`git diff --name-status <base sha>...<head sha>`", "`git diff --diff-filter=D --name-only <base sha>...<head sha>`",
+                 "If `FETCH_HEAD` is no longer `<base sha>`, the default branch moved"):
+        assert step in skill, step
+
+
 def test_the_manual_status_read_says_the_newest_agent_review_counts(agent_project):
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
     assert ("only the newest line whose context is `agent-review`, compared without regard to case as the guard does, "
