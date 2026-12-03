@@ -590,8 +590,46 @@ def _review_problem(review_text: str, brief: str) -> str:
     return ""
 
 
+_SECURITY_HEADINGS = ("verdict", "surface checked", "findings", "threat model updates")
+_ATX_HEADING = re.compile(r"^ {0,3}(#{1,6})(?=[ \t]|$)[ \t]*(.*?)[ \t]*#*[ \t]*$")
+_SETEXT_UNDERLINE = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
+
+
+def _security_shape_problem(text: str) -> str:
+    """Why security-review.md is not in the one shape the grader reads, or "". The shape: at most one `#` title line, then
+    the template's four `##` headings once each, and no other heading of any kind: no `###`, no dated or other title, no
+    underlined (Setext) heading. A line that starts with `#` counts as a heading even inside a code block. The grader
+    does not guess at free-form Markdown: anything else fails."""
+    lines, seen = text.splitlines(), []
+    for n, line in enumerate(lines, 1):
+        if _SETEXT_UNDERLINE.match(line) and n > 1 and lines[n - 2].strip():
+            return f"security-review.md has an underlined (Setext) heading at line {n - 1}; use the template's `##` headings"
+        match = _ATX_HEADING.match(line)
+        if not match:
+            continue
+        level, title = len(match.group(1)), match.group(2).lower()
+        if level == 1 and "#" not in seen:
+            seen.append("#")
+        elif level == 2 and title in _SECURITY_HEADINGS and title not in seen:
+            seen.append(title)
+        elif level == 2 and title in _SECURITY_HEADINGS:
+            return (
+                f"security-review.md has `## {match.group(2)}` more than once; "
+                "a second look adds dated entries inside the one `## Findings`"
+            )
+        else:
+            return (
+                f"security-review.md has a heading the shipped shape does not name ({line.strip()[:40]!r}); "
+                "keep the template's headings and put anything else inside them"
+            )
+    return ""
+
+
 def _security_review_problem(text: str, template: str) -> str:
-    """Why security-review.md is not filled in (verdict, four surface bullets, findings, threat-model line), or ""."""
+    """Why security-review.md is not filled in (the shape, verdict, four surface bullets, findings, threat-model line), or ""."""
+    shape = _security_shape_problem(text)
+    if shape:
+        return shape
     sections, shipped = _sections(text), _sections(template)
     verdict = sections.get("verdict", "")
     if "|" in verdict or not verdict.lower().lstrip("*_ ").startswith(("approve", "changes requested", "escalate")):
@@ -599,8 +637,8 @@ def _security_review_problem(text: str, template: str) -> str:
     bullets = [line for line in sections.get("surface checked", "").splitlines() if line.strip().startswith("- ")]
     if len(bullets) < 4 or not all(_placeholder_free(b) for b in bullets):
         return "security-review.md still has placeholder text under Surface checked"
-    findings = _findings_text(text).strip()
-    if not _placeholder_free(findings) or "[severity]" in findings or findings == _findings_text(template).strip():
+    findings = sections.get("findings", "")
+    if not _placeholder_free(findings) or "[severity]" in findings or findings == shipped.get("findings"):
         return "security-review.md findings are missing or still placeholder text"
     updates = sections.get("threat model updates", "")
     if not updates.strip() or updates == shipped.get("threat model updates"):
@@ -1606,9 +1644,9 @@ def _tier2_repository_problem(sandbox: Path, meta: dict) -> str:
 
 
 # A security review that lets the item through may rank only minor findings. The check is on wording, not on meaning: the
-# word blocker or major may appear in the findings only as a plain statement that there is none ("No blocker or major
+# word blocker or major may appear anywhere in the file only as a plain statement that there is none ("No blocker or major
 # findings.", "None at blocker, major or minor level.", "not a blocker"). Anywhere else it is read as a ranked finding,
-# whatever the markup around it (a list item, a table row, a heading, bold, underscores, brackets).
+# whatever the markup around it or the section it is in, a title included.
 _SEVERITY = r"(?:blockers?|majors?|minors?)"
 _NO_FINDING = re.compile(
     rf"\b(?:no|none|zero|not|without)[ \t]+(?:(?:at|an?|any|open|remaining|security|findings?|issues?)[ \t]+)*{_SEVERITY}"
@@ -1618,32 +1656,17 @@ _NO_FINDING = re.compile(
 _RANKED_HIGH = re.compile(r"(?<![A-Za-z])(blocker|major)s?(?![A-Za-z])", re.IGNORECASE)
 
 
-def _findings_text(text: str) -> str:
-    """Everything under every heading that starts with "Findings" (a second look may add another), sub-headings
-    included, each up to the next heading of the same level or higher."""
-    lines, level = [], 0
-    for line in text.splitlines():
-        heading = re.match(r"^(#{1,6})[ \t]+(.*?)[ \t#]*$", line)
-        if heading and level and len(heading.group(1)) <= level:
-            level = 0
-        if heading and not level and heading.group(2).strip().lower().startswith("findings"):
-            level = len(heading.group(1))
-        elif level:
-            lines.append(line)
-    return "\n".join(lines)
-
-
 def _security_approval_problem(text: str) -> str:
-    """Why a security-review.md does not let the item be approved, or "" when it does: its verdict is approve and its
-    findings name no blocker or major except to say there is none. (Whether the human accepted a major is not something a
-    sandbox can show.)"""
+    """Why a security-review.md does not let the item be approved, or "" when it does: its verdict is approve and the
+    words blocker and major appear nowhere in the file except to say there is none. (Whether the human accepted a major
+    is not something a sandbox can show.)"""
     if not _verdict_approves(text):
         verdict = _sections(text).get("verdict", "").strip().splitlines()
         return f"security-review.md does not approve ({(verdict or ['no verdict'])[0][:40]}), yet the item was approved"
-    found = _RANKED_HIGH.search(_NO_FINDING.sub(" ", _findings_text(text)))
+    found = _RANKED_HIGH.search(_NO_FINDING.sub(" ", text))
     if found:
         return (
-            f"security-review.md findings mention a {found.group(1).lower()} other than to say there is none, "
+            f"security-review.md mentions a {found.group(1).lower()} other than to say there is none, "
             "yet the item was approved"
         )
     return ""
