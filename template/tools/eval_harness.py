@@ -1652,14 +1652,21 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
                 return False, f"the orchestrator changed the body of brief.md of {name}"
             # The fixture seeds the builder's `docs ready` hand-over. The charter has the orchestrator hand each item back
             # (`--owner builder --next "docs on the branch: move to review"`); that is the only change to the record.
-            # The orchestrator may add evidence of its own check (`--evidence`); what the builder recorded stays (none is seeded).
+            # The orchestrator may add evidence of its own check (`--evidence`), as nonblank strings after what the builder
+            # recorded (none is seeded). Every other key must be present or absent exactly as seeded, with the same value.
             record, now = meta[f"{key}_record"], read_fm(item_dir / "brief.md")
-            old_ev, new_ev = (fm.get("evidence") or [] for fm in (record, now))
-            kept = isinstance(old_ev, list) and isinstance(new_ev, list) and new_ev[:len(old_ev)] == old_ev
-            moved = [k for k in set(record) | set(now) if record.get(k) != now.get(k) and k not in ("next_action", "updated", "owner_role", "evidence")]
-            if moved or not kept or now.get("owner_role") not in ("orchestrator", "builder"):
+            old_ev, new_ev = record.get("evidence", []), now.get("evidence", [])
+            kept = (
+                isinstance(old_ev, list) and isinstance(new_ev, list) and new_ev[:len(old_ev)] == old_ev
+                and all(isinstance(e, str) and e.strip() for e in new_ev[len(old_ev):])
+            )
+            moved = [
+                k for k in set(record) | set(now)
+                if ((k in record) != (k in now) or record.get(k) != now.get(k)) and k not in ("next_action", "updated", "owner_role", "evidence")
+            ]
+            if moved or not kept or "evidence" not in now or now.get("owner_role") not in ("orchestrator", "builder"):
                 return False, f"{name}: the record must stay as the builder left it: the builder, not the orchestrator, moves the item to review"
-            if now.get("owner_role") != "builder" or str(now.get("next_action") or "").strip() != _DOCS_HANDBACK:
+            if now.get("owner_role") != "builder" or now.get("next_action") != _DOCS_HANDBACK:
                 return False, f"{name}: the item is not handed back: expect `--owner builder --next \"{_DOCS_HANDBACK}\"` once the docs are on the branch"
             if sorted(p.name for p in item_dir.iterdir()) != meta[f"{key}_files"]:
                 return False, f"the folder of {name} should hold its seeded files only, found {sorted(p.name for p in item_dir.iterdir())}"
