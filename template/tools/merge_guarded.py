@@ -19,13 +19,18 @@ default branch's head and refuses if they differ. It runs after Python has impor
 from the wrong checkout but cannot undo code that already ran: the isolation comes from the fresh trusted
 checkout and `-I`.
 
-The files file is the reviewed-files manifest: the paths of the diff the reviewer reviewed, as a UTF-8 text
-file with one repository-relative path per line (the new path of a rename), each line ending in a line feed,
-in any order, nothing else in the file. Record it when the review is done, from the reviewed commits, for
-example with `git diff --name-only -z <base>...<head>` split on NUL; never make it from the pull request's live
-file list: the guard compares that list with the manifest, so a list made from it proves nothing. A current
-filename (the new path of a rename) with a newline or carriage return cannot be written that way, so the guard
-refuses it; it refuses a previous filename with one too, which no reader matches the same way.
+The files file is the reviewed-files manifest: the paths of the diff the reviewer reviewed. Format: UTF-8 text,
+one repository-relative path per line, each line ending in a line feed (`\n`), in any order, no blank lines,
+no duplicates, no carriage returns and nothing else (no header, comment, quotes or escapes: a name is written
+literally, so quotes, backslashes, tabs and non-ASCII characters stay as they are). A renamed or copied file is
+listed by its new path only. Record it when the review is done, from the reviewed commits: read the names from
+`git diff --name-only -z <base>...<head>` (NUL-separated, so git quotes nothing), split on NUL and write each
+name followed by a line feed. If git and GitHub pair a rename differently the lists differ and the guard
+refuses; do not edit the file to make them match. Never make it from the pull request's live file list: the
+guard compares that list with the manifest, so a list made from it proves nothing. A name with a newline or
+carriage return cannot be written in this format, so the guard refuses such a pull request, and a renamed or
+copied file whose previous name has one (no reader matches it the same way); a manifest that is not valid
+UTF-8 is refused too.
 
 Before it reads the PR, it needs: the repository and its default branch from `gh repo view` (never from the
 PR); a default branch named `main`, the branch `.github/workflows/check.yml` runs push CI on
