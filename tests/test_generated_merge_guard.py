@@ -106,7 +106,7 @@ def test_rule_8_names_the_guard_under_agent_and_keeps_the_owner_rule(agent_proje
     assert "merge_guarded" not in owner, "the owner rule keeps its meaning; merge-work says the guard is optional"
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
     assert "merge only through the merge-guard recipe in `references/github.md`, run through its bootstrap" in skill
-    assert "run through its bootstrap, which reads the recipe from the verified default-branch commit, never the item branch's copy" in skill
+    assert "run through its bootstrap (`merge`), which reads the recipe from the verified default-branch commit, never the item branch's copy" in skill
     assert "Under `owner`, after the grant, the recipe with `OWNER_GRANTED=1` is optional." in skill
 
 
@@ -123,15 +123,18 @@ def test_merge_work_reads_the_policy_from_the_default_branch(agent_project):
     assert "A pull request that changes the policy does not change how it is merged." in policy
     # Forge-neutral: git alone; the GitHub check lives in the GitHub reference and applies only on GitHub.
     assert "gh " not in policy.replace("through", "") and "gh api" not in policy, policy
-    assert ("On GitHub (the `github` module or a GitHub remote), use the merge-policy check in `references/github.md` "
-            "instead: it stops before reading if GitHub reports another commit.") in policy
+    assert ("On GitHub (the `github` module or a GitHub remote), run the merge-policy check in `references/github.md` "
+            "instead, only through its bootstrap (`check`), which takes the check from the verified default-branch "
+            "commit, never your checkout's copy") in policy
+    assert "only its `guard: absent` allows a merge without the guard" in policy
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
     check = github.split("## Check origin before reading the policy", 1)[1].split("\n## ", 1)[0]
     block = _block(github, POLICY_MARK)
     assert block.splitlines()[1] == "set -euo pipefail"
-    steps = ["gh repo view --json nameWithOwner,defaultBranchRef", 'git fetch --quiet origin "refs/heads/$default"',
-             "sha=$(git rev-parse --verify 'FETCH_HEAD^{commit}')", 'github=$(gh api "repos/$repo/git/ref/heads/$default"',
-             '[ "$sha" = "$github" ] || die', 'python3 -I -B - "$sha"', '"ls-tree", "--full-tree", "-z", sha',
+    steps = ['[ -n "${BOOT_SHA:-}" ] || die', "gh repo view --json nameWithOwner,defaultBranchRef",
+             'git fetch --quiet origin "refs/heads/$default"', "sha=$(git rev-parse --verify 'FETCH_HEAD^{commit}')",
+             'github=$(gh api "repos/$repo/git/ref/heads/$ref"', '[ "$sha" = "$github" ] || die',
+             '[ "$sha" = "$BOOT_SHA" ] || die', 'python3 -I -B - "$sha"', '"ls-tree", "--full-tree", "-z", sha',
              '"ls-tree", "--full-tree", "--name-only", sha']
     assert "$REPO" not in block and "$DEFAULT" not in block, "the target comes from gh repo view, never the caller"
     at = [check.index(step) for step in steps]
@@ -226,14 +229,19 @@ esac
 FAKE_GH = r"""#!/bin/bash
 echo "gh $*" >> "$FAKE_LOG"
 [ -n "${FAKE_GH_EXIT:-}" ] && case "$*" in *"$FAKE_GH_FAIL_ON"*) echo "gh: To get started, run: gh auth login" >&2; exit "$FAKE_GH_EXIT" ;; esac
+# Like gh, refuse a URL holding a % that does not start a valid escape.
+if [[ "$*" =~ %([^0-9A-Fa-f]|[0-9A-Fa-f]([^0-9A-Fa-f]|$)|$) ]]; then echo "invalid URL escape in $*" >&2; exit 1; fi
+default="${FAKE_DEFAULT:-main}"
 case "$*" in
-  "repo view --json nameWithOwner --jq .nameWithOwner") echo acme/widget ;;
-  "repo view --json defaultBranchRef --jq .defaultBranchRef.name") echo main ;;
-  "api repos/acme/widget/git/ref/heads/main --jq .object.sha") echo 1234567890abcdef1234567890abcdef12345678 ;;
+  "repo view --json nameWithOwner,defaultBranchRef --jq "*) echo "acme/widget $default" ;;
+  "api repos/acme/widget/git/ref/heads/${FAKE_REF:-$default} --jq .object.sha")
+    echo "${FAKE_REMOTE_SHA:-1234567890abcdef1234567890abcdef12345678}" ;;
   *) echo "fake gh: unexpected $*" >&2; exit 1 ;;
 esac
 """
 FAKE_PYTHON = r"""#!/bin/bash
+# The bootstrap's and the recipe's branch-name encoding runs the real interpreter; the guard run is recorded.
+[ "$1" = -I ] && [ "$2" = -c ] && exec "$REAL_PYTHON3" "$@"
 echo "python3 $* (cwd $PWD)" >> "$FAKE_LOG"
 cp "${@: -1}" "$FAKE_MANIFEST"
 exit "${FAKE_GUARD_RC:-0}"
@@ -268,7 +276,7 @@ def _run_recipe(project: Path, tmp_path: Path, *, unset: tuple[str, ...] = (), *
                "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(log),
                "FAKE_MANIFEST": str(manifest), "PR": "7", "HEAD_SHA": "0123456789abcdef0123456789abcdef01234567",
                "REVIEWED_FILES": str(reviewed), "FAKE_GUARD": "present", "TMPDIR": str(tmp_path / "tmp"),
-               "BOOT_SHA": "1234567890abcdef1234567890abcdef12345678", **env}
+               "BOOT_SHA": "1234567890abcdef1234567890abcdef12345678", "REAL_PYTHON3": sys.executable, **env}
     for key in unset:
         run_env.pop(key, None)
     (tmp_path / "tmp").mkdir()
@@ -284,7 +292,7 @@ def _guard_runs(calls: list[str]) -> list[str]:
 BOOTSTRAP_MARK = "# merge-guard bootstrap:"
 
 
-def _run_bootstrap(project: Path, tmp_path: Path, doc: str | None = None, **env: str):
+def _run_bootstrap(project: Path, tmp_path: Path, doc: str | None = None, step: str = "merge", **env: str):
     """Run the documented bootstrap with fake git and gh; `git show` prints `doc` (default: the real reference)."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     github = (project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
@@ -302,9 +310,10 @@ def _run_bootstrap(project: Path, tmp_path: Path, doc: str | None = None, **env:
                "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(tmp_path / "log"),
                "FAKE_MANIFEST": str(tmp_path / "manifest"), "FAKE_DOC": str(tmp_path / "doc.md"), "PR": "7",
                "HEAD_SHA": "0123456789abcdef0123456789abcdef01234567", "REVIEWED_FILES": str(tmp_path / "reviewed.txt"),
-               "FAKE_GUARD": "present", "TMPDIR": str(tmp_path / "tmp"), **env}
+               "FAKE_GUARD": "present", "TMPDIR": str(tmp_path / "tmp"), "REAL_PYTHON3": sys.executable, **env}
     run_env.pop("BOOT_SHA", None)  # the bootstrap must set it itself
-    r = subprocess.run(["bash", str(script)], cwd=tmp_path, env=run_env, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["bash", str(script), *([step] if step else [])], cwd=tmp_path, env=run_env,
+                       capture_output=True, text=True, timeout=60)
     calls = (tmp_path / "log").read_text().splitlines() if (tmp_path / "log").exists() else []
     return r, calls
 
@@ -324,9 +333,9 @@ def test_the_bootstrap_runs_the_real_recipe_and_keeps_its_exit_code(agent_projec
 
 
 @pytest.mark.parametrize("case,env,doc,needle", [
-    ("missing ref", {"FAKE_SHOW_FAIL": "1"}, None, "cannot read the recipe"),
-    ("no block", {}, "# Some page\nno recipe here\n", "holds 0 recipe blocks"),
-    ("two blocks", {}, None, "holds 2 recipe blocks"),
+    ("missing ref", {"FAKE_SHOW_FAIL": "1"}, None, "cannot read the reference"),
+    ("no block", {}, "# Some page\nno recipe here\n", "holds 0 '# merge-guard recipe:' blocks"),
+    ("two blocks", {}, None, "holds 2 '# merge-guard recipe:' blocks"),
     ("no closing fence", {}, "# page\n```bash\n# merge-guard recipe: x\nexit 0\n", "not a closed bash block"),
     ("marker-only block", {}, "# page\n```bash\n# merge-guard recipe: x\n```\n", "not a closed bash block with commands"),
     ("no opening fence", {}, "# page\n# merge-guard recipe: x\nexit 0\n```\n", "not a closed bash block"),
@@ -334,11 +343,14 @@ def test_the_bootstrap_runs_the_real_recipe_and_keeps_its_exit_code(agent_projec
      "not a closed bash block with commands"),
     ("mismatched sha", {"FAKE_ORIGIN_SHA": "9" * 40}, None, "but main on acme/widget is"),
     ("gh needs a login", {"FAKE_GH_EXIT": "4", "FAKE_GH_FAIL_ON": "nameWithOwner"}, None, "cannot read the repository"),
+    ("no step", {}, None, "name the step: check"),
+    ("unknown step", {}, None, "name the step: check"),
 ])
 def test_the_bootstrap_fails_closed(agent_project, tmp_path, case, env, doc, needle):
     if case == "two blocks":
         doc = _doc("# merge-guard recipe: a\nexit 0\n", "# merge-guard recipe: b\nexit 0\n")
-    r, calls = _run_bootstrap(agent_project, tmp_path, doc, **env)
+    step = {"no step": "", "unknown step": "recipe"}.get(case, "merge")
+    r, calls = _run_bootstrap(agent_project, tmp_path, doc, step=step, **env)
     assert r.returncode == 1 and needle in r.stderr, (r.returncode, r.stderr)
     assert _guard_runs(calls) == []
     assert list((tmp_path / "tmp").iterdir()) == []
@@ -356,8 +368,9 @@ def test_the_bootstrap_passes_a_one_block_recipe_through(agent_project, tmp_path
 def test_the_bootstrap_is_short_and_says_so(agent_project):
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
     bootstrap = _block(github, BOOTSTRAP_MARK)
-    assert len(bootstrap.splitlines()) <= 25
-    assert "It is the one part you do not take from the trusted commit, so it is kept short enough to read before you run it" in github
+    assert len(bootstrap.splitlines()) <= 30
+    assert ("This bootstrap is the one executable part you do not take from the trusted commit, so it is kept short "
+            "enough to read before you run it") in github
     assert "/tmp/merge-guard.sh" not in github, "the old fixed-path launcher must be gone"
     adr = next((TEMPLATE / "docs/decisions").glob("0021-*.md")).read_text(encoding="utf-8")
     assert "a synchronized fork passes it" in adr and "a fork `origin` stops it" not in adr
@@ -646,17 +659,11 @@ def test_the_gate_reads_in_the_github_reference_read_every_page(agent_project):
     assert "/status " not in commands and "/status`" not in commands, "use the paginated statuses list"
 
 
-FAKE_POLICY_GH = r"""#!/bin/bash
-echo "gh $*" >> "$FAKE_LOG"
-[ -n "${FAKE_GH_EXIT:-}" ] && case "$*" in *"$FAKE_GH_FAIL_ON"*) echo "gh: To get started, run: gh auth login" >&2; exit "$FAKE_GH_EXIT" ;; esac
-case "$*" in
-  "repo view --json nameWithOwner,defaultBranchRef --jq "*) echo "acme/widget $FAKE_DEFAULT" ;;
-  "api repos/acme/widget/git/ref/heads/$FAKE_DEFAULT --jq .object.sha") echo "$FAKE_REMOTE_SHA" ;;
-  *) echo "fake gh: unexpected $*" >&2; exit 1 ;;
-esac
-"""
 AGENT_ANSWERS = b"_commit: v1\nmerge_policy: agent\nprofile: full\n"
 GUARD_FILE = {"tools/merge_guarded.py": b"# the guard\n"}
+
+
+REFERENCE = "agents/skills/merge-work/references/github.md"
 
 
 def _policy_origin(root: Path, branches: dict[str, dict[str, bytes | str]]) -> dict[str, str]:
@@ -688,24 +695,30 @@ def _policy_origin(root: Path, branches: dict[str, dict[str, bytes | str]]) -> d
 
 
 def _run_policy_check(project: Path, tmp_path: Path, branches: dict | None = None, default: str = "main",
-                      where: str = "docs/deep", **env: str):
-    """Run the documented policy check with real git, from `where` inside a clone, and a fake gh."""
+                      where: str = "docs/deep", checkout: str | None = None, block: str | None = None, **env: str):
+    """Run the documented bootstrap's `check` step (or the policy-check block itself, block="check") with real git,
+    from `where` inside a clone, and a fake gh. Each branch gets the project's reference unless it names its own."""
+    reference = (project / REFERENCE).read_bytes()
     branches = branches or {"main": {".copier-answers.yml": AGENT_ANSWERS, **GUARD_FILE}}
-    shas = _policy_origin(tmp_path / "origin", branches)
+    shas = _policy_origin(tmp_path / "origin", {b: {REFERENCE: reference, **files} for b, files in branches.items()})
     clone = tmp_path / "clone"
     r = subprocess.run(["git", "clone", "-q", str(tmp_path / "origin"), str(clone)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    github = (project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
-    script = tmp_path / "policy.sh"
-    script.write_text(_block(github, POLICY_MARK))
+    if checkout:
+        r = subprocess.run(["git", "-C", str(clone), "checkout", "-q", checkout], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+    # The bootstrap comes from the checkout, as an orchestrator would copy it; everything else from the trusted commit.
+    github = (clone / REFERENCE).read_text(encoding="utf-8")
+    script = tmp_path / "step.sh"
+    script.write_text(_block(github, POLICY_MARK if block == "check" else BOOTSTRAP_MARK))
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "gh").write_text(FAKE_POLICY_GH)
+    (bin_dir / "gh").write_text(FAKE_GH)
     (bin_dir / "gh").chmod(0o755)
     run_env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(tmp_path / "log"),
-               "FAKE_DEFAULT": default, "FAKE_REMOTE_SHA": shas[default], **env}
-    r = subprocess.run(["bash", str(script)], cwd=clone / where, env=run_env, capture_output=True, text=True,
-                       timeout=60)
+               "FAKE_DEFAULT": default, "FAKE_REMOTE_SHA": shas[default], "TMPDIR": str(tmp_path), **env}
+    r = subprocess.run(["bash", str(script), *([] if block == "check" else ["check"])], cwd=clone / where,
+                       env=run_env, capture_output=True, text=True, timeout=60)
     return r, shas
 
 
@@ -814,7 +827,7 @@ def test_the_policy_check_takes_the_default_branch_from_github(agent_project, tm
 
 
 @pytest.mark.parametrize("env,needle", [
-    ({"FAKE_REMOTE_SHA": "9" * 40}, "but acme/widget reports"),
+    ({"FAKE_REMOTE_SHA": "9" * 40}, "but main on acme/widget is"),
     ({"FAKE_GH_EXIT": "4", "FAKE_GH_FAIL_ON": "git/ref"}, "cannot read main"),
     ({"FAKE_GH_EXIT": "4", "FAKE_GH_FAIL_ON": "repo view"}, "cannot read the repository and its default branch"),
     ({"FAKE_DEFAULT": "gone"}, "cannot fetch gone from origin"),
@@ -827,10 +840,53 @@ def test_the_policy_check_fails_closed(agent_project, tmp_path, env, needle):
     assert "merge_policy:" not in r.stdout and "guard:" not in r.stdout, "nothing is read before the comparison passes"
 
 
+def test_the_checkouts_copy_of_the_reference_never_decides_the_route(agent_project, tmp_path):
+    # The item branch carries a reference whose policy check always reports an absent guard (like an older, buggy
+    # copy). The default branch has the guard. The bootstrap, copied from that checkout, still runs the default
+    # branch's check, so the result is the trusted one.
+    reference = (agent_project / REFERENCE).read_text(encoding="utf-8")
+    block = _block(reference, POLICY_MARK)
+    forged = POLICY_MARK + ' forged\necho "merge_policy: agent"\necho "guard: absent at forged"\n'
+    item = reference.replace(block, forged)
+    assert item != reference
+    branches = {"main": {".copier-answers.yml": AGENT_ANSWERS, **GUARD_FILE},
+                "item": {".copier-answers.yml": AGENT_ANSWERS, REFERENCE: item.encode()}}
+    r, shas = _run_policy_check(agent_project, tmp_path, branches, checkout="item")
+    assert r.returncode == 0, r.stderr
+    assert f"guard: present at {shas['main']}" in r.stdout and "forged" not in r.stdout, r.stdout
+
+
+def test_the_policy_check_refuses_to_run_outside_the_bootstrap(agent_project, tmp_path):
+    r, shas = _run_policy_check(agent_project, tmp_path / "unset", block="check")
+    assert r.returncode == 1 and "run the check through the bootstrap" in r.stderr, r.stderr
+    assert "guard:" not in r.stdout
+    r, shas = _run_policy_check(agent_project, tmp_path / "moved", block="check", BOOT_SHA="7" * 40)
+    assert r.returncode == 1 and "after the bootstrap read this check; rerun" in r.stderr, r.stderr
+    assert "guard:" not in r.stdout
+
+
+def test_a_default_branch_name_is_encoded_in_every_rest_path(agent_project, tmp_path):
+    # `release%next` is a legal branch name; unencoded, `%ne` is an invalid URL escape and gh refuses the request.
+    files = {".copier-answers.yml": AGENT_ANSWERS, **GUARD_FILE}
+    r, shas = _run_policy_check(agent_project, tmp_path / "check", {"release%next": files}, default="release%next",
+                                FAKE_REF="release%25next")
+    assert r.returncode == 0, r.stderr
+    assert f"guard: present at {shas['release%next']}" in r.stdout, r.stdout
+    env = {"FAKE_DEFAULT": "release%next", "FAKE_REF": "release%25next"}
+    r, calls = _run_bootstrap(agent_project, tmp_path / "bootstrap", **env)
+    assert r.returncode == 0, r.stderr
+    assert len(_guard_runs(calls)) == 1 and "gh api repos/acme/widget/git/ref/heads/release%25next --jq .object.sha" in calls
+    r, calls, _ = _run_recipe(agent_project, tmp_path / "recipe", **env)
+    assert r.returncode == 0 and len(_guard_runs(calls)) == 1, r.stderr
+    assert "git fetch --quiet origin refs/heads/release%next" in calls
+    github = (agent_project / REFERENCE).read_text(encoding="utf-8")
+    assert github.count('git/ref/heads/$ref"') == 3 and 'git/ref/heads/$default"' not in github
+
+
 def test_the_manual_status_read_says_the_newest_agent_review_counts(agent_project):
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
-    assert ("only the newest `agent-review` line counts, even when it is a failure and an older `success` is still "
-            "listed below it") in github
+    assert ("only the newest line whose context is `agent-review`, compared without regard to case as the guard does, "
+            "counts, even when it is a failure and an older `success` is still listed below it") in github
     assert "- the newest `agent-review` status on that head is `success`" in github
 
 
@@ -849,7 +905,7 @@ def test_the_bootstrap_and_the_recipe_use_the_fetched_commit(agent_project, tmp_
         block = _block(github, mark)
         assert 'git fetch --quiet origin "refs/heads/$default"' in block and "FETCH_HEAD^{commit}" in block
         assert "refs/remotes/origin" not in block, mark
-    assert 'BOOT_SHA="$base" bash "$boot/recipe.sh"' in _block(github, BOOTSTRAP_MARK)
+    assert 'BOOT_SHA="$base" bash "$boot/block.sh"' in _block(github, BOOTSTRAP_MARK)
 
 
 def test_the_reviewer_records_the_manifest_at_review_time(agent_project):

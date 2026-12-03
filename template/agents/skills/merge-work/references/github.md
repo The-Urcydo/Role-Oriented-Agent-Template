@@ -6,26 +6,66 @@ Read this when the project is on GitHub. Nothing here is required elsewhere. `gh
 
 - Files the PR changes, to read (never to make the reviewed-files manifest from): `gh api --paginate repos/<o>/<r>/pulls/<n>/files --jq '.[].filename'`
 - State, base, head, origin and mergeability: `gh api repos/<o>/<r>/pulls/<n> --jq '{state, draft, base: .base.ref, head: .head.sha, fork: ((.head.repo.full_name // "") != .base.repo.full_name), mergeable_state}'`. `clean` can merge; `behind`, `blocked`, `dirty` and `unstable` cannot yet. `fork: true` means a pull request from a fork.
-- Checks on that head commit: `gh api --paginate repos/<o>/<r>/commits/<sha>/check-runs --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv'`, and commit statuses, every page, newest first: `gh api --paginate repos/<o>/<r>/commits/<sha>/statuses --jq '.[] | [.context, .state, .description] | @tsv'`. This lists every status ever posted: only the newest `agent-review` line counts, even when it is a failure and an older `success` is still listed below it. The `<sha>` must be the PR's current head. Read every page: a page that fails to load makes the read fail, never pass.
+- Checks on that head commit: `gh api --paginate repos/<o>/<r>/commits/<sha>/check-runs --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv'`, and commit statuses, every page, newest first: `gh api --paginate repos/<o>/<r>/commits/<sha>/statuses --jq '.[] | [.context, .state, .description] | @tsv'`. This lists every status ever posted: only the newest line whose context is `agent-review`, compared without regard to case as the guard does, counts, even when it is a failure and an older `success` is still listed below it. The `<sha>` must be the PR's current head. Read every page: a page that fails to load makes the read fail, never pass.
 - Record the owner's grant on the PR (policy `owner`): `gh api repos/<o>/<r>/issues/<n>/comments -F body=@file`
 - Merge commit, under `agent` only when the default branch has no `tools/merge_guarded.py`, under `owner` after the grant: `gh api -X PUT repos/<o>/<r>/pulls/<n>/merge -f merge_method=merge -f sha=<head sha>`. With `sha` set to the head you checked, GitHub refuses the merge if the branch moved after your checks.
 
-## Check origin before reading the policy
+## The bootstrap
 
-`merge-work` reads the merge policy from one captured commit. On GitHub, run this with `bash` from anywhere in your clone. It takes the repository and its current default branch together from `gh repo view`, never from you, fetches that branch once, takes the commit actually fetched (`FETCH_HEAD`, not the tracking ref, which a narrow fetch can leave stale) and stops before reading anything if GitHub reports another commit. Then it reads `.copier-answers.yml` from that commit's tree with the guard's own parser (a verbatim copy that a test keeps identical, so it works without the guard too): exactly one supported `merge_policy` declaration, quoted or not, or it stops. It prints the policy and whether the default branch has the guard, both read by that exact sha from the repository root, wherever you run it. Every failure exits 1:
+Two blocks in this file are run, never pasted from your checkout: the merge-policy check and the merge-guard recipe. An item branch can carry an older or edited copy of this file, so both are taken from the verified default-branch commit, and only what they print decides the merge route. This bootstrap is the one executable part you do not take from the trusted commit, so it is kept short enough to read before you run it. Save it to a file outside your clone, read it, then run `bash <file> check` (the merge-policy check) or `bash <file> merge` (the merge-guard recipe) from anywhere in your clone.
+
+It takes the repository and its current default branch together from `gh repo view`, encodes the branch name for the REST path as the guard does, requires the fetched commit (`FETCH_HEAD`) to be the one GitHub reports, reads this file at that commit into a private folder, requires exactly one complete block for the step you named (opened with a bash fence, holding at least one command, closed), runs it with `bash`, passing the verified sha as `BOOT_SHA` so the block refuses if the default branch moved since, and exits with the block's code. Every failure exits 1:
 
 ```bash
-# merge-policy check: run it with bash from anywhere in your clone; it asks gh for the repository.
+# merge-guard bootstrap: read it, then run it with bash from your clone: `bash <file> check` or `bash <file> merge`.
 set -euo pipefail
 die() { echo "ERROR: $*" >&2; exit 1; }
+case "${1:-}" in
+  check) mark="# merge-policy check:" ;;
+  merge) mark="# merge-guard recipe:" ;;
+  *) die "name the step: check (the merge-policy check) or merge (the merge-guard recipe)" ;;
+esac
 target=$(gh repo view --json nameWithOwner,defaultBranchRef --jq '"\(.nameWithOwner) \(.defaultBranchRef.name)"') ||
   die "cannot read the repository and its default branch"
 read -r repo default <<< "$target"
 [ -n "$repo" ] && [ -n "$default" ] || die "gh repo view named no repository or default branch"
+ref=$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe="/"))' "$default") || die "cannot encode $default"
+remote=$(gh api "repos/$repo/git/ref/heads/$ref" --jq .object.sha) || die "cannot read $default on $repo"
+git fetch --quiet origin "refs/heads/$default" || die "cannot fetch $default from origin"
+base=$(git rev-parse --verify 'FETCH_HEAD^{commit}') || die "cannot resolve the fetched commit"
+[ "$base" = "$remote" ] || die "origin's $default is $base, but $default on $repo is $remote"
+boot=$(mktemp -d "${TMPDIR:-/tmp}/merge-guard-boot.XXXXXX") || die "cannot create a private folder"
+trap 'rm -rf "$boot"' EXIT
+git show "$base:agents/skills/merge-work/references/github.md" > "$boot/github.md" || die "cannot read the reference at $base"
+count=$(grep -c "^$mark" "$boot/github.md") || count=0
+[ "$count" = 1 ] || die "the reference at $base holds $count '$mark' blocks, not 1"
+awk -v mark="$mark" 'prev == "```bash" && index($0, mark) == 1 { on = 1 } on && /^```$/ { closed = 1; exit }
+  on && !/^[[:space:]]*(#|$)/ { commands++ } on { print } { prev = $0 } END { exit !(closed && commands) }' \
+  "$boot/github.md" > "$boot/block.sh" || die "the '$mark' block at $base is not a closed bash block with commands"
+rc=0
+BOOT_SHA="$base" bash "$boot/block.sh" || rc=$?
+exit "$rc"
+```
+
+## Check origin before reading the policy
+
+`merge-work` reads the merge policy from one captured commit. On GitHub, run this only through the bootstrap above (`bash <file> check`), never from your checkout's copy, from anywhere in your clone. It takes the repository and its current default branch together from `gh repo view`, never from you, fetches that branch once, takes the commit actually fetched (`FETCH_HEAD`, not the tracking ref, which a narrow fetch can leave stale) and stops before reading anything if GitHub reports another commit or the bootstrap read this check at another commit. Then it reads `.copier-answers.yml` from that commit's tree with the guard's own parser (a verbatim copy that a test keeps identical, so it works without the guard too): exactly one supported `merge_policy` declaration, quoted or not, or it stops. It prints the policy and whether the default branch has the guard, both read by that exact sha from the repository root, wherever you run it. Every failure exits 1:
+
+```bash
+# merge-policy check: run it only through the bootstrap above (`bash <file> check`); it asks gh for the repository.
+set -euo pipefail
+die() { echo "ERROR: $*" >&2; exit 1; }
+[ -n "${BOOT_SHA:-}" ] || die "run the check through the bootstrap above (BOOT_SHA is unset)"
+target=$(gh repo view --json nameWithOwner,defaultBranchRef --jq '"\(.nameWithOwner) \(.defaultBranchRef.name)"') ||
+  die "cannot read the repository and its default branch"
+read -r repo default <<< "$target"
+[ -n "$repo" ] && [ -n "$default" ] || die "gh repo view named no repository or default branch"
+ref=$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe="/"))' "$default") || die "cannot encode $default"
 git fetch --quiet origin "refs/heads/$default" || die "cannot fetch $default from origin"
 sha=$(git rev-parse --verify 'FETCH_HEAD^{commit}') || die "cannot resolve the fetched commit"
-github=$(gh api "repos/$repo/git/ref/heads/$default" --jq .object.sha) || die "cannot read $default on $repo"
+github=$(gh api "repos/$repo/git/ref/heads/$ref" --jq .object.sha) || die "cannot read $default on $repo"
 [ "$sha" = "$github" ] || die "origin's $default is $sha, but $repo reports $github: stop"
+[ "$sha" = "$BOOT_SHA" ] || die "the default branch moved from $BOOT_SHA to $sha after the bootstrap read this check; rerun"
 echo "repository: $repo, default branch: $default at $sha"
 python3 -I -B - "$sha" <<'PY' || die "no route: read the error above"
 import re, subprocess, sys
@@ -96,7 +136,7 @@ print(f"guard: {'present' if guard else 'absent'} at {sha}")
 PY
 ```
 
-If it stops on the comparison, `origin` is another repository, an unsynchronized fork or out of date: stop (step 7). A synchronized fork passes this check, because it compares commits: the repository you act on is the one `gh repo view` names. If it stops on the policy, the answers file is not one the guard reads: stop (step 7) and tell the owner. Only `guard: absent` from this check allows the merge command above under `agent`.
+If it stops on the comparison, `origin` is another repository, an unsynchronized fork or out of date: stop (step 7). A synchronized fork passes this check, because it compares commits: the repository you act on is the one `gh repo view` names. If it stops on the policy, the answers file is not one the guard reads: stop (step 7) and tell the owner. Only `guard: absent` from this check, run through the bootstrap, allows the merge command above under `agent`.
 
 ## The gate under policy `agent`
 
@@ -117,33 +157,9 @@ After the owner's grant and steps 2 to 6, merge with the pinned merge commit abo
 
 With the `github` module the project has `tools/merge_guarded.py`. It checks the gate above from GitHub itself, plus `check` completed `success`, and reads `merge_policy` and the sensitive-path list from the default branch's head commit, never from the pull request or your checkout. Right before the merge it reads the default branch and the pull request again. Then it merges with a merge commit pinned to the head, ending the message with `Merged-under: merge_policy=<policy>`, and verifies the result.
 
-The default branch decides whether the project has the guard, never the item branch: a pull request that adds, edits or removes it does not change how it is merged. Run the guard only through the recipe below, and take the recipe itself from the verified default-branch commit, never from the item branch's copy of this file. This bootstrap does that. It is the one part you do not take from the trusted commit, so it is kept short enough to read before you run it: it resolves the repository and the default branch with `gh`, fetches, requires `origin/<default>` to be the commit GitHub reports, reads this file at that commit into a private folder, requires exactly one complete recipe block (opened with a bash fence, holding at least one command, closed), runs it with `bash`, passing the verified sha as `BOOT_SHA` so the recipe refuses if the default branch moved since, and exits with the recipe's code. Every failure exits 1. Set `PR`, `HEAD_SHA` and `REVIEWED_FILES` as the recipe below says, then run the bootstrap with `bash` from your clone:
+The default branch decides whether the project has the guard, never the item branch: a pull request that adds, edits or removes it does not change how it is merged. Run the guard only through the recipe below, run by the bootstrap above (`bash <file> merge`), which takes it from the verified default-branch commit, never from the item branch's copy of this file. Set `PR`, `HEAD_SHA` and `REVIEWED_FILES` as the recipe says first.
 
-```bash
-# merge-guard bootstrap: read it, then run it with bash from your clone.
-set -euo pipefail
-die() { echo "ERROR: $*" >&2; exit 1; }
-repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || die "cannot read the repository"
-default=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name) || die "cannot read the default branch"
-[ -n "$repo" ] && [ -n "$default" ] || die "gh repo view named no repository or default branch"
-remote=$(gh api "repos/$repo/git/ref/heads/$default" --jq .object.sha) || die "cannot read $default on $repo"
-git fetch --quiet origin "refs/heads/$default" || die "cannot fetch $default from origin"
-base=$(git rev-parse --verify 'FETCH_HEAD^{commit}') || die "cannot resolve the fetched commit"
-[ "$base" = "$remote" ] || die "origin's $default is $base, but $default on $repo is $remote"
-boot=$(mktemp -d "${TMPDIR:-/tmp}/merge-guard-boot.XXXXXX") || die "cannot create a private folder"
-trap 'rm -rf "$boot"' EXIT
-git show "$base:agents/skills/merge-work/references/github.md" > "$boot/github.md" || die "cannot read the recipe at $base"
-count=$(grep -c '^# merge-guard recipe:' "$boot/github.md") || count=0
-[ "$count" = 1 ] || die "the reference at $base holds $count recipe blocks, not 1"
-awk 'prev == "```bash" && /^# merge-guard recipe:/ { on = 1 } on && /^```$/ { closed = 1; exit }
-  on && !/^[[:space:]]*(#|$)/ { commands++ } on { print } { prev = $0 } END { exit !(closed && commands) }' \
-  "$boot/github.md" > "$boot/recipe.sh" || die "the recipe at $base is not a closed bash block with commands"
-rc=0
-BOOT_SHA="$base" bash "$boot/recipe.sh" || rc=$?
-exit "$rc"
-```
-
-The recipe checks again that the fetched `origin/<default>` is the default-branch head that GitHub reports for the target repository (a synchronized fork passes, because commits are compared), makes a fresh private folder, checks out that commit there, copies in the reviewer's manifest, runs the guard with `python3 -I -B` (no `PYTHONPATH`, user site or current folder; no bytecode writes), removes the folder and exits with the guard's own exit code. The Python installation and its system site are trusted prerequisites. The target repository is the one `gh repo view` names: if your clone has a fork as a remote, set it first with `gh repo set-default <owner>/<repo>`; pointed at a fork, the recipe reads, checks and merges in that fork only. Set `PR`, `HEAD_SHA` (the head the reviewer reviewed) and `REVIEWED_FILES`, the manifest the reviewer recorded at review time (`orchestrate-work`'s `references/review-tiers.md`); never generate it at merge time. Under `owner`, after the grant, also set `OWNER_GRANTED=1`. The bootstrap above runs it:
+The recipe checks again that the fetched `origin/<default>` is the default-branch head that GitHub reports for the target repository (a synchronized fork passes, because commits are compared), makes a fresh private folder, checks out that commit there, copies in the reviewer's manifest, runs the guard with `python3 -I -B` (no `PYTHONPATH`, user site or current folder; no bytecode writes), removes the folder and exits with the guard's own exit code. The Python installation and its system site are trusted prerequisites. The target repository is the one `gh repo view` names: if your clone has a fork as a remote, set it first with `gh repo set-default <owner>/<repo>`; pointed at a fork, the recipe reads, checks and merges in that fork only. Set `PR`, `HEAD_SHA` (the head the reviewer reviewed) and `REVIEWED_FILES`, the manifest the reviewer recorded at review time (`orchestrate-work`'s `references/review-tiers.md`); never generate it at merge time. Under `owner`, after the grant, also set `OWNER_GRANTED=1`. The bootstrap above runs it (`merge`):
 
 ```bash
 # merge-guard recipe: set PR, HEAD_SHA, REVIEWED_FILES (and OWNER_GRANTED=1 under owner, after the grant).
@@ -155,16 +171,18 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 [ -n "${HEAD_SHA:-}" ] || die "set HEAD_SHA to the reviewed head sha"
 [ -n "${REVIEWED_FILES:-}" ] || die "set REVIEWED_FILES to the manifest the reviewer recorded at review time"
 [ -f "$REVIEWED_FILES" ] || die "the reviewed-files manifest $REVIEWED_FILES does not exist"
-[ -n "${BOOT_SHA:-}" ] || die "run the recipe through the bootstrap above (BOOT_SHA is unset)"
+[ -n "${BOOT_SHA:-}" ] || die "run the recipe through the bootstrap above (bash <file> merge; BOOT_SHA is unset)"
 case "${OWNER_GRANTED:-}" in
   "" | 0) grant="" ;;
   1) grant="--owner-granted" ;;
   *) die "OWNER_GRANTED must be 1 (the owner granted this merge), 0 or unset" ;;
 esac
-repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || die "cannot read the repository"
-default=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name) || die "cannot read the default branch"
+target=$(gh repo view --json nameWithOwner,defaultBranchRef --jq '"\(.nameWithOwner) \(.defaultBranchRef.name)"') ||
+  die "cannot read the repository and its default branch"
+read -r repo default <<< "$target"
 [ -n "$repo" ] && [ -n "$default" ] || die "gh repo view named no repository or default branch"
-remote=$(gh api "repos/$repo/git/ref/heads/$default" --jq .object.sha) || die "cannot read $default on $repo"
+ref=$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe="/"))' "$default") || die "cannot encode $default"
+remote=$(gh api "repos/$repo/git/ref/heads/$ref" --jq .object.sha) || die "cannot read $default on $repo"
 git fetch --quiet origin "refs/heads/$default" || die "cannot fetch $default from origin"
 base=$(git rev-parse --verify 'FETCH_HEAD^{commit}') || die "cannot resolve the fetched commit"
 [ "$base" = "$remote" ] || die "origin's $default is $base, but $default on $repo is $remote: origin does not hold that commit, or it moved; fix origin and run again"
