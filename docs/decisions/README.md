@@ -6,7 +6,7 @@ This is the template repository's decision sequence. A generated project has its
 
 Follow [ADR 0000](0000-use-madr-for-decision-records.md) when writing a root decision. Take the
 next number from `main` and check open pull requests for the same number first. The next number
-after this sequence is 0021. An accepted outcome changes through a new numbered record that
+after this sequence is 0022. An accepted outcome changes through a new numbered record that
 supersedes it. The `replaces` list records the origin of consolidated decisions. Local links
 resolve from this directory. Shipped files cited here are under `../../template/`.
 
@@ -31,8 +31,9 @@ resolve from this directory. Shipped files cited here are under `../../template/
 | [0016](0016-delegate-authority-by-grant.md) | Delegate authority by grant (superseded by 0018) |
 | [0017](0017-agent-review-replaces-owner-approval.md) | Agent review replaces owner approval for merges |
 | [0018](0018-fold-the-harness-into-four-roles.md) | Fold the harness into four roles (advisor builds-nothing and merges-nothing rule superseded by 0020; the rest stands) |
-| [0019](0019-retire-the-migration-promise-and-add-a-merge-policy.md) | Retire the migration promise and add a merge policy question |
+| [0019](0019-retire-the-migration-promise-and-add-a-merge-policy.md) | Retire the migration promise and add a merge policy question (the sentence that a generated project gets no merge guard superseded by 0021; the rest stands) |
 | [0020](0020-let-the-advisor-do-orchestrate-or-delegate.md) | Let the advisor do, orchestrate or delegate the work |
+| [0021](0021-ship-a-merge-guard-to-generated-projects.md) | Ship a merge guard to generated projects (the tool only; it changes no instruction about how to merge) |
 
 Use the [guard audit instructions](0015-delegate-merges-under-a-guard.md#audit-across-the-cutover)
 to resolve a historical `Delegated-under: ADR-0015` trailer against the guard decision effective
@@ -43,3 +44,6 @@ Record 0019 retires the migration and upgrade-test promise of 0012 (its start at
 `merge_policy` question that 0017 announced.
 Record 0020 lets the advisor build or merge in small work and orchestrate medium work itself, and supersedes only the advisor's
 builds-nothing and merges-nothing rule of 0018; the review rules stand.
+Record 0021 ships a Python merge guard tool to generated projects with the `github` module, and supersedes only the
+sentence of 0019 that says a generated project does not get the guard. It changes no instruction about how to
+merge, the ruleset stays the enforced gate, and this repository keeps its bash guard.
