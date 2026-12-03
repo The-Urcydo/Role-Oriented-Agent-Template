@@ -1864,11 +1864,13 @@ class BriefTemplateTests(unittest.TestCase):
         self.assertIn("from the default branch", tier1)  # the head under review cannot rewrite its reviewer's instructions
         self.assertIn("reviewed-files manifest path (required with every success status)", tier1)
         self.assertIn("not `agent-review`", block)  # a reviewer never waits for its own status
+        self.assertNotIn("post the failure", block)  # red CI is a verdict: every forge write goes through the status section
         for name in self.NAMES:  # posting follows the merge policy: `agent` posts, `owner` needs the owner's grant
             policy = self.read(name)
             self.assertIn("`agent`", policy, name)
             self.assertIn("`owner`", policy, name)
             self.assertIn("owner's own grant", policy, name)
+            self.assertIn("read it from the default branch as step 1 of `agents/skills/merge-work/SKILL.md` says", policy, name)
 
 
 class QueueTests(RepoTestCase):

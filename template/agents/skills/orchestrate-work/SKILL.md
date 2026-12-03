@@ -14,7 +14,7 @@ You deliver a confirmed brief, as the orchestrator or as an advisor who chose to
 3. **Spawn builders.** Give each a self-contained brief filled from `assets/builder-brief.md` (`references/briefs.md` says how). A builder never commits to the default branch.
 4. **Builder self-check.** Before handing back, the builder runs the tests and the project's checks in its own session and reads its own diff against the brief.
 5. **Compute the review tier** from the diff against the base with the project's review-tier tool (`references/review-tiers.md` says how, from a trusted copy of the tool, and what it computes). Raise it if in doubt; never lower it.
-6. **Independent review** as the tier requires, with a brief filled from `assets/reviewer-brief.md`. The reviewer (the builder at tier 0), never you, posts the `agent-review` status on the exact head when it finds nothing blocking. A new push invalidates it: re-review the change and post again.
+6. **Independent review** as the tier requires, with a brief filled from `assets/reviewer-brief.md`. The reviewer (the builder at tier 0), never you, posts the `agent-review` status on the exact head when it finds nothing blocking and the policy is `agent`. A new push invalidates it: re-review the change and post again.
 7. **Fix loop.** Blocking findings go back to the builder. At most 6 loops, then stop and escalate to your parent. Minor findings and the loop's steps: `references/briefs.md`.
 8. **Merge** as the project's merge policy says; its root rules name the policy (`agent` or `owner`). If it delegates merges to agents, require the project's required checks and `agent-review` green on the exact head and merge through the project's merge guard, or through `merge-work` when the project has none. If it needs the owner's grant, get the grant through your parent, then follow `merge-work`. Never bypass branch protection, force-push or approve. If a permission system blocks the merge, stop and report.
 9. **If a merge breaks the default branch,** revert it: `git revert -m 1 <merge-sha>` on a new branch, then take the revert through steps 5 to 8. A revert is an ordinary change.
@@ -24,7 +24,7 @@ Never do an irreversible action yourself: delete or change visibility of a repos
 
 ## Verify
 
-- Each pull request has its tier, its reviewer (or the builder's self-check at tier 0) and a green `agent-review` status on the merged head.
+- Each pull request has its tier, its reviewer (or the builder's self-check at tier 0) and, under policy `agent`, a green `agent-review` status on the merged head.
 - The merge commit is on the default branch and CI is green there.
 - When the project tracks work items, each pull request's item is `done` with its review tier recorded, then archived.
 - The report to your parent carries every item in step 10.
