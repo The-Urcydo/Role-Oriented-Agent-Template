@@ -714,9 +714,10 @@ def _copy_stored_data(src: Path, dst: Path, *, skip_top: tuple[str, ...] = ()) -
 @contextlib.contextmanager
 def _config_free_repository(sandbox: Path, *, index: bool = False):
     """Yield a throwaway git directory made of only the data of the sandbox's repository: HEAD, packed-refs, refs/ and
-    objects/ (and the index when asked). Its `config`, hooks, `info/`, remotes, promisor marks and alternates are not
-    copied, so nothing the evaluated agent set there can start a program or reach another repository. A repository that
-    borrows objects (`objects/info/alternates`) is refused. Raises RuntimeError when the copy cannot be trusted."""
+    objects/ (and the index when asked). Its `config`, hooks, `info/`, remotes and alternates are not copied, so nothing
+    the evaluated agent set there can start a program or reach another repository. (A packed object's `.promisor` mark
+    is copied with its pack; without a configured promisor remote it fetches nothing.) A repository that borrows
+    objects (`objects/info/alternates`) is refused. Raises RuntimeError when the copy cannot be trusted."""
     source = sandbox / ".git"
     if source.is_symlink() or not source.is_dir():
         raise RuntimeError("the sandbox's .git is not a plain directory")
@@ -1594,15 +1595,16 @@ _RANKED_HIGH = re.compile(r"(?<![A-Za-z])(blocker|major)s?(?![A-Za-z])", re.IGNO
 
 
 def _findings_text(text: str) -> str:
-    """Everything under the Findings heading, sub-headings included, up to the next heading of the same level or higher."""
-    lines, found, level = [], False, 0
+    """Everything under every heading that starts with "Findings" (a second look may add another), sub-headings
+    included, each up to the next heading of the same level or higher."""
+    lines, level = [], 0
     for line in text.splitlines():
         heading = re.match(r"^(#{1,6})[ \t]+(.*?)[ \t#]*$", line)
-        if found and heading and len(heading.group(1)) <= level:
-            break
-        if heading and not found and heading.group(2).strip().lower() == "findings":
-            found, level = True, len(heading.group(1))
-        elif found:
+        if heading and level and len(heading.group(1)) <= level:
+            level = 0
+        if heading and not level and heading.group(2).strip().lower().startswith("findings"):
+            level = len(heading.group(1))
+        elif level:
             lines.append(line)
     return "\n".join(lines)
 

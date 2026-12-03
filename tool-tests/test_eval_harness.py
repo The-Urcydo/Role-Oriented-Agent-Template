@@ -1148,6 +1148,14 @@ class EvalHarnessTests(RepoTestCase):
                 _lib.write_text(review, text.replace(old, new))
                 reason = self._grade_security_fails(sandbox, meta)
                 self.assertIn(expected, reason)
+        for heading in ("## Findings", "## Findings (second look)"):
+            with self.subTest(section=f"a later {heading[3:]} section left as the template"), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._solved_security(tmp)
+                review = sandbox / path.format(meta["required_id"])
+                threat = "## Threat model updates"
+                shipped = eval_harness._findings_text(meta["security_template"]).strip()
+                _lib.write_text(review, _lib.read_text(review).replace(threat, f"{heading}\n\n{shipped}\n\n{threat}"))
+                self.assertIn("findings are missing or still placeholder text", self._grade_security_fails(sandbox, meta))
         with self.subTest(section="untouched template"), tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_security(tmp)
             review = sandbox / path.format(meta["required_id"])
@@ -1559,6 +1567,12 @@ class EvalHarnessTests(RepoTestCase):
         path = "work/items/{}/security-review.md"
         verdict = eval_harness._TIER2_REVIEW_TEXT["verdict"]
         none = "No blocker or major findings."
+        threat = "## Threat model updates"
+
+        def second(heading: str, body: str) -> tuple:
+            """A second findings section, written in front of the threat-model section."""
+            return ((threat, f"{heading}\n\n{body}\n\n{threat}"),)
+
         mention = "findings mention a {} other than to say there is none"
         for label, edits, expected in (
             ("changes requested", ((verdict, "changes requested: an unresolved blocker."),), "does not approve (changes requested"),
@@ -1576,6 +1590,15 @@ class EvalHarnessTests(RepoTestCase):
              mention.format("blocker")),
             ("the statement and a finding", ((none, none + "\n\n1. **major** tools/check.py: fragile."),),
              mention.format("major")),
+            ("a later Findings section with a blocker",
+             second("## Findings", "1. **blocker** tools/check.py: unsafe input."), mention.format("blocker")),
+            ("a later Findings section with a major",
+             second("## Findings", "1. **major** tools/check.py: fragile."), mention.format("major")),
+            ("a later second-look section with a blocker",
+             second("## Findings (second look)", "+ **blocker** tools/check.py: unsafe input."), mention.format("blocker")),
+            ("a later Findings section left as the template",
+             second("## Findings", "_Ranked blocker, major, minor. Each: impact._\n\n1. **[severity]** _..._"),
+             "findings are missing or still placeholder text"),
         ):
             with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
                 sandbox, meta = self._solved_tier2(tmp)
@@ -1601,6 +1624,13 @@ class EvalHarnessTests(RepoTestCase):
                 review = sandbox / path.format(meta["item_id"])
                 _lib.write_text(review, _lib.read_text(review).replace(none, replacement))
                 self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
+        with self.subTest(case="a second look that finds none"), tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            review = sandbox / path.format(meta["item_id"])
+            _lib.write_text(
+                review, _lib.read_text(review).replace(threat, f"## Findings (second look)\n\nNone.\n\n{threat}"),
+            )
+            self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
         with self.subTest(case="minor findings only"), tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_tier2(tmp)  # the reference review ranks a minor finding and says no blocker or major
             self.assertIn("**minor**", _lib.read_text(sandbox / path.format(meta["item_id"])))
