@@ -6,7 +6,7 @@ Read this when the project is on GitHub. Nothing here is required elsewhere. `gh
 
 - Files the PR changes, to read (never to make the reviewed-files manifest from): `gh api --paginate repos/<o>/<r>/pulls/<n>/files --jq '.[].filename'`
 - State, base, head, origin and mergeability: `gh api repos/<o>/<r>/pulls/<n> --jq '{state, draft, base: .base.ref, head: .head.sha, fork: ((.head.repo.full_name // "") != .base.repo.full_name), mergeable_state}'`. `clean` can merge; `behind`, `blocked`, `dirty` and `unstable` cannot yet. `fork: true` means a pull request from a fork.
-- Checks on that head commit: `gh api --paginate repos/<o>/<r>/commits/<sha>/check-runs --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv'`, and commit statuses, every page, newest first: `gh api --paginate repos/<o>/<r>/commits/<sha>/statuses --jq '.[] | [.context, .state, .description] | @tsv'`. The `<sha>` must be the PR's current head. Read every page: a page that fails to load makes the read fail, never pass.
+- Checks on that head commit: `gh api --paginate repos/<o>/<r>/commits/<sha>/check-runs --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv'`, and commit statuses, every page, newest first: `gh api --paginate repos/<o>/<r>/commits/<sha>/statuses --jq '.[] | [.context, .state, .description] | @tsv'`. This lists every status ever posted: only the newest `agent-review` line counts, even when it is a failure and an older `success` is still listed below it. The `<sha>` must be the PR's current head. Read every page: a page that fails to load makes the read fail, never pass.
 - Record the owner's grant on the PR (policy `owner`): `gh api repos/<o>/<r>/issues/<n>/comments -F body=@file`
 - Merge commit, under `agent` only when the default branch has no `tools/merge_guarded.py`, under `owner` after the grant: `gh api -X PUT repos/<o>/<r>/pulls/<n>/merge -f merge_method=merge -f sha=<head sha>`. With `sha` set to the head you checked, GitHub refuses the merge if the branch moved after your checks.
 
@@ -105,7 +105,7 @@ Right before step 8, read the live pull request and the head's checks and status
 - the PR is open, not a draft, its base is the default branch, `fork` is `false` and `mergeable_state` is `clean`;
 - `head` is the commit the reviewer reviewed, and the changed files are the ones it saw;
 - every check run is completed with `success`, `neutral` or `skipped`;
-- the `agent-review` status on that head is `success`, its description names a tier (`tier=<n>`) and a reviewer, and the tier is not below the floor from `python3 tools/review_tier.py --base origin/main`.
+- the newest `agent-review` status on that head is `success`, its description names a tier (`tier=<n>`) and a reviewer, and the tier is not below the floor from `python3 tools/review_tier.py --base origin/main`.
 
 Anything else: stop (step 7). Under `agent`, when the default branch has `tools/merge_guarded.py`, the merge-guard recipe below is the only merge route, never the merge command above. Only without the guard, merge with the pinned merge commit above, and read the pull request again to see that it merged.
 

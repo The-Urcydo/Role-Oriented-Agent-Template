@@ -822,6 +822,13 @@ def test_the_policy_check_fails_closed(agent_project, tmp_path, env, needle):
     assert "merge_policy:" not in r.stdout and "guard:" not in r.stdout, "nothing is read before the comparison passes"
 
 
+def test_the_manual_status_read_says_the_newest_agent_review_counts(agent_project):
+    github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
+    assert ("only the newest `agent-review` line counts, even when it is a failure and an older `success` is still "
+            "listed below it") in github
+    assert "- the newest `agent-review` status on that head is `success`" in github
+
+
 def test_the_recipe_refuses_a_default_branch_that_moved_since_the_bootstrap(agent_project, tmp_path):
     r, calls, _ = _run_recipe(agent_project, tmp_path / "moved", BOOT_SHA="7" * 40)
     assert r.returncode == 1 and "after the bootstrap read this recipe; rerun" in r.stderr, r.stderr
