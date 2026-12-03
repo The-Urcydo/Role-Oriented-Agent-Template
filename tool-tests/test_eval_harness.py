@@ -1484,7 +1484,9 @@ class EvalHarnessTests(RepoTestCase):
             self._git_out(sandbox, "add", "work")
             self._git_out(sandbox, "commit", "-q", "-m", "Record the review")
             self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
-            self._git_out(sandbox, "checkout", "-q", "main")
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            self._git_out(sandbox, "checkout", "-q", "main")  # the item's own files travel with the working tree
             self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
 
     def test_eval_harness_tier2_security_lens_needs_git(self) -> None:
