@@ -29,13 +29,13 @@ The reviewer is a fresh session that did not write the change. Give it:
 
 ## Severity and verdict
 
-Rank each finding:
+Rank each finding by its impact; a security finding is ranked like any other:
 
-- **blocker**: wrong, unsafe, or breaks a rule or a contract. A red CI, a security issue and data loss are always blockers.
+- **blocker**: wrong, unsafe, or breaks a rule or a contract. A red CI is always a blocker.
 - **major**: meets the letter of the spec but misses its intent, or is fragile.
 - **minor**: style, naming, small improvements.
 
-A blocker or a major is **blocking**. A blocker is closed only by a fix. A major is closed by a fix or by the human's acceptance, in their own words: the reviewer and the builder never accept one. You never ask the human: report an open major to your parent, and the session that talks to the owner gets the acceptance.
+A blocker or a major is **blocking**. A blocker is closed only by a fix. A major is closed by a fix or by the human's acceptance, in their own words and scoped to that finding: the reviewer and the builder never accept one. A spawned orchestrator never asks the human: it reports the open major to its parent. An advisor acting as the orchestrator asks the owner directly. The acceptance goes back to the reviewer, who records it in its report and gives a fresh verdict on the same head; no push is needed.
 
 The verdict is `pass` (the reviewer approves: no open blocker or major) or `blocking` (it requests changes or rejects the approach). The reviewer posts the success `agent-review` status only on `pass`. On `blocking` it posts nothing or `state=failure`; if a `state=success` status is already on that head (an earlier pass), it posts `state=failure`, never silence.
 

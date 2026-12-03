@@ -26,11 +26,7 @@ Independent review is the main quality gate in a repo with no human in the loop 
 
 ## Findings
 
-| Severity | Meaning | Effect |
-|---|---|---|
-| blocker | Wrong, unsafe, or breaks a rule or ADR | Must fix before done |
-| major | Meets the letter but misses the intent, or is fragile | Must fix or be accepted by the human |
-| minor | Style, naming, small improvements | Fix now or log a new item |
+The severity scale (blocker, major, minor), which findings block, who closes a major and the `pass` / `blocking` verdict names are defined once, in "Severity and verdict" in `agents/skills/orchestrate-work/references/briefs.md`. This flow uses that scale: a minor is fixed now or logged as a new item.
 
 Each finding states: what, where (file and line), why it matters, and a recommended fix. Do not inflate a style preference into a blocker, and do not soften a data-loss risk into a minor.
 
@@ -39,8 +35,6 @@ Each finding states: what, where (file and line), why it matters, and a recommen
 - **approve**: move to `done` with evidence and the review tier.
 - **changes requested**: move back to `doing` with the builder as owner and `--next "fix findings in review.md"`.
 - **reject**: the approach is wrong; move to `blocked`, `todo` (to re-plan), or `canceled` (to drop it) with an explanation in `--next`.
-
-The `orchestrate-work` flow uses this severity scale and names its verdicts `pass` (`approve`) and `blocking` (`changes requested` or `reject`). It states once, in `agents/skills/orchestrate-work/references/briefs.md`, what is blocking, how a major is closed and who accepts it, and when the `agent-review` status is posted.
 
 A second review is needed after changes requested if any blocker or major was found.
 
