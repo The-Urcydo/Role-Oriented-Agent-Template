@@ -29,6 +29,18 @@ Who runs it, and when: the builder, on its final diff, when it moves the item to
 
 You may raise a tier, for example for a change that is short but risky. You never lower one.
 
+## Land the record, then post the status
+
+Finish every review with this procedure, in this order, before the item's move: the move runs once, inside it. The `agent-review` status is posted here and only here, under policy `agent` (`AGENTS.md` rule 8); under `owner` no status is posted. Without work items, skip steps 2 to 4 and post on the head you reviewed.
+
+The tier you record is the tier of the review you performed: Tier 1 is an independent same-vendor reviewer in a fresh context, Tier 2 a reviewer from a different vendor than the builder who also applied the security lens. Never record a higher one. Whenever a floor is above it (the tool's, the builder's in the item's evidence, the one you were briefed with), push nothing, post nothing and report that a higher-tier review is needed. The builder's own check is Tier 0: if a floor is above 0, it stops at `review`.
+
+1. `git rev-parse HEAD` is the SHA you review (the builder at Tier 0: its commit of the `review` hand-over), and `git status --porcelain` shows nothing except your own `review.md` and `security-review.md`.
+2. Commit those files (Tier 0 writes none). Compute the tier with `review_tier.py` now, before the move.
+3. Make the item's move once, and commit it with the files it regenerates. Compute the tier on the resulting head.
+4. `git log --no-renames --name-only --format= <reviewed-sha>..HEAD` lists only `review.md`, `security-review.md`, the item's `brief.md` (a light item: its single file), `work/ACTIVE.md` and the generated indexes. Anything else: stop and report. Then push to the pull request's head branch, which must be in this repository, never a fork. Code is never pushed.
+5. Under policy `agent`, with a `pass` verdict (`briefs.md`, "Severity and verdict"), post the status ("The status", below) on the SHA you pushed (`git rev-parse HEAD`). Push nothing after it.
+
 ## The status
 
 The status is a commit status named `agent-review` on the exact head commit. Its description is `tier=<0|1|2> reviewer=<vendor>/<model> verdict=pass`, and it is at most 140 characters. For tier 0 the builder names itself as the reviewer. On GitHub:
@@ -41,15 +53,3 @@ gh api repos/<owner>/<repo>/statuses/<HEAD_SHA> -f state=success -f context=agen
 - For a blocking finding the reviewer posts as the "Severity and verdict" section of `briefs.md` says.
 - The status is the pull request's record. The work item keeps its own: the `done` move writes `review_tier`, `reviewed_by` and `reviewed_agent` into the item's front matter (`agents/protocols/lifecycle.md`), and the tool refuses a tier-1 or tier-2 `done` by the role that built the item, and (when both agents are recorded) the same agent at tier 1 and the same vendor at tier 2. Like the status, the record is self-declared: an audit aid, not proof of identity.
 - A push to the branch makes the status stale. Recompute the tier on the new diff, have the delta re-reviewed and have the status posted again on the new head.
-
-## Land the record, then post the status
-
-Finish every review with this procedure, in this order, before the item's move: the move runs once, inside it. The `agent-review` status is posted here and only here, under policy `agent` (`AGENTS.md` rule 8); under `owner` no status is posted. Without work items, skip steps 2 to 4 and post on the head you reviewed.
-
-The tier you record is the tier of the review you performed: Tier 1 is an independent same-vendor reviewer in a fresh context, Tier 2 a reviewer from a different vendor than the builder who also applied the security lens. Never record a higher one. Whenever a floor is above it (the tool's, the builder's in the item's evidence, the one you were briefed with), push nothing, post nothing and report that a higher-tier review is needed. The builder's own check is Tier 0: if a floor is above 0, it stops at `review`.
-
-1. `git rev-parse HEAD` is the SHA you review (the builder at Tier 0: its commit of the `review` hand-over), and `git status --porcelain` shows nothing except your own `review.md` and `security-review.md`.
-2. Commit those files (Tier 0 writes none). Compute the tier with `review_tier.py` now, before the move.
-3. Make the item's move once, and commit it with the files it regenerates. Compute the tier on the resulting head.
-4. `git log --no-renames --name-only --format= <reviewed-sha>..HEAD` lists only `review.md`, `security-review.md`, the item's `brief.md` (a light item: its single file), `work/ACTIVE.md` and the generated indexes. Anything else: stop and report. Then push to the pull request's head branch, which must be in this repository, never a fork. Code is never pushed.
-5. Under policy `agent`, with a `pass` verdict (`briefs.md`, "Severity and verdict"), post the status above on the SHA you pushed (`git rev-parse HEAD`). Push nothing after it.
