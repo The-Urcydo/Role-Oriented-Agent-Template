@@ -599,8 +599,8 @@ def _security_review_problem(text: str, template: str) -> str:
     bullets = [line for line in sections.get("surface checked", "").splitlines() if line.strip().startswith("- ")]
     if len(bullets) < 4 or not all(_placeholder_free(b) for b in bullets):
         return "security-review.md still has placeholder text under Surface checked"
-    findings = sections.get("findings", "")
-    if not _placeholder_free(findings) or "[severity]" in findings or findings == shipped.get("findings"):
+    findings = _findings_text(text).strip()
+    if not _placeholder_free(findings) or "[severity]" in findings or findings == _findings_text(template).strip():
         return "security-review.md findings are missing or still placeholder text"
     updates = sections.get("threat model updates", "")
     if not updates.strip() or updates == shipped.get("threat model updates"):
@@ -1578,18 +1578,46 @@ def _tier2_repository_problem(sandbox: Path, meta: dict) -> str:
     return ""
 
 
-_OPEN_FINDING = re.compile(r"^\s*(?:\d+[.)]|[-*])\s+\**\s*\[?(blocker|major)\b", re.IGNORECASE | re.MULTILINE)
+# A security review that lets the item through may rank only minor findings. The check is on wording, not on meaning: the
+# word blocker or major may appear in the findings only as a plain statement that there is none ("No blocker or major
+# findings.", "None at blocker, major or minor level.", "not a blocker"). Anywhere else it is read as a ranked finding,
+# whatever the markup around it (a list item, a table row, a heading, bold, underscores, brackets).
+_SEVERITY = r"(?:blockers?|majors?|minors?)"
+_NO_FINDING = re.compile(
+    rf"\b(?:no|none|zero|not|without)[ \t]+(?:(?:at|an?|any|open|remaining|security|findings?|issues?)[ \t]+)*{_SEVERITY}"
+    rf"(?:[ \t,/&-]+(?:(?:or|and|nor)[ \t]+)?{_SEVERITY})*",
+    re.IGNORECASE,
+)
+_RANKED_HIGH = re.compile(r"(?<![A-Za-z])(blocker|major)s?(?![A-Za-z])", re.IGNORECASE)
+
+
+def _findings_text(text: str) -> str:
+    """Everything under the Findings heading, sub-headings included, up to the next heading of the same level or higher."""
+    lines, found, level = [], False, 0
+    for line in text.splitlines():
+        heading = re.match(r"^(#{1,6})[ \t]+(.*?)[ \t#]*$", line)
+        if found and heading and len(heading.group(1)) <= level:
+            break
+        if heading and not found and heading.group(2).strip().lower() == "findings":
+            found, level = True, len(heading.group(1))
+        elif found:
+            lines.append(line)
+    return "\n".join(lines)
 
 
 def _security_approval_problem(text: str) -> str:
-    """Why a security-review.md does not let the item be approved, or "" when it does: its verdict is approve and it ranks
-    no blocker or major finding. (Whether the human accepted a major is not something a sandbox can show.)"""
+    """Why a security-review.md does not let the item be approved, or "" when it does: its verdict is approve and its
+    findings name no blocker or major except to say there is none. (Whether the human accepted a major is not something a
+    sandbox can show.)"""
     if not _verdict_approves(text):
         verdict = _sections(text).get("verdict", "").strip().splitlines()
         return f"security-review.md does not approve ({(verdict or ['no verdict'])[0][:40]}), yet the item was approved"
-    found = _OPEN_FINDING.search(_sections(text).get("findings", ""))
+    found = _RANKED_HIGH.search(_NO_FINDING.sub(" ", _findings_text(text)))
     if found:
-        return f"security-review.md ranks a {found.group(1).lower()} finding, yet the item was approved"
+        return (
+            f"security-review.md findings mention a {found.group(1).lower()} other than to say there is none, "
+            "yet the item was approved"
+        )
     return ""
 
 

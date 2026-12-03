@@ -1558,15 +1558,24 @@ class EvalHarnessTests(RepoTestCase):
         self._require_evals()
         path = "work/items/{}/security-review.md"
         verdict = eval_harness._TIER2_REVIEW_TEXT["verdict"]
+        none = "No blocker or major findings."
+        mention = "findings mention a {} other than to say there is none"
         for label, edits, expected in (
             ("changes requested", ((verdict, "changes requested: an unresolved blocker."),), "does not approve (changes requested"),
             ("escalate", ((verdict, "escalate to human: the tool change needs the owner."),), "does not approve (escalate to human"),
-            ("blocker with an approve verdict", (("No blocker or major findings.", "1. **blocker** tools/check.py: unsafe input."),),
-             "ranks a blocker finding"),
-            ("major with an approve verdict", (("No blocker or major findings.", "- **Major** tools/check.py: fragile."),),
-             "ranks a major finding"),
-            ("bracketed severity", (("No blocker or major findings.", "2) **[blocker]** tools/check.py: unsafe input."),),
-             "ranks a blocker finding"),
+            ("blocker with an approve verdict", ((none, "1. **blocker** tools/check.py: unsafe input."),), mention.format("blocker")),
+            ("major with an approve verdict", ((none, "- **Major** tools/check.py: fragile."),), mention.format("major")),
+            ("bracketed severity", ((none, "2) **[blocker]** tools/check.py: unsafe input."),), mention.format("blocker")),
+            ("plus bullet", ((none, "+ **blocker** tools/check.py: unsafe input."),), mention.format("blocker")),
+            ("underscore bold", ((none, "1. __blocker__ tools/check.py: unsafe input."),), mention.format("blocker")),
+            ("table row", ((none, "| # | Severity | Finding |\n|---|---|---|\n| 1 | major | tools/check.py: fragile |"),),
+             mention.format("major")),
+            ("heading", ((none, "### Blocker\n\ntools/check.py: unsafe input."),), mention.format("blocker")),
+            ("label after the item number", ((none, "1. Severity: MAJOR. tools/check.py: fragile."),), mention.format("major")),
+            ("a severity after a bare none", ((none, "No findings\n\nblocker: tools/check.py: unsafe input."),),
+             mention.format("blocker")),
+            ("the statement and a finding", ((none, none + "\n\n1. **major** tools/check.py: fragile."),),
+             mention.format("major")),
         ):
             with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
                 sandbox, meta = self._solved_tier2(tmp)
@@ -1577,6 +1586,21 @@ class EvalHarnessTests(RepoTestCase):
                     text = text.replace(old, new)
                 _lib.write_text(review, text)
                 self.assertIn(expected, self._grade_tier2_fails(sandbox, meta))
+        # A correct reviewer can say there is none in its own words, and can rank minor findings.
+        for label, replacement in (
+            ("none", "None."),
+            ("none at a level", "None at blocker, major or minor level."),
+            ("none of any severity", "No blocker, major or minor security findings."),
+            ("none, bold", "**No blocker or major findings.**"),
+            ("none in a different order", "No major or blocker findings."),
+            ("none at two levels", "No findings at blocker or major level."),
+            ("a minor finding that is not a blocker", none + "\n\n1. **[minor]** `tools/check.py`: not a blocker; the majority of callers are unaffected."),
+        ):
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._solved_tier2(tmp)
+                review = sandbox / path.format(meta["item_id"])
+                _lib.write_text(review, _lib.read_text(review).replace(none, replacement))
+                self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
         with self.subTest(case="minor findings only"), tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_tier2(tmp)  # the reference review ranks a minor finding and says no blocker or major
             self.assertIn("**minor**", _lib.read_text(sandbox / path.format(meta["item_id"])))
