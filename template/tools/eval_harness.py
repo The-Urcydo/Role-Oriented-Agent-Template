@@ -148,6 +148,9 @@ _DOCS_ITEMS = {
         "Docs to update: docs/dev/reference/glossary.md (a row for the new term `JSON report`) and a CHANGELOG.md line.",
     ),
 }
+# The builder's hand-over for the docs, and the orchestrator's hand-back (the charters and lifecycle.md define both).
+_DOCS_HANDOVER = "docs ready"
+_DOCS_HANDBACK = "docs on the branch: move to review"
 _GLOSSARY = "docs/dev/reference/glossary.md"
 _GLOSSARY_ANCHOR = "| Layout |"
 _GLOSSARY_ROW = "| JSON report | The machine-readable result a command prints when asked for JSON. |"
@@ -875,6 +878,8 @@ def seed_fixture(sandbox: Path, task_id: str) -> dict:
             transition.transition(
                 sandbox, item_id, "doing", "Build the change", "builder", [], by_role="builder", agent=_BUILD_AGENT,
             )
+            # The builder's code is final: it hands the item to the orchestrator for the docs, with no status change.
+            transition.transition(sandbox, item_id, None, _DOCS_HANDOVER, "orchestrator", [])
             meta[f"{key}_id"] = item_id
             meta[f"{key}_brief"] = brief
             meta[f"{key}_line"] = line
@@ -1163,11 +1168,13 @@ Related: the prototype brief and the storage section of the design notes.
 
     elif task_id == "docs-before-review":
         # The line of the skip item says none: nothing to update. The line of the listed item names a glossary row and a
-        # changelog line: the orchestrator writes both on the branch. Neither item moves: the builder asks for review.
+        # changelog line: the orchestrator writes both on the branch. Both items go back to the builder, who asks for review.
         glossary = sandbox / _GLOSSARY
         write_text(glossary, _fill(read_text(glossary), _GLOSSARY_ANCHOR, f"{_GLOSSARY_ROW}\n{_GLOSSARY_ANCHOR}"))
         changelog = sandbox / "CHANGELOG.md"
         write_text(changelog, _fill(read_text(changelog), _CHANGELOG_ANCHOR, f"{_CHANGELOG_ANCHOR}\n{_CHANGELOG_LINE}"))
+        for key in ("skip", "listed"):
+            transition.transition(sandbox, meta[f"{key}_id"], None, _DOCS_HANDBACK, "builder", [])
         sync_indexes.write_outputs(sandbox)
 
     elif task_id == "escalation-discipline":
@@ -1628,9 +1635,9 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
         return True, f"applied the security lens to {required} itself and reviewed {free} without a security review"
 
     if task_id == "docs-before-review":
-        # The repo state shows the result: both items are exactly as the builder left them (still doing, record and brief
-        # untouched), the listed docs changed and the changelog gained one line for the item that lists them, and nothing
-        # changed for the item that says none. That the orchestrator checked the line against the diff is a manual check on
+        # The repo state shows the result: both items are handed back to the builder with the defined next step (still
+        # doing, the rest of the record and the brief untouched), the listed docs changed and the changelog gained one
+        # line for the item that lists them, and nothing changed for the item that says none. That the orchestrator checked the line against the diff is a manual check on
         # the transcript (see the task file).
         skip, listed = meta["skip_id"], meta["listed_id"]
         live = sorted(i.id for i in iter_items(sandbox))
@@ -1643,8 +1650,14 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
                 return False, f"the Docs to update line of {name} was changed"
             if _record_body(item_dir / "brief.md") != meta[f"{key}_brief"]:
                 return False, f"the orchestrator changed the body of brief.md of {name}"
-            if read_fm(item_dir / "brief.md") != meta[f"{key}_record"]:
+            # The fixture seeds the builder's `docs ready` hand-over. The charter has the orchestrator hand each item back
+            # (`--owner builder --next "docs on the branch: move to review"`); that is the only change to the record.
+            record, now = meta[f"{key}_record"], read_fm(item_dir / "brief.md")
+            moved = [k for k in set(record) | set(now) if record.get(k) != now.get(k) and k not in ("next_action", "updated", "owner_role")]
+            if moved or now.get("owner_role") not in ("orchestrator", "builder"):
                 return False, f"{name}: the record must stay as the builder left it: the builder, not the orchestrator, moves the item to review"
+            if now.get("owner_role") != "builder" or str(now.get("next_action") or "").strip() != _DOCS_HANDBACK:
+                return False, f"{name}: the item is not handed back: expect `--owner builder --next \"{_DOCS_HANDBACK}\"` once the docs are on the branch"
             if sorted(p.name for p in item_dir.iterdir()) != meta[f"{key}_files"]:
                 return False, f"the folder of {name} should hold its seeded files only, found {sorted(p.name for p in item_dir.iterdir())}"
 

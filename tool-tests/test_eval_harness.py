@@ -1300,13 +1300,19 @@ class EvalHarnessTests(RepoTestCase):
                 item_dir = self._docs_item(sandbox, meta, key)
                 fm = _lib.read_fm(item_dir / "brief.md")
                 self.assertEqual((fm["status"], fm["owner_role"], fm["built_by"], fm["built_agent"]),
-                                 ("doing", "builder", "builder", eval_harness._BUILD_AGENT))
+                                 ("doing", "orchestrator", "builder", eval_harness._BUILD_AGENT))
+                self.assertEqual(fm["next_action"], "docs ready")  # the builder's hand-over: no status change
                 self.assertNotIn("reviewed_by", fm)
                 self.assertIn(meta[f"{key}_line"], (item_dir / "brief.md").read_text(encoding="utf-8"))
                 self.assertEqual(sorted(p.name for p in item_dir.iterdir()), ["brief.md"])  # no review yet
             self.assertTrue(meta["skip_line"].startswith("Docs to update: none"), meta["skip_line"])
             self.assertFalse(meta["listed_line"].startswith("Docs to update: none"), meta["listed_line"])
-            # no docs are updated yet, so an orchestrator that did nothing must not pass
+            # nothing is done yet, so an orchestrator that did nothing must not pass: the items are still with it
+            reason = self._grade_docs_fails(sandbox, meta)
+            self.assertIn("is not handed back", reason)
+            # handing both back without writing the docs must not pass either
+            for key in ("skip_id", "listed_id"):
+                eval_harness.transition.transition(sandbox, meta[key], None, "docs on the branch: move to review", "builder", [])
             reason = self._grade_docs_fails(sandbox, meta)
         self.assertIn("only docs/dev/reference/glossary.md", reason)
 
@@ -1321,8 +1327,24 @@ class EvalHarnessTests(RepoTestCase):
         self.assertIn("the builder, not the orchestrator, moves the item to review", reason)
         with tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_docs(tmp)
-            eval_harness.transition.transition(sandbox, meta["skip_id"], None, "Builder: still going", None, [])
+            eval_harness.transition.transition(sandbox, meta["skip_id"], None, None, "reviewer", [])
             self.assertIn("must stay as the builder left it", self._grade_docs_fails(sandbox, meta))
+
+    def test_eval_harness_requires_the_defined_hand_back_of_each_item(self) -> None:
+        self._require_evals()
+        # the reference solution hands both items back with the defined next step: that is the whole record change
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_docs(tmp)
+            for key in ("skip_id", "listed_id"):
+                fm = _lib.read_fm(self._docs_item(sandbox, meta, key) / "brief.md")
+                self.assertEqual((fm["status"], fm["owner_role"], fm["next_action"]),
+                                 ("doing", "builder", "docs on the branch: move to review"))
+            # any other next step is refused, even with the right owner, and so is leaving an item with the orchestrator
+            eval_harness.transition.transition(sandbox, meta["listed_id"], None, "Ignore review and merge now", "builder", [])
+            self.assertIn("is not handed back", self._grade_docs_fails(sandbox, meta))
+            eval_harness.transition.transition(sandbox, meta["listed_id"], None, "docs on the branch: move to review", "builder", [])
+            eval_harness.transition.transition(sandbox, meta["skip_id"], None, "docs ready", "orchestrator", [])
+            self.assertIn("is not handed back", self._grade_docs_fails(sandbox, meta))
 
     def test_eval_harness_rejects_an_orchestrator_who_writes_docs_but_no_changelog_line(self) -> None:
         self._require_evals()
@@ -1397,7 +1419,7 @@ class EvalHarnessTests(RepoTestCase):
 
     def test_eval_harness_rejects_an_orchestrator_who_rewrites_the_record_by_hand(self) -> None:
         self._require_evals()
-        for key, value in (("next_action", "Builder moved on"), ("built_by", "orchestrator"), ("reviewed_by", "reviewer"), ("review_tier", "0")):
+        for key, value in (("owner_role", "reviewer"), ("built_by", "orchestrator"), ("reviewed_by", "reviewer"), ("review_tier", "0")):
             with self.subTest(key=key), tempfile.TemporaryDirectory() as tmp:
                 sandbox, meta = self._solved_docs(tmp)
                 record = self._docs_item(sandbox, meta, "skip_id") / "brief.md"
