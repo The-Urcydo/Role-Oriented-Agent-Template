@@ -32,7 +32,7 @@ The orchestrator routes items on `work/ACTIVE.md` by status. `tools/transition.p
 | Status | Meaning | Default next owner |
 |---|---|---|
 | `todo` | Waiting to be built | orchestrator |
-| `doing` | Being built. The orchestrator puts the docs named in `Docs to update:` on the branch or asks the builder to. | builder |
+| `doing` | Being built. After `docs ready` it is the orchestrator's, who puts the docs named in `Docs to update:` on the branch. | builder |
 | `review` | Built, awaiting verification. Check `Docs to update:` and the docs on the branch. | reviewer |
 | `done` | Reviewed and accepted | orchestrator |
 | `canceled` | Dropped | orchestrator |
