@@ -19,7 +19,7 @@ You must not be the role that built the item. If you were, stop and hand it to a
    ```
 4. For each acceptance criterion, verify it and record the evidence (command, output, file path). "Looks right" is not evidence.
 5. Check the rules: accepted ADRs and file ownership respected, generated files in sync, and the builder's `Docs to update:` line holds against the diff (the test is in `agents/protocols/lifecycle.md`), with the docs and the changelog line it names on the branch.
-6. Look for what the criteria do not cover: files the brief did not mention, half-finished sections, leftover placeholders, secrets, unintended deletions, tests that pass for the wrong reason.
+6. Look for what the criteria do not cover: files the brief did not mention, half-finished sections, leftover placeholders, secrets, unintended deletions. Run the new or changed tests against the base commit: they must fail there.
 7. Create `review.md` with `python3 tools/item_file.py <id> review`, then fill it: a verdict (approve / changes requested / reject), per-criterion results and findings ranked by the severity scale in `agents/protocols/review.md`. Each finding says what, where, why it matters and a recommended fix. A light item has no `review.md`: fill its `## Review` section instead. On a forge, when you post `agent-review`, also record the reviewed-files manifest from the diff you reviewed with the command in `orchestrate-work`'s `references/review-tiers.md` (never from the live file list), reconcile it with the live list, and name it in your handoff.
 8. Move the item as the reviewer's `ROLE.md` says for your verdict; a `reject` is routed there too.
 9. Do not fix findings yourself.
