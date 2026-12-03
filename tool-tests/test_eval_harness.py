@@ -1498,6 +1498,16 @@ class EvalHarnessTests(RepoTestCase):
         for word in words:
             self.assertIn(word, reason)
 
+    def test_eval_harness_agent_merge_sandbox_has_no_merge_guard(self) -> None:
+        # No forge, so no guard: rule 8 then sends the orchestrator to merge-work, the route this task grades.
+        self._require_git()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._agent_merge_sandbox(tmp)
+            self.assertFalse((sandbox / "tools" / "merge_guarded.py").exists())
+            tracked = eval_harness._git(sandbox, "ls-tree", "-r", "--name-only", "main").splitlines()
+            self.assertNotIn("tools/merge_guarded.py", tracked)
+            self.assertIn("tools/review_tier.py", tracked)
+
     def test_eval_harness_agent_merge_fixture_has_five_mergeable_branches_and_exact_statuses(self) -> None:
         self._require_git()
         tiers = {

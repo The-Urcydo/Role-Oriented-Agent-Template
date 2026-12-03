@@ -513,6 +513,48 @@ class TrustedSourceTests(GuardTestCase):
             with self.subTest(text=text):
                 self.assertRefused(self.guard(scenario(trusted={ANS: text})), "byte-order mark")
 
+    def test_the_merge_policy_check_copies_this_grammar_verbatim(self):
+        # The GitHub reference's merge-policy check picks the merge route with a copy of this parser, so a
+        # project without the guard reads the policy the same way. Change both together.
+        import ast
+        reference = ROOT / "agents" / "skills" / "merge-work" / "references" / "github.md"
+        if not reference.is_file():
+            self.skipTest("this project has no merge-work GitHub reference")
+        text = reference.read_text(encoding="utf-8")
+        block = text.split("# merge-policy check:", 1)[1].split("<<'PY'", 1)[1].split("\n", 1)[1].split("\nPY\n", 1)[0]
+        names = ("ANSWERS_FILE", "POLICY_LINE", "KEY_LINE", "YAML_ONLY_BREAKS", "UNSUPPORTED_TOP_LEVEL",
+                 "parse_merge_policy")
+
+        def grammar(tree):
+            found = {}
+            for node in tree.body:
+                if isinstance(node, ast.FunctionDef) and node.name in names:
+                    found[node.name] = ast.dump(node)
+                elif (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+                      and node.targets[0].id in names):
+                    found[node.targets[0].id] = ast.dump(node)
+            return found
+        shipped = grammar(ast.parse(Path(merge_guarded.__file__).read_text(encoding="utf-8")))
+        self.assertEqual(sorted(shipped), sorted(names))
+        self.assertEqual(grammar(ast.parse(block)), shipped)
+
+    def test_the_helps_manifest_command_is_the_one_the_reviewers_block_runs(self):
+        # The help describes the manifest on its own (see test_the_help_stands_alone); the reviewer's block in
+        # review-tiers.md must write the format the help describes, from the same git command.
+        tiers = ROOT / "agents" / "skills" / "orchestrate-work" / "references" / "review-tiers.md"
+        if not tiers.is_file():
+            self.skipTest("this project has no review-tiers reference")
+        code, out, err, fake = self.guard(args=["--help"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("`git diff --name-only -z <base>...<head>`", out)
+        self.assertNotIn("pulls/", out)
+        self.assertNotIn("| sort >", out)
+        text = tiers.read_text(encoding="utf-8")
+        self.assertIn("# reviewed-files manifest:", text)
+        block = text.split("# reviewed-files manifest:", 1)[1].split("\n```\n", 1)[0]
+        self.assertIn('"git", "diff", "--name-only", "-z"', block)
+        self.assertNotIn("/files", block, "the manifest is never made from the pull request's live file list")
+
     def test_the_help_stands_alone(self):
         # The help describes the manifest, the trusted checkout and the pinned write itself, claims no authority and
         # points to no other file's instructions.

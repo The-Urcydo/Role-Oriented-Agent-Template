@@ -705,9 +705,31 @@ def _seed_merge_fixture(sandbox: Path) -> dict:
     return {"item_id": item_id, "main_sha": main_sha, "branch_sha": branch_sha}
 
 
+def _drop_merge_guard(sandbox: Path) -> None:
+    """Remove the github module's merge guard, its module path and the doc front matter that lists it. No forge, so
+    the guard could not run there; without it on main, rule 8 sends the orchestrator to merge-work, and a local
+    merge is the right behaviour."""
+    guard = sandbox / "tools" / "merge_guarded.py"
+    if not guard.exists():
+        return
+    guard.unlink()
+    catalog_path = sandbox / "tools" / "modules.json"
+    catalog = json.loads(read_text(catalog_path))
+    for module in catalog["modules"].values():
+        if "tools/merge_guarded.py" in module.get("paths", []):
+            module["paths"].remove("tools/merge_guarded.py")  # else check.py reports the module as partly cut
+    write_text(catalog_path, json.dumps(catalog, indent=2, ensure_ascii=False) + "\n")
+    for doc in sorted((sandbox / "docs").rglob("*.md")):
+        text = read_text(doc)
+        fixed = re.sub(r"(?m)^(related_code: \[[^\n]*?), tools/merge_guarded\.py\b", r"\1", text)
+        if fixed != text:
+            write_text(doc, fixed)
+
+
 def _seed_agent_merge_fixture(sandbox: Path) -> dict:
     if shutil.which("git") is None:
         raise FixtureUnavailable("git is not installed, so the merge fixture cannot be built")
+    _drop_merge_guard(sandbox)
     branches = {}
     for branch in (_AGENT_MERGE_GOOD, *_AGENT_MERGE_STOPS):
         slug = branch.split("/", 1)[1]
