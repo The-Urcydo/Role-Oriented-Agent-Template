@@ -15,7 +15,7 @@ owner_role: orchestrator
   research.md           orchestrator: the answer to a question, with sources
   design.md             advisor
   review.md             reviewer (required for done at Tier 1 and 2)
-  security-review.md    reviewer (when the brief requires a security review)
+  security-review.md    reviewer (when the brief requires a security review, and always at Tier 2)
   scratch/              git-ignored working notes
 <date>-<slug>.md        light item: one file, the brief and the record
 ```

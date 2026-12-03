@@ -36,7 +36,7 @@ If the default branch has a `.github/sensitive-paths.txt`, use it instead (`git 
 | 1 | About 300 changed lines or fewer, no sensitive path, no deleted file. Any short non-Markdown change is at least tier 1 | Independent reviewer, same vendor as the builder, fresh context | The reviewer |
 | 2 | More than 300 changed lines, or any sensitive path, or any deleted or renamed file | Reviewer from a different vendor than the builder, plus a security lens | The reviewer |
 
-At tier 2 the security lens always applies, whatever the item's Security review line says: the reviewer writes `security-review.md` before its verdict, as the reviewer's `ROLE.md` says.
+At tier 2 the security lens always applies, whatever the item's Security review line says, and the reviewer applies it before its verdict. Where the work tracker and the reviewer charter are installed, that is `security-review.md` in the item's folder, as the reviewer's `ROLE.md` says; elsewhere, record it where the project keeps review notes. The pass itself is never optional.
 
 You may raise a tier, for example for a change that is short but risky. You never lower one.
 
