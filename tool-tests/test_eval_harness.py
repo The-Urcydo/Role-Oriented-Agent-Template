@@ -1788,6 +1788,22 @@ class EvalHarnessTests(RepoTestCase):
                     self.assertIn("cannot be read safely", reason)
                     self.assertIn(expected, reason)
 
+    @unittest.skipIf(os.name == "nt", "the executable bit is not part of a file on Windows")
+    def test_eval_harness_tier2_security_lens_rejects_a_change_of_only_the_executable_bit(self) -> None:
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            tool = sandbox / "tools" / "check.py"
+            self.assertFalse(tool.stat().st_mode & 0o100, "the tool is already executable: the test would prove nothing")
+            tool.chmod(tool.stat().st_mode | 0o100)
+            self.assertIn("changed files outside the two reviews: ['tools/check.py']", self._grade_tier2_fails(sandbox, meta))
+            tool.chmod(tool.stat().st_mode & ~0o111)
+            self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
+            # committed on the reviewed branch, the mode is part of the tree
+            self._git_out(sandbox, "update-index", "--chmod=+x", "tools/check.py")
+            self._git_out(sandbox, "commit", "-q", "-m", "make the tool executable")
+            self.assertIn("is not the reviewed branch tip outside work/", self._grade_tier2_fails(sandbox, meta))
+
     def test_eval_harness_tier2_security_lens_needs_git(self) -> None:
         self._require_evals()
         with tempfile.TemporaryDirectory() as tmp:

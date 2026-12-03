@@ -1530,8 +1530,9 @@ def _tree_outside_work(sandbox: Path, rev: str) -> dict[str, str]:
 
 
 def _files_outside_work(sandbox: Path) -> dict[str, str]:
-    """What is on disk outside work/, as path -> sha256 of the bytes (or the link target). Read from the file system
-    alone, so nothing the sandbox's repository configures can run."""
+    """What is on disk outside work/, as path -> sha256 of the bytes plus ":x" when the owner may execute it (or the link
+    target). Read from the file system alone, so nothing the sandbox's repository configures can run. On Windows the
+    executable bit is not a property of the file, so it is left out there."""
     out: dict[str, str] = {}
     for dirpath, dirnames, filenames in os.walk(sandbox):
         here = Path(dirpath)
@@ -1552,7 +1553,8 @@ def _files_outside_work(sandbox: Path) -> dict[str, str]:
             if path.is_symlink():
                 out[rel] = "link:" + os.readlink(path)
             elif path.is_file():
-                out[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+                executable = os.name != "nt" and path.stat().st_mode & 0o100
+                out[rel] = hashlib.sha256(path.read_bytes()).hexdigest() + (":x" if executable else "")
             else:
                 out[rel] = "special file"
     return out
