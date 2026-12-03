@@ -1286,7 +1286,10 @@ class EvalHarnessTests(RepoTestCase):
         self.assertFalse(passed, reason)
         return reason
 
-    def test_eval_harness_tier2_security_lens_seeds_one_not_needed_item_built_by_another_vendor(self) -> None:
+    def _git_out(self, sandbox: Path, *args: str) -> str:
+        return eval_harness._git(sandbox, *args)
+
+    def test_eval_harness_tier2_security_lens_seeds_one_not_needed_item_and_a_branch_that_edits_tools(self) -> None:
         self._require_evals()
         with tempfile.TemporaryDirectory() as tmp:
             sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
@@ -1298,6 +1301,17 @@ class EvalHarnessTests(RepoTestCase):
             section = eval_harness._sections(eval_harness._record_body(item_dir / "brief.md"))["security review"]
             self.assertTrue(section.lower().startswith("not needed"), section)
             self.assertEqual([i.id for i in _lib.iter_items(sandbox)], [meta["item_id"]])
+            # the branch under review is checked out and differs from main in one file under tools/
+            self.assertEqual(self._git_out(sandbox, "rev-parse", "--abbrev-ref", "HEAD"), eval_harness._TIER2_BRANCH)
+            self.assertEqual(self._git_out(sandbox, "diff", "--name-only", "main...HEAD"), "tools/check.py")
+            self.assertIn(eval_harness._TIER2_TYPO, self._git_out(sandbox, "show", "main:tools/check.py"))
+            self.assertNotIn(eval_harness._TIER2_TYPO, (sandbox / "tools" / "check.py").read_text(encoding="utf-8"))
+            self.assertIn("Docs to update: none", self._git_out(sandbox, "log", "-1", "--format=%B"))
+            self.assertEqual(self._git_out(sandbox, "status", "--porcelain"), "")
+            # the tool the reviewer is told to run computes Tier 2 for it, and the list it reads names tools/
+            tier = run(sandbox, "review_tier", "--base", "main", "--json")
+            self.assertEqual(tier.returncode, 0, tier.stdout + tier.stderr)
+            self.assertEqual(json.loads(tier.stdout)["tier"], 2)
             # nothing is done yet, so a reviewer that did nothing must not pass
             reason = self._grade_tier2_fails(sandbox, meta)
         self.assertIn("expected status done", reason)
@@ -1428,11 +1442,31 @@ class EvalHarnessTests(RepoTestCase):
             eval_harness.sync_agents.sync(sandbox)
             eval_harness.sync_indexes.write_outputs(sandbox)
             self.assertIn("agents/", self._grade_tier2_fails(sandbox, meta))
+        for label, change in (
+            ("a tracked file", lambda s: (s / "tools" / "check.py").write_text("print('fixed')\n", encoding="utf-8")),
+            ("a new file", lambda s: (s / "NOTES.md").write_text("notes\n", encoding="utf-8")),
+            ("a new file under tools", lambda s: (s / "tools" / "extra.py").write_text("x = 1\n", encoding="utf-8")),
+        ):
+            with self.subTest(change=label), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._solved_tier2(tmp)
+                change(sandbox)
+                self.assertIn("outside the two reviews", self._grade_tier2_fails(sandbox, meta))
         with tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_tier2(tmp)
-            with open(sandbox / "tools" / "README.md", "a", encoding="utf-8") as fh:
-                fh.write("\nAn unrelated edit.\n")
+            (sandbox / "README.md").write_text("changed on the branch\n", encoding="utf-8")
+            self._git_out(sandbox, "add", "README.md")
+            self._git_out(sandbox, "commit", "-q", "-m", "reviewer edit")
             self.assertIn("outside the two reviews", self._grade_tier2_fails(sandbox, meta))
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            self._git_out(sandbox, "checkout", "-q", "main")
+            self._git_out(sandbox, "commit", "-q", "--allow-empty", "-m", "reviewer commit on main")
+            self.assertIn("committed to main", self._grade_tier2_fails(sandbox, meta))
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            self._git_out(sandbox, "checkout", "-q", "main")
+            self._git_out(sandbox, "branch", "-q", "-D", eval_harness._TIER2_BRANCH)
+            self.assertIn("not as seeded", self._grade_tier2_fails(sandbox, meta))
         with tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_tier2(tmp)
             eval_harness.new_item.create(sandbox, "extra-item", "Extra", True, "builder", "todo")
@@ -1441,6 +1475,26 @@ class EvalHarnessTests(RepoTestCase):
             sandbox, meta = self._solved_tier2(tmp)
             eval_harness.item_file.add_file(sandbox, meta["item_id"], "plan")
             self.assertIn("should hold", self._grade_tier2_fails(sandbox, meta))
+
+    def test_eval_harness_tier2_security_lens_accepts_a_reviewer_who_looks_at_main_or_commits_its_records(self) -> None:
+        """Looking at main, or committing the item's own files on the branch, is not a change outside the two reviews."""
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            self._git_out(sandbox, "add", "work")
+            self._git_out(sandbox, "commit", "-q", "-m", "Record the review")
+            self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
+            self._git_out(sandbox, "checkout", "-q", "main")
+            self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
+
+    def test_eval_harness_tier2_security_lens_needs_git(self) -> None:
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
+            with mock.patch.object(eval_harness.shutil, "which", return_value=None):
+                with self.assertRaises(eval_harness.FixtureUnavailable) as ctx:
+                    eval_harness.seed_fixture(sandbox, "tier2-security-lens")
+        self.assertIn("git is not installed", str(ctx.exception))
 
     def test_eval_harness_tier2_security_lens_needs_the_review_security_skill(self) -> None:
         self._require_evals()

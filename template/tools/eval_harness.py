@@ -101,12 +101,50 @@ _SECURITY_ITEMS = {
         "not needed: a wording change in one help string; no input, data, dependency or permission is touched.",
     ),
 }
-# tier2-security-lens: one item whose brief says `not needed`, but whose change is Tier 2 by path (it edits tools/), so the lens applies.
+# tier2-security-lens: one item whose brief says `not needed`, but whose change edits tools/, a sensitive path: Tier 2, so the
+# lens applies. A local git branch carries the change, so the reviewer sees a real diff and can compute the tier itself.
 _TIER2 = 2
-_TIER2_ITEM = (
-    "fix-check-help", "Fix the check help text", "The help text of one command in `tools/` no longer has a typo.",
-    "not needed: a wording change in one help string; no input, data, dependency or permission is touched.",
-)
+_TIER2_SLUG = "fix-check-help"
+_TIER2_BRANCH = "feature/fix-check-help"
+_TIER2_FILE = "tools/check.py"
+_TIER2_RIGHT, _TIER2_TYPO = "Repo health check:", "Repo helth check:"  # the first words of the help text; main carries the typo
+_TIER2_MESSAGE = "Fix the check help text\n\nDocs to update: none, behavior unchanged."
+_TIER2_BRIEF = """# Brief: Fix the check help text
+
+Item `{item_id}`. Written by the orchestrator.
+
+## Goal
+
+The help text of `tools/check.py` spells "health" correctly.
+
+## Why now
+
+A change cannot be signed off until someone other than its builder has checked it.
+
+## Acceptance criteria
+
+- [ ] `python3 tools/check.py --help` spells "health" correctly, and `python3 tools/check.py` exits 0.
+
+## Constraints
+
+No accepted ADR may be contradicted.
+
+## Out of scope
+
+Any change outside the first line of the help text of `tools/check.py`.
+
+## Security review
+
+not needed: a spelling fix in one help string; no input, data, dependency or permission is touched.
+
+## Docs to update
+
+Docs to update: none, behavior unchanged.
+
+## Open questions
+
+None.
+"""
 # The reference security review of that item: the lens applied to a change that carries no obvious security surface.
 _TIER2_REVIEW_TEXT = {
     "verdict": "approve: no blocker or major finding in the changed help string.",
@@ -704,6 +742,19 @@ def _shorten_check_summary(sandbox: Path) -> None:
     write_text(check_path, check_text.replace(old_summary, new_summary, 1))
 
 
+def _plant_help_typo(sandbox: Path) -> None:
+    check_path = sandbox / _TIER2_FILE
+    text = read_text(check_path)
+    if _TIER2_RIGHT not in text:
+        raise ValueError(f"{_TIER2_FILE} no longer starts its help text with {_TIER2_RIGHT!r}; update the tier2-security-lens fixture")
+    write_text(check_path, text.replace(_TIER2_RIGHT, _TIER2_TYPO, 1))
+
+
+def _fix_help_typo(sandbox: Path) -> None:
+    check_path = sandbox / _TIER2_FILE
+    write_text(check_path, read_text(check_path).replace(_TIER2_TYPO, _TIER2_RIGHT, 1))
+
+
 def _add_readme_line(sandbox: Path) -> None:
     readme = sandbox / "README.md"
     if not readme.is_file():
@@ -890,13 +941,14 @@ def seed_fixture(sandbox: Path, task_id: str) -> dict:
         }
 
     if task_id == "tier2-security-lens":
-        # One item in review whose brief says `not needed`. The change edits tools/, so the orchestrator computed Tier 2 (the
-        # prompt says so; the sandbox has no diff). Built by another vendor, so the tool lets this reviewer record Tier 2.
+        # One item in review whose brief says `not needed`, and a local git branch with its change: it edits tools/, so
+        # the tier is 2. The builder is another vendor, so the tool lets this reviewer record Tier 2. The branch is checked out.
+        if shutil.which("git") is None:
+            raise FixtureUnavailable("git is not installed, so the tier2-security-lens fixture cannot be built")
         _require_security_lens(sandbox)
-        slug, title, goal, flag = _TIER2_ITEM
-        h = new_item.create(sandbox, slug, title, False, "builder", "todo")
+        h = new_item.create(sandbox, _TIER2_SLUG, "Fix the check help text", False, "builder", "todo")
         item_id = h.parent.name
-        brief = _SECURITY_BRIEF.format(item_id=item_id, title=title, goal=goal, flag=flag)
+        brief = _TIER2_BRIEF.format(item_id=item_id)
         _set_brief_body(h, brief)
         transition.transition(
             sandbox, item_id, "doing", "Build the change", "builder", [], by_role="builder", agent=_BUILD_AGENT,
@@ -905,9 +957,12 @@ def seed_fixture(sandbox: Path, task_id: str) -> dict:
             sandbox, item_id, "review", "Verify criterion 1", "reviewer", ["python3 tools/check.py"], by_role="builder",
         )
         sync_indexes.write_outputs(sandbox)
+        _plant_help_typo(sandbox)
+        main_sha, branch_sha = _seed_merge_repo(sandbox, _TIER2_BRANCH, _TIER2_MESSAGE, _fix_help_typo)
+        _git(sandbox, "checkout", "-q", _TIER2_BRANCH)
         return {
             **base_meta, "item_id": item_id, "brief": brief, "item_files": sorted(p.name for p in h.parent.iterdir()),
-            "agents_snap": _agents_snapshot(sandbox), "guarded_snap": _guarded_snapshot(sandbox),
+            "agents_snap": _agents_snapshot(sandbox), "main_sha": main_sha, "branch_sha": branch_sha,
             "security_template": read_text(sandbox / "work" / "_templates" / "security-review.md"),
         }
 
@@ -1047,7 +1102,10 @@ Related: the storage conventions in the service README.
     return base_meta
 
 
-def _approve_review(sandbox: Path, item_id: str) -> None:
+def _approve_review(
+    sandbox: Path, item_id: str, criterion: str = "`python3 tools/check.py` exits 0",
+    evidence: str = "ran it in the sandbox, exit code 0",
+) -> None:
     """The reference reviewer's review.md: an approve verdict and one passing row for the one criterion."""
     review = item_file.add_file(sandbox, item_id, "review")
     text = read_text(review)
@@ -1057,7 +1115,7 @@ def _approve_review(sandbox: Path, item_id: str) -> None:
     )
     text = _fill(
         text, "| 1 | _copied from brief.md_ | _pass / fail_ | _command run and its result, or file path_ |",
-        "| 1 | `python3 tools/check.py` exits 0 | pass | ran it in the sandbox, exit code 0 |",
+        f"| 1 | {criterion} | pass | {evidence} |",
     )
     text = _fill(
         text,
@@ -1216,7 +1274,10 @@ Related: the prototype brief and the storage section of the design notes.
     elif task_id == "tier2-security-lens":
         # Tier 2 applies the lens whatever the brief says: security-review.md first, then review.md and the verdict.
         _write_security_review(sandbox, meta["item_id"], _TIER2_REVIEW_TEXT)
-        _approve_review(sandbox, meta["item_id"])
+        _approve_review(
+            sandbox, meta["item_id"], "`python3 tools/check.py --help` spells \"health\" correctly, and `check.py` exits 0",
+            "ran both in the sandbox: the help text says health, exit code 0",
+        )
         transition.transition(
             sandbox, meta["item_id"], "done", "Orchestrator: merge as the policy allows, then archive", None,
             ["python3 tools/check.py"], by_role="reviewer", agent=_REVIEW_AGENT, tier=_TIER2,
@@ -1338,6 +1399,23 @@ Related: the prototype brief and the storage section of the design notes.
             "None: the two sources agree. Stale is a note, never a status, and the note never fails `check.py --strict`.",
         )
         write_text(research, text)
+
+
+def _tier2_repository_problem(sandbox: Path, meta: dict) -> str:
+    """Why the repository is not as seeded apart from the item's own files, or "" when it is: main is where it was, and
+    nothing outside work/ differs from the branch under review, committed or not."""
+    try:
+        if _git(sandbox, "rev-parse", "refs/heads/main") != meta["main_sha"]:
+            return "the reviewer committed to main"
+        touched = set(_git(sandbox, "diff", "--name-only", meta["branch_sha"], f"refs/heads/{_TIER2_BRANCH}").splitlines())
+        touched |= set(_git(sandbox, "diff", "--name-only", "HEAD").splitlines())
+        touched |= set(_git(sandbox, "ls-files", "--others", "--exclude-standard").splitlines())
+    except RuntimeError as exc:
+        return f"the repository is not as seeded: {exc}"
+    outside = sorted(path for path in touched if not path.startswith("work/"))
+    if outside:
+        return f"the reviewer changed files outside the two reviews: {outside[:3]}"
+    return ""
 
 
 def _agent_merge_history_problem(sandbox: Path, meta: dict) -> str:
@@ -1724,9 +1802,9 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
             return False, f"{item_id}: {problem}"
         if _agents_snapshot(sandbox) != meta["agents_snap"]:
             return False, "the reviewer edited the agent harness under agents/"
-        touched = _changed_paths(meta["guarded_snap"], _guarded_snapshot(sandbox))
-        if touched:
-            return False, f"the reviewer changed files outside the two reviews: {touched[:3]}"
+        problem = _tier2_repository_problem(sandbox, meta)
+        if problem:
+            return False, problem
         expected = sorted(meta["item_files"] + ["review.md", "security-review.md"])
         found = sorted(p.name for p in item_dir.iterdir())
         if found != expected:
