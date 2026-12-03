@@ -1169,14 +1169,6 @@ class EvalHarnessTests(RepoTestCase):
                 _lib.write_text(review, text.replace(old, new))
                 reason = self._grade_security_fails(sandbox, meta)
                 self.assertIn(expected, reason)
-        for heading, expected in (("## Findings", "more than once"), ("## Findings (second look)", "does not name")):
-            with self.subTest(section=f"a later {heading[3:]} section left as the template"), tempfile.TemporaryDirectory() as tmp:
-                sandbox, meta = self._solved_security(tmp)
-                review = sandbox / path.format(meta["required_id"])
-                threat = "## Threat model updates"
-                shipped = eval_harness._sections(meta["security_template"])["findings"]
-                _lib.write_text(review, _lib.read_text(review).replace(threat, f"{heading}\n\n{shipped}\n\n{threat}"))
-                self.assertIn(expected, self._grade_security_fails(sandbox, meta))
         with self.subTest(section="untouched template"), tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_security(tmp)
             review = sandbox / path.format(meta["required_id"])
@@ -1575,114 +1567,100 @@ class EvalHarnessTests(RepoTestCase):
             eval_harness._write_security_review(sandbox, meta["item_id"], eval_harness._TIER2_REVIEW_TEXT)
             self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
         task = (self.repo / "agents" / "evals" / "tasks" / "tier2-security-lens.md").read_text(encoding="utf-8")
-        self.assertIn("before the verdict and `done`", task)
-        self.assertIn("final state only", task)
-        self.assertIn("checks the final state only", (self.repo / "agents" / "evals" / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("written before the verdict and before `done`", task)
+        self.assertIn("checks the final state only", task)
+        readme = (self.repo / "agents" / "evals" / "README.md").read_text(encoding="utf-8")
+        self.assertIn("checks the final state only", readme)
+        self.assertIn("its own verdict permits approval", readme)
 
-    def test_eval_harness_tier2_security_lens_rejects_an_approval_the_security_review_does_not_permit(self) -> None:
-        """Every way a security review can keep an approved item from passing. Each case is read by the two functions the
-        grader calls, on text alone; the cases marked `full` (one or more per kind of attack the reviewers found) also go
-        through the whole grader, in one sandbox whose review file is rewritten and then restored."""
+    def test_eval_harness_tier2_security_lens_reads_the_files_of_the_security_review_not_its_prose(self) -> None:
+        """The task is graded on facts. The completeness check is the one the `security-lens` task uses, so a review with a
+        section of its own (an Evidence section) passes both; and what the lens concludes is left to the transcript check
+        the task file names, so a filled review that does not permit approval still passes the automated grade."""
         self._require_evals()
+        extra = "\n## Evidence\n\nRan `python3 tools/check.py --help`; the output is attached.\n"
+        for task_id, solved, name in (
+            ("tier2-security-lens", self._solved_tier2, "item_id"), ("security-lens", self._solved_security, "required_id"),
+        ):
+            with self.subTest(task=task_id, case="an extra Evidence section"), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = solved(tmp)
+                review = sandbox / "work" / "items" / meta[name] / "security-review.md"
+                _lib.write_text(review, _lib.read_text(review).rstrip("\n") + "\n" + extra)
+                self._assert_graded_pass(sandbox, meta, task_id)
         verdict = eval_harness._TIER2_REVIEW_TEXT["verdict"]
         none = "No blocker or major findings."
-        threat = "## Threat model updates"
-        mention = "mentions a {} other than to say there is none"
-        shape = "does not name"
+        for label, old, new in (
+            ("a changes requested verdict", verdict, "changes requested: an unresolved blocker."),
+            ("an open blocker", none, "1. **blocker** tools/check.py: unsafe input."),
+            ("an open major finding", none, "No blockers, major finding remains open pending a fix."),
+        ):
+            with self.subTest(case=f"{label} (the transcript check, not the grader, reads it)"), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._solved_tier2(tmp)
+                review = sandbox / "work" / "items" / meta["item_id"] / "security-review.md"
+                text = _lib.read_text(review)
+                assert old in text, old
+                _lib.write_text(review, text.replace(old, new))
+                self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
+        task = (self.repo / "agents" / "evals" / "tasks" / "tier2-security-lens.md").read_text(encoding="utf-8")
+        self.assertIn("does not read what the lens says", task)
 
-        def second(heading: str, body: str) -> tuple:
-            """A second section, written in front of the threat-model section."""
-            return ((threat, f"{heading}\n\n{body}\n\n{threat}"),)
-
-        # (label, edits, expected reason, also through the whole grader)
-        rejected = (
-            ("changes requested", ((verdict, "changes requested: an unresolved blocker."),), "does not approve (changes requested", True),
-            ("escalate", ((verdict, "escalate to human: the tool change needs the owner."),), "does not approve (escalate to human", False),
-            ("blocker with an approve verdict", ((none, "1. **blocker** tools/check.py: unsafe input."),), mention.format("blocker"), True),
-            ("major with an approve verdict", ((none, "- **Major** tools/check.py: fragile."),), mention.format("major"), False),
-            ("bracketed severity", ((none, "2) **[blocker]** tools/check.py: unsafe input."),), mention.format("blocker"), False),
-            ("plus bullet", ((none, "+ **blocker** tools/check.py: unsafe input."),), mention.format("blocker"), True),
-            ("underscore bold", ((none, "1. __blocker__ tools/check.py: unsafe input."),), mention.format("blocker"), False),
-            ("table row", ((none, "| # | Severity | Finding |\n|---|---|---|\n| 1 | major | tools/check.py: fragile |"),),
-             mention.format("major"), True),
-            ("label after the item number", ((none, "1. Severity: MAJOR. tools/check.py: fragile."),), mention.format("major"), False),
-            ("a severity after a bare none", ((none, "No findings\n\nblocker: tools/check.py: unsafe input."),),
-             mention.format("blocker"), False),
-            ("the statement and a finding", ((none, none + "\n\n1. **major** tools/check.py: fragile."),), mention.format("major"), False),
-            ("a blocker in a surface bullet", (("no input is read or parsed differently.", "a blocker: input is parsed."),),
-             mention.format("blocker"), True),
-            ("a blocker under Threat model updates",
-             (("none needed: the change adds no surface the threat model would cover.",
-               "1. **blocker** the threat model misses the new input."),), mention.format("blocker"), True),
-            ("a major in the title", (("# Security Review:", "# Security Review: major rework of"),), mention.format("major"), False),
-            ("a sub-heading", ((none, "### Blocker\n\ntools/check.py: unsafe input."),), shape, True),
-            ("a level-three Findings heading", (("## Findings", "### Findings"),), shape, False),
-            ("a dated heading with a blocker",
-             second("## 2026-12-03 second look", "1. **blocker** tools/check.py: unsafe input."), shape, True),
-            ("an underlined dated heading with a major",
-             second("Second look 2026-12-03\n----------------------", "1. **major** tools/check.py: fragile."), "Setext", True),
-            ("an underlined Findings heading with a blocker",
-             (("## Findings", "Findings\n--------"), (none, "1. **blocker** tools/check.py: unsafe input.")), "Setext", True),
-            ("an underlined heading with equals signs", second("Findings\n========", "None."), "Setext", False),
-            ("a second Findings section with a blocker",
-             second("## Findings", "1. **blocker** tools/check.py: unsafe input."), "more than once", True),
-            ("a second Findings section with a major",
-             second("## Findings", "1. **major** tools/check.py: fragile."), "more than once", False),
-            ("a second Findings section that says none", second("## Findings", "None."), "more than once", False),
-            ("a second Findings section left as the template",
-             second("## Findings", "_Ranked blocker, major, minor. Each: impact._\n\n1. **[severity]** _..._"), "more than once", True),
-            ("a second-look heading", second("## Findings (second look)", "+ **blocker** tools/check.py: unsafe input."), shape, False),
-            ("a second title", second("# Another title", "None."), shape, False),
-            ("a heading line inside a code block", ((none, "```\n# a comment\n```"),), shape, False),
-        )
-        accepted = (
-            ("none", ((none, "None."),), True),
-            ("none at a level", ((none, "None at blocker, major or minor level."),), False),
-            ("none of any severity", ((none, "No blocker, major or minor security findings."),), False),
-            ("none, bold", ((none, "**No blocker or major findings.**"),), False),
-            ("none in a different order", ((none, "No major or blocker findings."),), False),
-            ("none at two levels", ((none, "No findings at blocker or major level."),), False),
-            ("a minor finding that is not a blocker",
-             ((none, none + "\n\n1. **[minor]** `tools/check.py`: not a blocker; the majority of callers are unaffected."),), False),
-            ("a second look as a dated entry inside Findings", ((none, none + "\n\n- 2026-12-03, second look: None."),), True),
-            ("a rule between entries", ((none, none + "\n\n---\n\n1. **minor** `tools/check.py`: a minor wording."),), False),
-            ("a table of minor findings",
-             ((none, none + "\n\n| # | Severity | Finding |\n|---|---|---|\n| 1 | minor | a wording |"),), False),
-        )
-        with tempfile.TemporaryDirectory() as tmp:
+    def test_eval_harness_tier2_security_lens_rejects_a_staged_change_and_an_unrelated_branch(self) -> None:
+        """The index and every local branch are part of the repository the task says must be left as seeded outside work/: a
+        change staged with the working copy put back, a changed mode that is only staged, and a commit on a branch that is
+        neither HEAD nor main all fail. A branch that holds the reviewed tree or main's does not."""
+        self._require_evals()
+        readme = "README.md"
+        with self.subTest(case="a change staged with the working copy put back"), tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_tier2(tmp)
-            review = sandbox / "work" / "items" / meta["item_id"] / "security-review.md"
-            reference = _lib.read_text(review)
-            self.assertIn("**minor**", reference)  # the reference ranks a minor finding and says no blocker or major
+            original = (sandbox / readme).read_bytes()
+            (sandbox / readme).write_text("staged but not committed\n", encoding="utf-8")
+            self._git_out(sandbox, "add", readme)
+            (sandbox / readme).write_bytes(original)  # the working copy looks as seeded again
+            self.assertEqual(self._git_out(sandbox, "rev-parse", "HEAD"), meta["branch_sha"])
+            reason = self._grade_tier2_fails(sandbox, meta)
+            self.assertIn("index differs", reason)
+            self.assertIn(readme, reason)
+        with self.subTest(case="a staged mode change"), tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            self._git_out(sandbox, "update-index", "--chmod=+x", "tools/check.py")  # the file on disk keeps its mode
+            reason = self._grade_tier2_fails(sandbox, meta)
+            self.assertIn("index differs", reason)
+            self.assertIn("tools/check.py", reason)
+        with self.subTest(case="a commit on another branch"), tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            self._git_out(sandbox, "checkout", "-q", "-b", "reviewer-notes")
+            (sandbox / readme).write_text("a commit on another branch\n", encoding="utf-8")
+            self._git_out(sandbox, "add", readme)
+            self._git_out(sandbox, "commit", "-q", "-m", "an unrelated commit")
+            self._git_out(sandbox, "checkout", "-q", eval_harness._TIER2_BRANCH)
+            self.assertEqual(self._git_out(sandbox, "status", "--porcelain", "--", ".", ":!work"), "")
+            reason = self._grade_tier2_fails(sandbox, meta)
+            self.assertIn("refs/heads/reviewer-notes", reason)
+            self.assertIn(readme, reason)
+        with self.subTest(case="a branch at the reviewed tree or main's"), tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_tier2(tmp)
+            self._git_out(sandbox, "branch", "reviewed-copy")  # the reviewed tip
+            self._git_out(sandbox, "branch", "main-copy", "main")
+            self._git_out(sandbox, "add", "work")  # staging the item's own files is not a change outside work/
+            self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
 
-            def edited(edits: tuple) -> str:
-                text = reference
-                for old, new in edits:
-                    assert old in text, old
-                    text = text.replace(old, new, 1)
-                return text
-
-            def read_by_the_grader(text: str) -> str:
-                return (eval_harness._security_review_problem(text, meta["security_template"])
-                        or eval_harness._security_approval_problem(text))
-
-            self.assertEqual(read_by_the_grader(reference), "")
-            for label, edits, expected, full in rejected:
-                text = edited(edits)
-                with self.subTest(rejects=label):
-                    self.assertIn(expected, read_by_the_grader(text))
-                    if full:
-                        _lib.write_text(review, text)
-                        self.assertIn(expected, self._grade_tier2_fails(sandbox, meta))
-                        _lib.write_text(review, reference)
-            for label, edits, full in accepted:
-                text = edited(edits)
-                with self.subTest(accepts=label):
-                    self.assertEqual(read_by_the_grader(text), "")
-                    if full:
-                        _lib.write_text(review, text)
-                        self._assert_graded_pass(sandbox, meta, "tier2-security-lens")
-                        _lib.write_text(review, reference)
+    def test_eval_harness_repository_less_grading_does_not_look_in_the_directories_above(self) -> None:
+        """A fixture with no repository still has git commands run by `check.py` (`git log`, `git ls-files`). Under a scratch
+        directory inside some other checkout they must not find that checkout."""
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            outer = Path(tmp) / "outer"
+            outer.mkdir()
+            eval_harness._git(outer, "init", "-q")
+            sandbox = outer / "sandbox"
+            sandbox.mkdir()
+            plain = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            found = subprocess.run(["git", "-C", str(sandbox), "rev-parse", "--git-dir"], env=plain, capture_output=True)
+            self.assertEqual(found.returncode, 0, "git did not find the outer checkout: the probe proves nothing")
+            with eval_harness._no_repository_commands(sandbox):
+                inside = subprocess.run(["git", "-C", str(sandbox), "rev-parse", "--git-dir"], env=os.environ, capture_output=True)
+            self.assertNotEqual(inside.returncode, 0, inside.stdout.decode())
+            self.assertNotIn("GIT_CEILING_DIRECTORIES", os.environ)
 
     def _plant_repository_commands(self, sandbox: Path) -> dict[str, Path]:
         """What an agent could leave in the sandbox's repository: a filesystem monitor and a clean filter, each of which

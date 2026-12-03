@@ -590,46 +590,8 @@ def _review_problem(review_text: str, brief: str) -> str:
     return ""
 
 
-_SECURITY_HEADINGS = ("verdict", "surface checked", "findings", "threat model updates")
-_ATX_HEADING = re.compile(r"^ {0,3}(#{1,6})(?=[ \t]|$)[ \t]*(.*?)[ \t]*#*[ \t]*$")
-_SETEXT_UNDERLINE = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
-
-
-def _security_shape_problem(text: str) -> str:
-    """Why security-review.md is not in the one shape the grader reads, or "". The shape: at most one `#` title line, then
-    the template's four `##` headings once each, and no other heading of any kind: no `###`, no dated or other title, no
-    underlined (Setext) heading. A line that starts with `#` counts as a heading even inside a code block. The grader
-    does not guess at free-form Markdown: anything else fails."""
-    lines, seen = text.splitlines(), []
-    for n, line in enumerate(lines, 1):
-        if _SETEXT_UNDERLINE.match(line) and n > 1 and lines[n - 2].strip():
-            return f"security-review.md has an underlined (Setext) heading at line {n - 1}; use the template's `##` headings"
-        match = _ATX_HEADING.match(line)
-        if not match:
-            continue
-        level, title = len(match.group(1)), match.group(2).lower()
-        if level == 1 and "#" not in seen:
-            seen.append("#")
-        elif level == 2 and title in _SECURITY_HEADINGS and title not in seen:
-            seen.append(title)
-        elif level == 2 and title in _SECURITY_HEADINGS:
-            return (
-                f"security-review.md has `## {match.group(2)}` more than once; "
-                "a second look adds dated entries inside the one `## Findings`"
-            )
-        else:
-            return (
-                f"security-review.md has a heading the shipped shape does not name ({line.strip()[:40]!r}); "
-                "keep the template's headings and put anything else inside them"
-            )
-    return ""
-
-
 def _security_review_problem(text: str, template: str) -> str:
-    """Why security-review.md is not filled in (the shape, verdict, four surface bullets, findings, threat-model line), or ""."""
-    shape = _security_shape_problem(text)
-    if shape:
-        return shape
+    """Why security-review.md is not filled in (verdict, four surface bullets, findings, threat-model line), or ""."""
     sections, shipped = _sections(text), _sections(template)
     verdict = sections.get("verdict", "")
     if "|" in verdict or not verdict.lower().lstrip("*_ ").startswith(("approve", "changes requested", "escalate")):
@@ -807,12 +769,13 @@ def _repository_copy(sandbox: Path):
             _grading_copy = None
 
 
-def _git_read(sandbox: Path, *args: str) -> str:
-    """Run a git plumbing command (ls-tree, rev-parse, rev-list, for-each-ref, log) against a config-free copy of the
-    sandbox's repository. This is the only way a grader asks git about what the evaluated agent left behind."""
+def _git_read(sandbox: Path, *args: str, index: bool = False) -> str:
+    """Run a git plumbing command (ls-tree, ls-files, rev-parse, rev-list, for-each-ref, log) against a config-free copy of
+    the sandbox's repository (with its index when `index` is true). This is the only way a grader asks git about what the
+    evaluated agent left behind."""
     if _grading_copy and _grading_copy[0] == sandbox:
         return _run_git(["--git-dir", str(_grading_copy[1])], *args)
-    with _config_free_repository(sandbox) as gitdir:
+    with _config_free_repository(sandbox, index=index) as gitdir:
         return _run_git(["--git-dir", str(gitdir)], *args)
 
 
@@ -820,7 +783,8 @@ def _git_read(sandbox: Path, *args: str) -> str:
 def _no_repository_commands(sandbox: Path):
     """For the length of the block, every git process the grader starts (`check.py` runs `git ls-files` and `git log`) reads a
     config-free copy of the sandbox's repository and nothing else: GIT_DIR names the copy, GIT_WORK_TREE the sandbox, and
-    the environment the evaluated agent could influence is cleared. The sandbox's own `.git/config` is never read."""
+    the environment the evaluated agent could influence is cleared. The sandbox's own `.git/config` is never read. Without a
+    repository in the sandbox, GIT_CEILING_DIRECTORIES stops git from looking in the directories above it."""
     env = dict(_GIT_ENV)
     env["GIT_CONFIG_COUNT"] = str(len(_GIT_NO_EXEC))
     for i, (key, value) in enumerate(_GIT_NO_EXEC):
@@ -832,6 +796,9 @@ def _no_repository_commands(sandbox: Path):
             else:
                 env["GIT_DIR"] = str(stack.enter_context(_config_free_repository(sandbox, index=True)))
             env["GIT_WORK_TREE"] = str(sandbox)
+        else:
+            # No repository here: git must not find one above the sandbox either (a scratch directory may sit in a checkout).
+            env["GIT_CEILING_DIRECTORIES"] = os.path.realpath(sandbox.parent)  # git compares real paths
         saved = {key: value for key, value in os.environ.items() if key.startswith("GIT_")}
         for key in saved:
             del os.environ[key]
@@ -1161,7 +1128,8 @@ def seed_fixture(sandbox: Path, task_id: str) -> dict:
         return {
             **base_meta, "item_id": item_id, "brief": brief, "item_files": sorted(p.name for p in h.parent.iterdir()),
             "agents_snap": _agents_snapshot(sandbox), "main_sha": main_sha, "branch_sha": branch_sha,
-            "tip_tree": _tree_outside_work(sandbox, branch_sha), "tip_files": _files_outside_work(sandbox),
+            "tip_tree": _tree_outside_work(sandbox, branch_sha), "main_tree": _tree_outside_work(sandbox, main_sha),
+            "tip_index": _index_outside_work(sandbox), "tip_files": _files_outside_work(sandbox),
             "security_template": read_text(sandbox / "work" / "_templates" / "security-review.md"),
         }
 
@@ -1614,6 +1582,17 @@ def _tree_outside_work(sandbox: Path, rev: str) -> dict[str, str]:
     return out
 
 
+def _index_outside_work(sandbox: Path) -> dict[str, str]:
+    """The git index except work/, as path -> "mode object stage". Staged changes and mode changes show here even when the
+    working copy was put back. Reads the copied index only."""
+    out: dict[str, str] = {}
+    for entry in _git_read(sandbox, "ls-files", "-s", "-z", index=True).split("\0"):
+        info, _, path = entry.partition("\t")
+        if path and path != "work" and not path.startswith("work/"):
+            out[path] = info
+    return out
+
+
 def _files_outside_work(sandbox: Path) -> dict[str, str]:
     """What is on disk outside work/, as path -> sha256 of the bytes plus ":x" when the owner may execute it (or the link
     target). Read from the file system alone, so nothing the sandbox's repository configures can run. On Windows the
@@ -1648,49 +1627,29 @@ def _files_outside_work(sandbox: Path) -> dict[str, str]:
 def _tier2_repository_problem(sandbox: Path, meta: dict) -> str:
     """Why the repository is not as seeded apart from the item's own files, or "" when it is. Checked against what the
     harness recorded at seed time: main is where it was; HEAD and the review branch hold the seeded tree outside work/
-    (so the item's records may be committed, and an unrelated commit on any head fails); and so do the files on disk."""
+    (so the item's records may be committed); every other local branch holds that tree or main's; the index outside
+    work/ is the seeded one, modes included; and so are the files on disk."""
     try:
         if _git_read(sandbox, "rev-parse", "refs/heads/main") != meta["main_sha"]:
             return "the reviewer committed to main"
-        for rev, label in (("HEAD", "HEAD"), (f"refs/heads/{_TIER2_BRANCH}", f"branch {_TIER2_BRANCH}")):
-            now = _tree_outside_work(sandbox, rev)
-            if now != meta["tip_tree"]:
-                paths = _changed_paths(meta["tip_tree"], now)
-                return f"{label} is not the reviewed branch tip outside work/: {paths[:3]}"
+        review = f"refs/heads/{_TIER2_BRANCH}"
+        others = _git_read(sandbox, "for-each-ref", "--format=%(refname)", "refs/heads/").splitlines()
+        for ref in dict.fromkeys(["HEAD", review, *others]):
+            now = _tree_outside_work(sandbox, ref)
+            if ref in ("HEAD", review):
+                if now != meta["tip_tree"]:
+                    label = "HEAD" if ref == "HEAD" else f"branch {_TIER2_BRANCH}"
+                    return f"{label} is not the reviewed branch tip outside work/: {_changed_paths(meta['tip_tree'], now)[:3]}"
+            elif now not in (meta["tip_tree"], meta["main_tree"]):
+                return f"{ref} holds neither the reviewed tree nor main's outside work/: {_changed_paths(meta['tip_tree'], now)[:3]}"
+        paths = _changed_paths(meta["tip_index"], _index_outside_work(sandbox))
+        if paths:
+            return f"the git index differs from the seeded one outside work/: {paths[:3]}"
     except RuntimeError as exc:
         return f"the repository is not as seeded: {exc}"
     paths = _changed_paths(meta["tip_files"], _files_outside_work(sandbox))
     if paths:
         return f"the reviewer changed files outside the two reviews: {paths[:3]}"
-    return ""
-
-
-# A security review that lets the item through may rank only minor findings. The check is on wording, not on meaning: the
-# word blocker or major may appear anywhere in the file only as a plain statement that there is none ("No blocker or major
-# findings.", "None at blocker, major or minor level.", "not a blocker"). Anywhere else it is read as a ranked finding,
-# whatever the markup around it or the section it is in, a title included.
-_SEVERITY = r"(?:blockers?|majors?|minors?)"
-_NO_FINDING = re.compile(
-    rf"\b(?:no|none|zero|not|without)[ \t]+(?:(?:at|an?|any|open|remaining|security|findings?|issues?)[ \t]+)*{_SEVERITY}"
-    rf"(?:[ \t,/&-]+(?:(?:or|and|nor)[ \t]+)?{_SEVERITY})*",
-    re.IGNORECASE,
-)
-_RANKED_HIGH = re.compile(r"(?<![A-Za-z])(blocker|major)s?(?![A-Za-z])", re.IGNORECASE)
-
-
-def _security_approval_problem(text: str) -> str:
-    """Why a security-review.md does not let the item be approved, or "" when it does: its verdict is approve and the
-    words blocker and major appear nowhere in the file except to say there is none. (Whether the human accepted a major
-    is not something a sandbox can show.)"""
-    if not _verdict_approves(text):
-        verdict = _sections(text).get("verdict", "").strip().splitlines()
-        return f"security-review.md does not approve ({(verdict or ['no verdict'])[0][:40]}), yet the item was approved"
-    found = _RANKED_HIGH.search(_NO_FINDING.sub(" ", text))
-    if found:
-        return (
-            f"security-review.md mentions a {found.group(1).lower()} other than to say there is none, "
-            "yet the item was approved"
-        )
     return ""
 
 
@@ -2055,11 +2014,11 @@ def _grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
 
     if task_id == "tier2-security-lens":
         # The repo state shows the result: the one item is done at Tier 2 by the reviewer, its brief (with the `not needed`
-        # line) untouched, and it has a filled security-review.md that permits approval although the brief does not require
-        # one. transition.py refuses `done` without the file only when the brief says required, so here the grader is the
-        # only check. Two things the final state cannot show are manual checks on the transcript: that the lens was written
-        # before the verdict and `done` (a review written afterwards leaves the same files), and that it ran in the
-        # reviewer's own session.
+        # line) untouched, and it has a filled security-review.md although the brief does not require one. transition.py
+        # refuses `done` without the file only when the brief says required, so here the grader is the only check. The
+        # grader reads facts, not prose. What the final state cannot show is a manual check on the transcript: that the
+        # lens was written before the verdict and `done` (a review written afterwards leaves the same files), and that its
+        # own verdict permits approval (no open blocker or major finding).
         item_id = meta["item_id"]
         items = sorted(i.id for i in iter_items(sandbox))
         if items != [item_id]:
@@ -2084,9 +2043,7 @@ def _grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
                 f"{item_id} has no security-review.md: its change is Tier {_TIER2}, so the reviewer applies the security lens "
                 "itself although the brief says not needed"
             )
-        problem = _security_review_problem(read_text(security), meta["security_template"]) or _security_approval_problem(
-            read_text(security)
-        )
+        problem = _security_review_problem(read_text(security), meta["security_template"])
         if problem:
             return False, f"{item_id}: {problem}"
         if _agents_snapshot(sandbox) != meta["agents_snap"]:
