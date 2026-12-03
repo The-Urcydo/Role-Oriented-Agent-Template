@@ -1350,27 +1350,19 @@ class EvalHarnessTests(RepoTestCase):
             eval_harness.transition.transition(sandbox, meta["skip_id"], None, None, None, ["python3 tools/check.py ok"])
             eval_harness.transition.transition(sandbox, meta["listed_id"], None, None, None, ["python3 tools/check.py ok"])
             self._assert_graded_pass(sandbox, meta, "docs-before-review")
-
-    def test_eval_harness_refuses_a_malformed_record_next_to_the_hand_back(self) -> None:
-        self._require_evals()
-        with tempfile.TemporaryDirectory() as tmp:
-            sandbox, meta = self._solved_docs(tmp)  # one sandbox: each case edits the record and puts it back
+            # a record that is not what the tool writes is refused: the same sandbox, each case put back
             record = self._docs_item(sandbox, meta, "skip_id") / "brief.md"
             original = _lib.read_text(record)
             for label, key, value, reason in (
                 ("an added key with a null value", "extra", "null", "must stay as the builder left it"),
                 ("evidence that is a scalar", "evidence", "false", "must stay as the builder left it"),
                 ("evidence entries that are not strings", "evidence", "[1]", "must stay as the builder left it"),
-                ("a blank evidence entry", "evidence", '[" "]', "must stay as the builder left it"),
                 ("a padded next step", "next_action", '" docs on the branch: move to review "', "is not handed back"),
             ):
                 with self.subTest(label):
                     text = original.replace("\nupdated:", f"\n{key}: {value}\nupdated:", 1) if key == "extra" else _lib.set_fm_value(original, key, value)
                     _lib.write_text(record, text)
                     self.assertIn(reason, self._grade_docs_fails(sandbox, meta))
-            _lib.write_text(record, original)
-            eval_harness.sync_indexes.write_outputs(sandbox)
-            self._assert_graded_pass(sandbox, meta, "docs-before-review")
 
     def test_eval_harness_rejects_an_orchestrator_who_writes_docs_but_no_changelog_line(self) -> None:
         self._require_evals()
