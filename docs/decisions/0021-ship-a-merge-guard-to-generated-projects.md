@@ -29,7 +29,7 @@ Can a generated project have a merge guard as a tool, without this record decidi
 ## Decision drivers
 
 - A project that wants a refusing script should be able to run one, not only follow instructions.
-- The guard must be at least as strict as this repository's bash guard on every condition it checks.
+- The guard's tier floor must never be lower than this repository's bash guard's, on the same changed files.
 - The tier floor must have one implementation, so the guard, the review-tier tool and the reviewer agree.
 - A project's tools stay standard-library Python that runs with `python3 tools/<x>.py`, no installs.
 - A project without GitHub must not carry a GitHub-only script.
@@ -45,24 +45,24 @@ Can a generated project have a merge guard as a tool, without this record decidi
 ## Decision outcome
 
 Chosen option: "Ship a Python guard with the `github` module", because it gives a generated project the
-same machine gate as this repository, with one tier implementation and no new dependency beyond `gh`.
+a machine gate modelled on this repository's, with one tier implementation and no new dependency beyond `gh`.
 
-The owner confirmed four decisions on 2026-12-02 for the guard proposed in pull request #45. This record
-takes three of them and defers one:
+The owner confirmed four decisions on 2026-12-02 for the guard proposed in pull request #45, numbered there
+as below. This record takes decisions 1, 2 and 4 and defers decision 3:
 
 1. **Python.** The guard is `template/tools/merge_guarded.py`, standard library plus the `gh` CLI, no
    `jq`. It imports `compute_tier` and the pattern parsing from `review_tier.py`, so the floor logic exists
    once. Every `gh` call goes through one wrapper, so the shipped tests drive it with a fake.
 2. **It ships with the `github` module.** `tools/merge_guarded.py` is a `github` path in `modules.json`, a
    Copier exclusion when `github` is not enabled, and a row in `tools/README.md` and
-   `docs/dev/reference/commands.md`. `remove_module.py github` removes it with its rows.
-3. **This repository keeps its bash guard** unchanged. A parity test feeds the same changed files to the
-   shipped guard, `review_tier.py` and the bash guard, and requires the same floor.
-
-The fourth confirmed decision, that the guard is **required under `agent` and optional under `owner`**
-(the orchestrator merges through it, with `--owner-granted` under `owner`), is **not decided here**. It is a
-routing decision: it changes rule 8 of the generated `AGENTS.md`, the `merge-work` skill and its references,
-and a later record takes it. Until then this record does not make the guard required or optional for anyone.
+   `docs/dev/reference/commands.md`. `remove_module.py github --apply` removes it with its rows (without
+   `--apply` it only lists what it would remove).
+3. **Deferred, not decided here: required under `agent`, optional under `owner`.** The orchestrator would
+   merge through the guard, with `--owner-granted` under `owner`. This is a routing decision: it changes
+   rule 8 of the generated `AGENTS.md`, the `merge-work` skill and its references, and a later record takes
+   it. Until then this record does not make the guard required or optional for anyone.
+4. **This repository keeps its bash guard** unchanged. A parity test feeds the same changed files to the
+   shipped guard, `review_tier.py` and the bash guard, and requires the same tier floor.
 
 This record ships the tool and nothing else. It changes no instruction: root `AGENTS.md`, the skills and
 their references, and the merge-policy and protect-the-repo pages stay as they are, so every merge route in a
@@ -90,11 +90,11 @@ after Python has imported them, so it detects a run from the wrong checkout but 
 already ran: the isolation comes from the fresh trusted checkout and `-I`.
 
 The reviewed files file is the reviewed-files manifest: the paths of the diff the reviewer reviewed, as UTF-8
-text, one repository-relative path per line, each line ending in a line feed, in any order, no blank lines,
-no duplicates, no carriage returns and nothing else; names are written literally, and a renamed or copied
+text, one repository-relative path per line, in any order, no blank lines, no duplicates, no carriage returns
+and nothing else; names are written literally, and a renamed or copied
 file is listed by its new path only. It is recorded from the reviewed commits when the review is done, by
 reading `git diff --name-only -z <base>...<head>` (NUL-separated, so git quotes nothing) and writing each
-name with a line feed, never from the pull request's live file list, which the guard compares it with. A name
+name with a line feed (the reader also accepts a last path with no final line feed), never from the pull request's live file list, which the guard compares it with. A name
 holding a newline or carriage return cannot be written this way and is refused, as is a manifest that is not
 valid UTF-8. This record does not say who records it or how a project's agents are told to.
 Then, in order, each refusal exiting 2:
@@ -105,8 +105,8 @@ Then, in order, each refusal exiting 2:
    return, at least one page of them was read, and their distinct paths number the PR's `changed_files`;
 4. `merge_policy` and the sensitive-path list come from the head commit of the default branch. Of the
    answers file's top-level keys, exactly one is `merge_policy` (quoted or not), written as
-   `merge_policy: agent` or `merge_policy: owner` (the key may be quoted), with no indented line continuing
-   it. Top-level forms the guard does not read are refused before it chooses a policy: a `?` complex key, a
+   `merge_policy: agent` or `merge_policy: owner` (the key and the value may each be quoted, as Copier
+   writes them), with no indented line continuing it. Top-level forms the guard does not read are refused before it chooses a policy: a `?` complex key, a
    document marker, a directive, a flow collection, a tag (`!`), an anchor (`&`), an alias (`*`), a merge
    key (`<<`), a quoted key with an escape, any byte-order mark (refused, not stripped, so a BOM cannot
    hide a duplicate key) and NEL, U+2028 or U+2029, which YAML reads as line breaks and this parser does
@@ -133,21 +133,29 @@ Then, in order, each refusal exiting 2:
    GitHub's changed files;
 7. `mergeable_state` is `clean`, polled while GitHub reads it as unknown.
 
-Right before the merge call it polls the pull request to its final state and then reads the default branch
-again. The pull request must pass every pull-request condition again (open, not a draft, the same head
-repository, branch and commit, the same base, the same `changed_files` count, `mergeable_state` clean,
-polled again while unknown), its `base.sha` must be the commit the policy and the sensitive paths were read
-at, and the default branch's head, read after the last poll, must still be that commit; otherwise it
-refuses and says to rerun it. So the policy cannot change during the final poll.
+Right before the merge call it polls the pull request to its final state and then reads the head commit of
+`heads/<default>` again, where `<default>` is the branch name it read once from `gh repo view` at startup. The
+pull request must pass every pull-request condition again (open, not a draft, the same head repository,
+branch and commit, the same base, the same `changed_files` count, `mergeable_state` clean, polled again while
+unknown), its `base.sha` must be the commit the policy and the sensitive paths were read at, and that
+branch's head, read after the last poll, must still be that commit; otherwise it refuses and says to rerun
+it. So the policy cannot change during the final poll. The guard does not read again which branch is the
+default: it does not detect a change of the default branch during its own run.
 
 It merges with a merge commit pinned to the head, the message ending
 `Merged-under: merge_policy=<policy>`. Then it re-reads the pull request and requires it merged into the
 default branch with `merge_commit_sha` equal to the merge commit, and checks two parents with valid shas
 (the second is the head), a deleted branch and `check` green on the
-merge commit. Exit codes match the bash guard: 0 merged and verified, 2 refused, 1 a read or call failed,
-3 merged but a post-merge check failed. Once the merge call has gone through, every failure, including a
-malformed response, exits 3. Malformed evidence before it (a missing field, a draft that is not a boolean,
-a rename without its old path) is refused or exits 1, never skipped. It never approves, posts a status or
+merge commit. Exit codes: 0 merged and verified; 2 refused, nothing merged (also when GitHub answers
+`merged: false`); 1 a read or call failed, including the merge call itself (read the pull request before
+retrying: it may have merged); 3 the merge call went through but the outcome is uncertain or incomplete (the
+response cannot be parsed or has no `merged` flag or merge commit sha) or a check after the merge failed.
+After 3 the caller reads the pull request before anything else and does not retry. Every failure after a
+merge call that returned is exit 3 or, for `merged: false`, exit 2. The bash guard exits 1 on the malformed
+response, so the two guards' exit codes are not identical in that case; parity is claimed only for the tier
+floor, which the three-way test covers.
+Malformed evidence before the merge (a missing field, a draft that is not a boolean, a rename without its old
+path) is refused or exits 1, never skipped. It never approves, posts a status or
 reads a secret.
 
 The trusted files (the answers file, the sensitive-path lists and the three files of the source consistency
@@ -174,11 +182,12 @@ decision index notes the supersession.
 - Bad: the guard adds about 850 lines of shipped Python, and its tests about 1,500 lines here; it needs `gh`,
   a clone whose remote names the repository and a clean checkout of the default branch to run from, and it
   needs **Automatically delete head branches** on and the default branch named as the workflow's push
-  branch; it binds the required check to the GitHub Actions app on github.com, so on another GitHub host it
-  refuses until the constant is changed. It cannot tell who posted `agent-review` or whether the review was
+  branch; the supported configuration is github.com: it accepts the required check only from the GitHub Actions
+  app id 15368 (the `GITHUB_ACTIONS_APP_ID` constant) with the job name `check`, and has no host check of its
+  own. It cannot tell who posted `agent-review` or whether the review was
   honest, cannot see the owner's grant, and does not stop a token with admin rights from merging around it.
 - Neutral: GitHub reports no line count for a binary file, so the guard counts it as 0 lines, as the bash
-  guard does; `review_tier.py` counts it as Tier 2 and stays the stricter. A read that fails after the merge
+  guard does; `review_tier.py` counts it as Tier 2 and stays the stricter; the review procedure still requires that local floor separately. A read that fails after the merge
   exits 3, not 1, because the merge has happened. The bash guard turns a literal `__DOUBLESTAR__` inside a
   `*` pattern into `**`, and `parse_patterns` trims Unicode whitespace the bash guard keeps, so on such a
   list the bash guard would be stricter than `review_tier.py`; the shipped guard refuses those lists rather
