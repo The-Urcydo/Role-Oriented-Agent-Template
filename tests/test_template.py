@@ -1200,7 +1200,8 @@ def test_the_merge_policy_page_states_the_risk_of_the_default_and_how_to_change_
         text = (project / "docs/dev/explanation/merge-policy.md").read_text(encoding="utf-8")
         lowered = text.lower()
         for fact in ("no human reads each change", "cannot tell a reviewer from the builder", "from a fork is never eligible",
-                     "revert", "production or secrets", "keep `owner` when", "--data merge_policy=agent",
+                     "revert", "production secrets", "production or secrets", "keep `owner` when",
+                     "--data merge_policy=agent",
                      "not reliable across versions"):
             assert fact in lowered, fact
     how_to = (full / HOW_TO).read_text(encoding="utf-8")
