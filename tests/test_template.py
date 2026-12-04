@@ -1077,7 +1077,7 @@ def test_default_branch_ruleset_works_for_a_solo_owner_and_requires_the_ci_job(f
     assert pr["required_approving_review_count"] == 0, "1 approval deadlocks a repository with one human"
     assert pr["allowed_merge_methods"] == ["merge"] and pr["dismiss_stale_reviews_on_push"] is True
     assert pr["require_extra_approval_for_unattributed_changes"] is False, \
-            "GitHub defaults this to true, which would make a team's automated PR need an extra review"
+        "GitHub defaults this to true, which would make a team's automated PR need an extra review"
     contexts = [c["context"] for c in rules["required_status_checks"]["required_status_checks"]]
     yaml = pytest.importorskip("yaml")
     jobs = yaml.safe_load((TEMPLATE / "template" / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8"))["jobs"]
@@ -1200,7 +1200,8 @@ def test_the_merge_policy_page_states_the_risk_of_the_default_and_how_to_change_
         text = (project / "docs/dev/explanation/merge-policy.md").read_text(encoding="utf-8")
         lowered = text.lower()
         for fact in ("no human reads each change", "cannot tell a reviewer from the builder", "from a fork is never eligible",
-                     "revert", "production secrets", "--data merge_policy=agent", "not reliable across versions"):
+                     "revert", "production or secrets", "keep `owner` when", "--data merge_policy=agent",
+                     "not reliable across versions"):
             assert fact in lowered, fact
     how_to = (full / HOW_TO).read_text(encoding="utf-8")
     assert "`agent-review`" in how_to and "GitHub cannot prove who posted" in how_to
