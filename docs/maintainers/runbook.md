@@ -9,10 +9,15 @@ python3.13 -m venv ../roat-venv && . ../roat-venv/bin/activate
 python -m pip install -r requirements-dev.txt
 export PYTHONDONTWRITEBYTECODE=1
 python -B -m pytest tests/test_repo_governance.py -q -p no:cacheprovider
-python -B -m pytest tests -q -p no:cacheprovider
 ```
-`pytest.ini` runs the suite with `pytest-xdist` (`-n auto`, capped at 8 workers) and limits a bare `pytest` to
-`tests/`, so root-only tool tests are exercised through a generated project. See
+The full suite runs in CI, not on a maintainer's machine. Open a draft PR early; each push runs `test.yml` on the
+merge with `main`. Read the result for the pushed head with `.github/scripts/ci_result.sh`: it waits for the run of
+that exact commit and reports `ci-gate` (exit 0 pass, 1 fail with the failing tests and log tail, 2 cancelled,
+3 no run). Do not use `gh pr checks --watch`: it also waits for `agent-review`. `tests/conftest.py` refuses a
+whole-directory run outside GitHub Actions; `ROAT_ALLOW_FULL_SUITE=1` overrides it only when the owner asks.
+Locally, name the test files or tests you need. `pytest.ini` limits a bare `pytest` to `tests/` and sets no
+xdist flags, so a local run is serial; add `-n 2` at most. CI passes `-n auto --maxprocesses 8 --dist worksteal`
+itself. Root-only tool tests are exercised through a generated project. See
 [test performance](test-performance.md#reproduce) for current timings and focused runs.
 Try a branch by hand from the template checkout. Pass `--vcs-ref HEAD` to test the branch's committed contents.
 Set `probe` to a fresh destination outside the checkout:
@@ -30,14 +35,16 @@ For a lean probe, use `--data profile=lean` and run the health and sync checks.
 
 ## Gotchas
 - **Commit before you test.** The suite and `--vcs-ref HEAD` generate from the committed `HEAD`, so uncommitted
-  changes are not tested. Do not switch branch, amend or rebase while the full suite runs.
+  changes are not tested. Do not switch branch, amend or rebase while a local test or probe runs.
 - **Keep scratch files out of the repo:** the venv, probe projects and notes live in a folder outside it.
   `PYTHONDONTWRITEBYTECODE=1` keeps `__pycache__` folders out of the source and probe projects.
 - **Do not trust a check that ends in a counting pipe** (`grep -c`, `wc -l`): if the first command fails it still
   prints 0. Use a command with an exit code (`git diff --quiet ... && echo ok`).
-- **CI goes stale when `main` moves.** The `pull_request` run tests the merge with the `main` of that moment. For
-  a PR with a green `agent-review`, test the merged result in a throwaway worktree (merge `origin/main`, then the PR head, by full
-  commit hash) instead of pushing: a push makes the review status stale.
+- **CI goes stale when `main` moves.** The `pull_request` run tests the merge with the `main` of that moment, and
+  `gh run rerun` reuses that old merge commit. For a PR with a green `agent-review`, close and reopen it
+  (`gh pr close <N> && gh pr reopen <N>`): the `reopened` run tests the merge with the current `main` on the same
+  head, so the review status stays current. Then read the result with `.github/scripts/ci_result.sh <head>`. If
+  the merge conflicts, merge `origin/main` into the branch instead; that push makes `agent-review` stale.
 - **`mergeable_state` reads `unknown` or null for a while** after `main` moves, and is null in the list endpoint.
   Read the single PR (`pulls/<N>`) and poll every 10 seconds, up to about 2 minutes.
 - **A push makes `agent-review` stale.** Say so on the PR first; a PR comment or a description edit does not make it current again.
@@ -68,8 +75,9 @@ The PR is Tier 2: a reviewer from a different vendor than the builder, plus a se
 Use a separate worktree, not your working folder.
 1. Read `AGENTS.md`, then the PR description. List the files with
    `gh api repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N>/files --jq '.[].filename'`; they must match the description.
-2. Check the head out in a worktree, run the governance test and the full suite there, and, if `template/`
-   changed, the probe checks above.
+2. Check the head out in a worktree. Read the full-suite result from CI (`.github/scripts/ci_result.sh <head>`
+   must exit 0); do not run the full suite locally. Run the governance test and any named tests the change needs
+   there, and, if `template/` changed, the probe checks above, one probe at a time.
 3. For **any** change under `template/`, generate one project from `main` and one from the PR head with identical
    answers and `diff -ru` the two generated trees. Read the diff as a new project would: nothing that belongs to the
    template repository (maintainer changelog entries, release headings, internal notes) may land in a fresh project.
