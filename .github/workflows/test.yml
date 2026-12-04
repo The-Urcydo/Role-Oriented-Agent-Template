@@ -63,7 +63,9 @@ jobs:
             python -m pip install -r requirements-dev.txt
           fi
       # --durations makes the slowest tests visible in the log, so a regression is easy to spot.
-      - run: python -m pytest tests -q --durations=20
+      # The suite is subprocess-heavy and its tests differ a lot in duration, so distribute with
+      # worksteal. The xdist flags live here, not in pytest.ini, so a local run stays serial.
+      - run: python -m pytest tests -q --durations=20 -n auto --maxprocesses 8 --dist worksteal
 
   # One stable check for the ruleset to require: it changes only when this job does, not when the matrix does.
   ci-gate:

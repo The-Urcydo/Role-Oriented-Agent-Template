@@ -6,7 +6,8 @@ The human owner sets direction and policy. Agents implement, review and merge un
 
 ## Commands
 - Set up: `python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt`
-- Test everything before opening a PR: `python -m pytest tests -q`. It takes about two minutes and runs in parallel (`pytest.ini`): it generates real projects and runs each one's `check.py --strict`, the shipped unit tests once, and a `copier update`.
+- The full suite runs in CI, never on the owner's machine. Open a draft PR early, push per logical step, and read the result for the pushed head with `.github/scripts/ci_result.sh` (exit 0 pass, 1 fail with the failing tests and log, 2 cancelled, 3 no run); never `gh pr checks --watch`, which also waits for the review status a builder never posts. `tests/conftest.py` refuses a whole-suite run (a directory, or every test module) outside GitHub Actions. Locally run only named tests: one file or test, serial or `-n 2`, each command under about a minute, e.g. `python -m pytest tests/test_repo_governance.py -q`. The suite generates real projects and runs each one's `check.py --strict`, the shipped unit tests once, and a `copier update`.
+- When CI fails: read the script's output, fix, push, run it again. After three failures in a row on one topic, stop and report the failing tests and the run link. A known flake (a timeout, or one matrix leg only) gets one `gh run rerun <id> --failed` that does not count.
 - Try the template by hand: `copier copy --trust --vcs-ref HEAD . <dir>`. Always pass `--vcs-ref HEAD`: without it Copier builds from the latest release tag, so you would test the tag, not your branch.
 
 ## Where things are

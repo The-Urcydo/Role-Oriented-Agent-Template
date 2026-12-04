@@ -18,10 +18,10 @@ Thanks for your interest. This repository is the Copier template; the projects i
    python3.13 -m venv .venv && . .venv/bin/activate
    python --version   # 3.13.x
    pip install -r requirements-dev.txt
-   python -m pytest tests -q
+   python -m pytest tests/test_repo_governance.py -q
    ```
 
-   Create the environment with Python 3.13: that is the fixed minimum for the project tools and for the interpreter that starts Copier. The suite generates real projects and takes about two minutes: `pytest.ini` runs it in parallel with `pytest-xdist` and limits a bare `pytest` to `tests/`. Use `-n0` when debugging one test in order. CI runs the suite twice on Python 3.13 — once with the newest Copier and once with the floor from `requirements-dev.txt` (`copier>=9.6`, matching the 9.6.0 minimum in `copier.yml`) — plus a required Python 3.14 leg and an informational 3.15 leg that cannot block the gate. Both 3.13 legs report as `template (3.13)`; `ci-gate` aggregates the matrix, so no new required check or ruleset edit was needed. See the CI section of `docs/maintainers/decisions.md`.
+   Create the environment with Python 3.13: that is the fixed minimum for the project tools and for the interpreter that starts Copier. The full suite generates real projects and runs in CI on your pull request; `tests/conftest.py` refuses a whole-suite run elsewhere. The escape `ROAT_ALLOW_FULL_SUITE=1` is only for a local full run explicitly requested by the owner. Locally, name the test files or tests you need; a local run is serial unless you add `-n 2`. CI runs the suite twice on Python 3.13 — once with the newest Copier and once with the floor from `requirements-dev.txt` (`copier>=9.6`, matching the 9.6.0 minimum in `copier.yml`) — plus a required Python 3.14 leg and an informational 3.15 leg that cannot block the gate. Both 3.13 legs report as `template (3.13)`; `ci-gate` aggregates the matrix, so no new required check or ruleset edit was needed. See the CI section of `docs/maintainers/decisions.md`.
 3. To try your branch by hand, always pass `--vcs-ref HEAD`:
 
    ```
