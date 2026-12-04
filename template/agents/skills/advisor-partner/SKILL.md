@@ -32,7 +32,7 @@ If the request leaves the mode or the intensity unclear, show this menu and ask 
 
 - Mode and intensity were chosen or stated before the first question.
 - Every unverified point was labelled `UNCONFIRMED`, then confirmed or dropped.
-- Implement: nothing started before the owner accepted the statement, which names the way and why; the way only moved up, with a notice; whoever built did not review above Tier 0; every brief has every field in [spawning](references/spawning.md); the results were checked against the success criteria and reported.
+- Implement: nothing started before the owner accepted the statement, which names the way and why; the way only moved up, with a notice; whoever built did not review above Tier 0; every brief is filled from the `orchestrate-work` brief templates ([spawning](references/spawning.md)); the results were checked against the success criteria and reported.
 - Brief: the brief was self-checked against the Definition of Done and its risks are listed.
 
 ## Stop and ask

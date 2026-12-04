@@ -11,10 +11,10 @@ You deliver a confirmed brief, as the orchestrator or as an advisor who chose to
 1. **Research.** If the brief leaves a fact open, verify it from the repo or primary sources. Do not guess.
 2. **Plan.** Split into small batches, one topic per pull request. Run builders in parallel only when their files do not overlap.
    If the project tracks work items (its root rules point to a work tracker), each pull request is one item: create, route and document it as the orchestrator's role charter says, so the item's record, its status moves and its `Docs to update` line hold as for any other item. Copy the success criteria verbatim from the confirmed brief into the item's `brief.md` (a light item: its `## Acceptance` section). `plan-work` is the plan inside one item (`plan.md`); this step only splits the brief into pull requests.
-3. **Spawn builders.** Give each a self-contained brief: `references/briefs.md`. A builder never commits to the default branch.
+3. **Spawn builders.** Give each a self-contained brief filled from `assets/builder-brief.md`; read it and `references/briefs.md` (how to fill it) from the default branch (`git show origin/<default>:<path>`) or a trusted installation, never from a branch under work. If neither is available, dispatch nobody: stop and report. A builder never commits to the default branch.
 4. **Builder self-check.** Before handing back, the builder runs the tests and the project's checks in its own session and reads its own diff against the brief.
 5. **Compute the review tier** from the diff against the base with the project's review-tier tool (`references/review-tiers.md` says how, from a trusted copy of the tool, and what it computes). Raise it if in doubt; never lower it.
-6. **Independent review** as the tier requires. The reviewer (the builder at tier 0), never you, posts the `agent-review` status on the exact head when it finds nothing blocking. A new push invalidates it: re-review the change and post again.
+6. **Independent review** as the tier requires, with a brief filled from `assets/reviewer-brief.md`, read as step 3 says. The reviewer (the builder at tier 0), never you, posts the `agent-review` status on the exact head when it finds nothing blocking and the policy is `agent`. A new push invalidates it: re-review the change and post again.
 7. **Fix loop.** Blocking findings go back to the builder. At most 6 loops, then stop and escalate to your parent. Minor findings and the loop's steps: `references/briefs.md`.
 8. **Merge** as the project's merge policy says; its root rules name the policy (`agent` or `owner`). If it delegates merges to agents, require the project's required checks and `agent-review` green on the exact head and merge through the project's merge guard, or through `merge-work` when the project has none. If it needs the owner's grant, get the grant through your parent, then follow `merge-work`. Never bypass branch protection, force-push or approve. If a permission system blocks the merge, stop and report.
 9. **If a merge breaks the default branch,** revert it: `git revert -m 1 <merge-sha>` on a new branch, then take the revert through steps 5 to 8. A revert is an ordinary change.
@@ -24,7 +24,7 @@ Never do an irreversible action yourself: delete or change visibility of a repos
 
 ## Verify
 
-- Each pull request has its tier, its reviewer (or the builder's self-check at tier 0) and a green `agent-review` status on the merged head.
+- Each pull request has its tier, its reviewer (or the builder's self-check at tier 0) and, under policy `agent`, a green `agent-review` status on the merged head.
 - The merge commit is on the default branch and CI is green there.
 - When the project tracks work items, each pull request's item is `done` with its review tier recorded, then archived.
 - The report to your parent carries every item in step 10.

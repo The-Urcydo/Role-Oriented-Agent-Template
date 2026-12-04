@@ -26,7 +26,7 @@ With no open question in part b, say so and go on to Confirm.
 
 **Confirm.** When the owner has agreed and answered, write a concise statement of the shared understanding of the objective, wording and intent. In Brief and Implement it also lists the confirmed decisions, scope and non-goals, and success criteria, because the brief and the final check rest on them. Implement's statement also names the way you chose and why, so the owner accepts the way with the statement. The owner accepts or corrects it; repeat until accepted. Every mode with this phase stops here: Implement starts no work and Brief writes no brief before acceptance.
 
-**Write the brief (Brief).** Write the brief for the agreed agent, with every field in the checklist in [spawning](spawning.md). Then check it against the Definition of Done below and list its risks. Do not spawn anything: the owner hands the brief on.
+**Write the brief (Brief).** Write the brief for the agreed agent, filled from the `orchestrate-work` brief templates ([spawning](spawning.md)). Then check it against the Definition of Done below and list its risks. Do not spawn anything: the owner hands the brief on.
 
 **Run (Implement).** After acceptance, run the work the agreed way at once, without asking again. Way 1 (do it yourself): do the work and spawn only a reviewer, when its tier needs one. Way 2 (orchestrate it yourself): follow `orchestrate-work`. Way 3 (delegate): spawn the orchestrator with the confirmed brief. Midway you may only move up a way, with a one-line notice to the owner; never down without the owner. See [spawning](spawning.md).
 
