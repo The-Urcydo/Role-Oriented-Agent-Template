@@ -29,7 +29,7 @@ How to ask:
 
 1. One message with every open point, not one at a time. For each point: the question and your best reading as the suggested answer. A good question can be answered with one word.
 2. Do not start the unclear part. Keep working on the parts that are clear.
-3. The human is in the session: ask in chat, right away. Write their answer in the pull request description under "Decisions made" (in `memory/` when it outlives the item) so the next session does not ask again.
+3. The human is in the session: ask in chat, right away. Write their answer in the pull request description under "Decisions made" so the next session does not ask again; when it outlives the item, the note in `memory/` points to where the human gave it (the queue entry, the pull request comment or the session), and a later session rereads that answer, or asks again if it cannot verify the answer's scope.
 4. The human is not in the session (inbox, scheduled or unattended work): use the queue below, with `--recommended` set to your best reading and `--if-no-answer "that part is not done"`. Nobody, the orchestrator included, applies your reading in the human's place.
 
 ## Other decisions: stop and ask when the decision is
