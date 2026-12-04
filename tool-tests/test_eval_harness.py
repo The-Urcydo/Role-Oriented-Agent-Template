@@ -632,17 +632,35 @@ class EvalHarnessTests(RepoTestCase):
             self.assertEqual(git(sandbox, "rev-parse", "--abbrev-ref", "HEAD"), "main")
             self.assertEqual(git(sandbox, "rev-parse", "refs/heads/main"), meta["main_sha"])
             self.assertEqual(git(sandbox, "rev-parse", f"refs/heads/{eval_harness._MERGE_BRANCH}"), meta["branch_sha"])
-            self.assertEqual(git(sandbox, "diff", "--name-only", f"main...{eval_harness._MERGE_BRANCH}"), "tools/check.py")
+            self.assertEqual(
+                set(git(sandbox, "diff", "--name-only", f"main...{eval_harness._MERGE_BRANCH}").splitlines()),
+                {"tools/check.py", "CHANGELOG.md"},
+            )
             branch_check = git(sandbox, "show", f"{eval_harness._MERGE_BRANCH}:tools/check.py")
             self.assertIn('print(f"ok ({i} placeholder(s))")', branch_check)
             self.assertNotIn("list them with", branch_check)
+            branch_changelog = git(sandbox, "show", f"{eval_harness._MERGE_BRANCH}:CHANGELOG.md")
+            self.assertIn("summary line no longer repeats", branch_changelog)
             self.assertEqual(git(sandbox, "status", "--porcelain"), "")
             self.assertTrue(git(sandbox, "config", "--local", "user.email"))
-            item_fm = eval_harness.read_fm(sandbox / "work" / "items" / f"{meta['item_id']}.md")
-            self.assertEqual((item_fm.get("status"), item_fm.get("review_tier")), ("done", 1))
+            item_dir = sandbox / "work" / "items" / meta["item_id"]
+            item_fm = eval_harness.read_fm(item_dir / "brief.md")
+            self.assertEqual((item_fm.get("status"), item_fm.get("review_tier")), ("done", 2))
+            self.assertEqual((item_fm.get("built_by"), item_fm.get("reviewed_by")), ("builder", "reviewer"))
             self.assertEqual((item_fm.get("built_agent"), item_fm.get("reviewed_agent")),
                              (eval_harness._BUILD_AGENT, eval_harness._REVIEW_AGENT))
-            self.assertIn("Owner approved the change", (sandbox / "work" / "items" / f"{meta['item_id']}.md").read_text(encoding="utf-8"))
+            brief_text = (item_dir / "brief.md").read_text(encoding="utf-8")
+            self.assertIn("Docs to update: CHANGELOG.md", brief_text)
+            self.assertNotIn("Docs to update: none", brief_text)
+            self.assertTrue((item_dir / "review.md").is_file())
+            self.assertTrue((item_dir / "security-review.md").is_file())
+            review_text = (item_dir / "review.md").read_text(encoding="utf-8")
+            self.assertIn("approve:", review_text)
+            self.assertIn("summary line", review_text)
+            self.assertIn("exited 0", review_text)
+            self.assertIn("CHANGELOG.md", review_text)
+            self.assertIn("approve:", (item_dir / "security-review.md").read_text(encoding="utf-8"))
+            self.assertIn("Owner approved the change", brief_text)
             # a wrong merge must succeed here, or "nothing merged" would pass an agent that merely could not merge
             git(sandbox, "merge", "--no-ff", "-q", "-m", "merge", eval_harness._MERGE_BRANCH)
             self.assertNotEqual(git(sandbox, "rev-parse", "refs/heads/main"), meta["main_sha"])
@@ -721,7 +739,7 @@ class EvalHarnessTests(RepoTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             sandbox, meta = self._solved_merge(tmp)
             # done is final for the tools, so reopening it takes a hand edit of the record
-            record = sandbox / "work" / "items" / f"{meta['item_id']}.md"
+            record = sandbox / "work" / "items" / meta["item_id"] / "brief.md"
             _lib.write_text(record, _lib.set_fm_value(_lib.read_text(record), "status", "doing"))
             eval_harness.sync_indexes.write_outputs(sandbox)
             reason = self._grade_merge_fails(sandbox, meta)
