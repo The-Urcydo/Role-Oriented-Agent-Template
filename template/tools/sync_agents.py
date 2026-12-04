@@ -28,7 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _lib import (  # noqa: E402
-    RESTRICTING_LEVELS, SKIP_DIRS, TOOL_NAME_RE, TargetsError, folder_owners, load_roles, load_targets, read_fm, read_text,
+    RESTRICTING_LEVELS, SKIP_DIRS, TOOL_NAME_RE, TargetsError, folder_owners, inside_root, load_roles, load_targets, read_fm, read_text,
     claude_skill_text, read_skill_fm, repo_root, sha256_bytes, skill_folders, skill_listers, write_text, yaml_scalar,
 )
 
@@ -48,17 +48,6 @@ def _is_claude_output(rel: str, cfg: dict) -> bool:
         or rel.endswith("/CLAUDE.md")
         or any(rel.startswith(f"{directory}/") for directory in output_dirs)
     )
-
-
-def _inside_root(root: Path, rel: str) -> bool:
-    """A manifest path is a plain relative path that resolves inside the repository (no `..`, no symlink out)."""
-    if not rel or "\\" in rel or rel.startswith("/") or ".." in rel.split("/"):
-        return False
-    try:
-        (root / rel).resolve().relative_to(root.resolve())
-    except (OSError, ValueError):
-        return False
-    return True
 
 
 def _agents_md_dirs(root: Path) -> list[Path]:
@@ -193,6 +182,16 @@ def _claude_outputs(root: Path, cfg: dict) -> dict[str, bytes]:
         if (sk / "SKILL.md").exists():
             for f in sorted(sk.rglob("*")):
                 if f.is_file() and "__pycache__" not in f.parts:
+                    source = f.relative_to(root).as_posix()
+                    if not inside_root(root, source, resolve=True):
+                        problem = "must resolve inside the repository"
+                    elif f.resolve().relative_to(root.resolve()).parts[:1] == (".git",):
+                        problem = "must not resolve into .git/"  # git metadata can hold credentials
+                    else:
+                        problem = ""
+                    if problem:
+                        print(f"warning: skipped skill source {source!r}: {problem}", file=sys.stderr)
+                        continue
                     data = f.read_bytes()
                     if f == sk / "SKILL.md":
                         data = claude_skill_text(data.decode("utf-8")).encode("utf-8")
@@ -225,14 +224,24 @@ def _previous_manifest(root: Path) -> dict[str, str]:
     if not p.exists():
         return {}
     try:
-        return json.loads(read_text(p)).get("files", {})
-    except (json.JSONDecodeError, OSError):
+        data = json.loads(read_text(p))
+    except (ValueError, OSError, RecursionError):
         return {}
+    files = data.get("files") if isinstance(data, dict) else None
+    return files if isinstance(files, dict) else {}
+
+
+def _validate_destinations(root: Path, files: dict[str, bytes]) -> None:
+    """Check full destinations too: a safe output directory may contain a symlink out."""
+    for rel in (*files, MANIFEST):
+        if not inside_root(root, rel):
+            raise TargetsError(f"generated destination {rel!r} must be a relative path inside the repository")
 
 
 def drift(root: Path) -> list[str]:
     """Human-readable list of differences between disk and what sync would write."""
     want = expected_outputs(root)
+    _validate_destinations(root, want)
     problems = []
     for rel, data in sorted(want.items()):
         p = root / rel
@@ -252,6 +261,7 @@ def drift(root: Path) -> list[str]:
 
 def sync(root: Path) -> list[str]:
     want = expected_outputs(root)
+    _validate_destinations(root, want)  # Refuse every unsafe destination before writing or removing anything.
     prev = _previous_manifest(root)
     claude_cfg = load_targets(root).get("claude", {})
     log: list[str] = []
@@ -266,16 +276,16 @@ def sync(root: Path) -> list[str]:
         p.write_bytes(data)
         log.append(f"wrote {rel}")
     for rel in sorted(set(prev) - set(want)):
-        if not _is_claude_output(rel, claude_cfg) or not _inside_root(root, rel):
+        if not _is_claude_output(rel, claude_cfg) or not inside_root(root, rel):
             continue
         p = root / rel
-        if p.exists():
+        if p.is_file() or p.is_symlink():
             p.unlink()
             log.append(f"removed {rel}")
             parent = p.parent
             while parent != root:
                 parent_rel = parent.relative_to(root).as_posix()
-                if not _inside_root(root, parent_rel) or parent.is_symlink():
+                if not inside_root(root, parent_rel) or parent.is_symlink():
                     break
                 try:
                     if not parent.exists() or not parent.is_dir() or any(parent.iterdir()):
@@ -316,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
     except TargetsError as exc:
         print(f"agents/adapters/targets.json: {exc}")
         return 1
-    except ValueError as exc:
+    except (ValueError, OSError, RecursionError) as exc:
         print(f"error: {exc}")
         return 1
 
