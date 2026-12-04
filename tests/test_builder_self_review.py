@@ -22,6 +22,8 @@ def test_review_work_lets_the_builder_borrow_its_checklist_without_being_the_rev
     assert "You must not be the role that built the item." in skill
     assert "A builder runs steps 1 and 3–6 on its own diff as its self-review" in skill
     assert "that is not this review" in skill
+    assert "defer checking the `Docs to update:` claim, their completion and criteria that depend on them" in skill
+    assert "to its pass after the docs return" in skill
     for step in ("1. Read the brief first", "3. Run the checks yourself", "4. For each acceptance criterion",
                  "5. Check the rules", "6. Look for what the criteria do not cover"):
         assert step in skill, f"the steps the builder borrows moved: {step}"
