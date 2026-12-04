@@ -1,5 +1,5 @@
 # Copier template: agent-ready repo skeleton.
-#   Create:  copier copy --trust gh:The-Urcydo/Role-Oriented-Agent-Template projects/my-app/my-app
+#   Create:  copier copy --trust gh:nguyenquocduyloc/workcharter projects/my-app/my-app
 #   Update:  cd projects/my-app/my-app && copier update --trust  (project must be a clean git repo)
 # --trust is needed because the template runs two of its own stdlib-only tools after generating
 # (tools/sync_indexes.py and tools/sync_agents.py) to build the generated indexes and adapters.
@@ -46,7 +46,7 @@ _message_after_copy: |
 
   Next:
     cd {{ _copier_conf.dst_path }}
-    git init && git add -A && git commit -m "Initial commit from Role-Oriented-Agent-Template"
+    git init && git add -A && git commit -m "Initial commit from workcharter"
     python3 tools/check.py            # should print "ok"
     python3 tools/check.py --stubs    # placeholders to fill or delete
   Then read docs/dev/how-to/bootstrap-from-template.md.

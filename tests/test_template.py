@@ -1260,7 +1260,7 @@ def test_shipped_issue_forms_and_release_notes_belong_to_the_github_module_and_s
         assert fields and len(ids) == len(set(ids)) and all(re.fullmatch(r"[A-Za-z0-9_-]+", i) for i in ids), form.name
         assert all(b["attributes"]["label"] for b in fields), form.name
         assert any(b.get("validations", {}).get("required") for b in fields), "an empty issue helps nobody"
-        assert not re.search(r"Role-Oriented-Agent-Template|Copier|copier|The-Urcydo", text), "a generated project is not this template"
+        assert not re.search(r"Role-Oriented-Agent-Template|workcharter|Copier|copier|The-Urcydo", text), "a generated project is not this template"
     release = yaml.safe_load((full / ".github" / "release.yml").read_text(encoding="utf-8"))["changelog"]
     assert release["exclude"]["labels"] == ["ignore-for-release"]
     categories = {c["title"]: c["labels"] for c in release["categories"]}
@@ -1383,7 +1383,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: de
 ## [Unreleased]
 
 ### Added
-- Project created from Role-Oriented-Agent-Template.
+- Project created from workcharter.
 """
 
 

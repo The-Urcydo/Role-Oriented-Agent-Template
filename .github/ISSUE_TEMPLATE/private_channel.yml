@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         This issue is public. Do not describe the concern, name anyone or paste private details here. An owner will reply with a private way to share it.
-        Security vulnerabilities do not belong here: use [private vulnerability reporting](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/security/policy).
+        Security vulnerabilities do not belong here: use [private vulnerability reporting](https://github.com/nguyenquocduyloc/workcharter/security/policy).
   - type: checkboxes
     id: confirm
     attributes:

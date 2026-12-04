@@ -1,7 +1,7 @@
 ---
 title: Keep single-owner organization access
 type: decision
-status: accepted
+status: superseded
 summary: Keep four per-machine owner accounts and the admin default with required two-factor authentication.
 date: 2026-11-12
 decision_makers: human

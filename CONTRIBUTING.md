@@ -1,4 +1,4 @@
-# Contributing to Role-Oriented-Agent-Template
+# Contributing to workcharter
 
 Thanks for your interest. This repository is the Copier template; the projects it generates belong to whoever generates them. Only `template/` is copied into a generated project, and the chosen profile and layout exclude some paths. A module that can be cut is removed from a generated project, not from this source tree: read the [cut-a-module guide](template/docs/dev/how-to/cut-a-module.md) before proposing such a change. This repository's own rules are in [AGENTS.md](AGENTS.md) and are not copied; a generated project gets its root rules from `template/AGENTS.md.jinja`. Please keep that boundary in mind.
 
@@ -21,7 +21,7 @@ Thanks for your interest. This repository is the Copier template; the projects i
    python -m pytest tests/test_repo_governance.py -q
    ```
 
-   Create the environment with Python 3.13: that is the fixed minimum for the project tools and for the interpreter that starts Copier. The full suite generates real projects and runs in CI on your pull request; `tests/conftest.py` refuses a whole-suite run elsewhere. The escape `ROAT_ALLOW_FULL_SUITE=1` is only for a local full run explicitly requested by the owner. Locally, name the test files or tests you need; a local run is serial unless you add `-n 2`. CI runs the suite twice on Python 3.13 — once with the newest Copier and once with the floor from `requirements-dev.txt` (`copier>=9.6`, matching the 9.6.0 minimum in `copier.yml`) — plus a required Python 3.14 leg and an informational 3.15 leg that cannot block the gate. Both 3.13 legs report as `template (3.13)`; `ci-gate` aggregates the matrix, so no new required check or ruleset edit was needed. See the CI section of `docs/maintainers/decisions.md`.
+   Create the environment with Python 3.13: that is the fixed minimum for the project tools and for the interpreter that starts Copier. The full suite generates real projects and runs in CI on your pull request; `tests/conftest.py` refuses a whole-suite run elsewhere. The escape `WORKCHARTER_ALLOW_FULL_SUITE=1` is only for a local full run explicitly requested by the owner. Locally, name the test files or tests you need; a local run is serial unless you add `-n 2`. CI runs the suite twice on Python 3.13 — once with the newest Copier and once with the floor from `requirements-dev.txt` (`copier>=9.6`, matching the 9.6.0 minimum in `copier.yml`) — plus a required Python 3.14 leg and an informational 3.15 leg that cannot block the gate. Both 3.13 legs report as `template (3.13)`; `ci-gate` aggregates the matrix, so no new required check or ruleset edit was needed. See the CI section of `docs/maintainers/decisions.md`.
 3. To try your branch by hand, always pass `--vcs-ref HEAD`:
 
    ```

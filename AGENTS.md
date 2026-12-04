@@ -1,4 +1,4 @@
-# Role-Oriented-Agent-Template
+# workcharter
 
 A Copier template for agent-ready repositories (one human, several AI agents). This file is for agents working on the template itself. It is not copied into generated projects: Copier copies only `template/`, and a generated project's own root file comes from `template/AGENTS.md.jinja`.
 

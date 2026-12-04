@@ -24,7 +24,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 GUARD = ROOT / ".github/scripts/merge_guarded.sh"
 REVIEW_TIER_TOOL = ROOT / "template/tools/review_tier.py"
-REPO = "The-Urcydo/Role-Oriented-Agent-Template"
+REPO = "nguyenquocduyloc/workcharter"
 HEAD = "0123456789abcdef0123456789abcdef01234567"
 MERGE = "fedcba9876543210fedcba9876543210fedcba98"
 OTHER = "9999999999999999999999999999999999999999"
@@ -145,7 +145,7 @@ class Result:
 
 
 def head(sha: str = HEAD, ref: str = BRANCH, repo: str = REPO) -> dict:
-    return {"sha": sha, "ref": ref, "label": f"The-Urcydo:{ref}", "repo": {"full_name": repo}}
+    return {"sha": sha, "ref": ref, "label": f"nguyenquocduyloc:{ref}", "repo": {"full_name": repo}}
 
 
 def pull_request(**over) -> dict:
@@ -317,7 +317,7 @@ def test_a_reviewed_pr_merges(tmp_path):
     assert message == "chore: example\n\nDelegated-under: ADR-0017", message
     assert not message.startswith("Merge pull request"), "GitHub would duplicate the title line"
     title_line = next(a for a in call if a.startswith("commit_title=")).split("=", 1)[1]
-    assert title_line == "Merge pull request #7 from The-Urcydo/chore/example"
+    assert title_line == "Merge pull request #7 from nguyenquocduyloc/chore/example"
     assert f"repos/{REPO}/commits/{HEAD}/status?per_page=100" in result.urls
     assert f"repos/{REPO}/commits/{MERGE}/check-runs" in result.urls
     assert f"repos/{REPO}/git/ref/heads/{BRANCH}" in result.urls
