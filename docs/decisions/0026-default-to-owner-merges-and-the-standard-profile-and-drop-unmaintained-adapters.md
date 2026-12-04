@@ -39,6 +39,8 @@ the Copier question, and opts into `agent` merges with `--data merge_policy=agen
 Keep Claude Code generated files and the portable `AGENTS.md` and `.agents/skills` path used by Codex and OpenCode.
 Remove the Cursor, GitHub Copilot and Gemini CLI adapters from the template. Users who want tool-specific
 configuration can generate it from `AGENTS.md` with a dedicated compiler such as rulesync or ruler.
+Keep `.cursor/` and `.gemini/` in `agents/sensitive-paths.txt`: projects may still hold agent instructions there,
+and edits to those paths continue to require Tier 2 review.
 
 ### Relation to accepted records
 

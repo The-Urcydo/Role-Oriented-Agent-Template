@@ -12,6 +12,8 @@ CLAUDE.md
 **/CLAUDE.md
 agents/
 .claude/
+.cursor/
+.gemini/
 # CI, repository settings and the project's tooling:
 .github/
 tools/
