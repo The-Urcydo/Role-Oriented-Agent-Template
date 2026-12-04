@@ -1871,6 +1871,16 @@ class BriefTemplateTests(unittest.TestCase):
             self.assertIn("`owner`", policy, name)
             self.assertIn("owner's own grant", policy, name)
             self.assertIn("read it from the default branch as step 1 of `agents/skills/merge-work/SKILL.md` says", policy, name)
+            self.assertIn("cannot read the policy", policy, name)  # an unreadable policy fails closed: nothing is posted
+        self.assertIn("A light item cannot hold `security-review.md`", block)
+
+    def test_the_builder_template_and_the_dispatch_rule(self) -> None:
+        builder = self.read("builder-brief.md")
+        self.assertIn("record the reviewed-files manifest as \"The status\" in `agents/skills/orchestrate-work/references/review-tiers.md`", builder)
+        self.assertIn("reviewed-files manifest path if you posted a Tier 0 status", builder)
+        self.assertIn("Decide a reversible, low-cost choice inside your role", builder)
+        briefs = (ROOT / "agents" / "skills" / "orchestrate-work" / "references" / "briefs.md").read_text(encoding="utf-8")
+        self.assertIn("never from a branch under work", briefs)  # the one rule for where a dispatcher reads the templates
 
 
 class QueueTests(RepoTestCase):
