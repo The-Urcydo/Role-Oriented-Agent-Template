@@ -676,6 +676,7 @@ def test_retired_adapter_files_are_preserved_in_a_generated_project(tmp_path):
         "test_removed_adapter_targets_are_rejected_without_touching_generated_files",
         "test_retired_adapter_files_survive_after_old_target_entries_are_removed",
         "test_custom_retired_adapter_paths_survive_sync",
+        "test_sync_never_deletes_a_manifest_path_outside_the_repository",
         "test_files_under_dot_cursor_are_not_checked_as_documentation",
     ):
         result = py(project, "-m", "unittest", f"tools.tests.test_tools.AdapterTests.{test}", "-q")

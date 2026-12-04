@@ -2584,6 +2584,37 @@ class AdapterTests(RepoTestCase):
         self.assertTrue(set(retired).isdisjoint(updated["files"]))
         self.ok("sync_agents", "--check")
 
+    def test_sync_never_deletes_a_manifest_path_outside_the_repository(self) -> None:
+        outside = self.repo.parent / f"{self.repo.name}-outside"
+        (outside / "sub").mkdir(parents=True, exist_ok=True)
+        victims = {
+            self.repo / "victim.txt": ".claude/agents/../../victim.txt",
+            outside / "CLAUDE.md": f"../{outside.name}/CLAUDE.md",
+            outside / "abs" / "CLAUDE.md": str(outside / "abs" / "CLAUDE.md"),
+            outside / "sub" / "x.md": ".claude/agents/linkdir/x.md",
+        }
+        (self.repo / ".claude" / "agents" / "linkdir").symlink_to(outside / "sub", target_is_directory=True)
+        manifest_path = self.repo / "agents" / "adapters" / "manifest.json"
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        for path, rel in victims.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"keep\n")
+            data["files"][rel] = _lib.sha256_bytes(b"keep\n")
+        manifest_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+        check = self.sh("sync_agents", "--check")
+        self.assertEqual(check.returncode, 1, (check.stdout, check.stderr))
+        self.assertNotIn("Traceback", check.stdout + check.stderr)
+        for rel in victims.values():
+            self.assertIn(f"stale generated file (source removed): {rel}", check.stdout)
+
+        r = self.sh("sync_agents")
+        self.assertNotIn("Traceback", r.stdout + r.stderr)
+        for path in victims:
+            self.assertTrue(path.is_file(), path)
+        (self.repo / ".claude" / "agents" / "linkdir").unlink()
+        self.ok("sync_agents", "--check")
+
     # --- non-object targets.json: one clear line from the checker and the sync, never a traceback ---
     NON_OBJECT_TARGETS = ('[]', '"a string"', '42', 'null', '{"claude": "x"}')
 

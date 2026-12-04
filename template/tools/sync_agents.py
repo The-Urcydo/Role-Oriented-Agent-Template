@@ -50,6 +50,17 @@ def _is_claude_output(rel: str, cfg: dict) -> bool:
     )
 
 
+def _inside_root(root: Path, rel: str) -> bool:
+    """A manifest path is a plain relative path that resolves inside the repository (no `..`, no symlink out)."""
+    if not rel or "\\" in rel or rel.startswith("/") or ".." in rel.split("/"):
+        return False
+    try:
+        (root / rel).resolve().relative_to(root.resolve())
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def _agents_md_dirs(root: Path) -> list[Path]:
     found = []
     for dirpath, dirnames, filenames in os.walk(root):
@@ -255,15 +266,23 @@ def sync(root: Path) -> list[str]:
         p.write_bytes(data)
         log.append(f"wrote {rel}")
     for rel in sorted(set(prev) - set(want)):
-        if not _is_claude_output(rel, claude_cfg):
+        if not _is_claude_output(rel, claude_cfg) or not _inside_root(root, rel):
             continue
         p = root / rel
         if p.exists():
             p.unlink()
             log.append(f"removed {rel}")
             parent = p.parent
-            while parent != root and parent.exists() and not any(parent.iterdir()):
-                parent.rmdir()
+            while parent != root:
+                parent_rel = parent.relative_to(root).as_posix()
+                if not _inside_root(root, parent_rel) or parent.is_symlink():
+                    break
+                try:
+                    if not parent.exists() or not parent.is_dir() or any(parent.iterdir()):
+                        break
+                    parent.rmdir()
+                except OSError:
+                    break
                 parent = parent.parent
     if want or (root / MANIFEST).exists():
         mp = root / MANIFEST
