@@ -1159,7 +1159,8 @@ def test_the_merge_skills_stay_policy_neutral_text_for_both_policies(full, full_
     for needle in ("`AGENTS.md` rule 8", "`agent`", "`owner`", "agent-review", "never by you",
                    "A pull request from a fork is never eligible", "(required at Tier 1 and 2)", "pinned to the head"):
         assert needle in skill, needle
-    assert "metadata:\n  invocation: user\n  requires: work-tracker\n" in skill
+    # not user-invoked: an orchestrator subagent must be able to start it, and its own steps are the gate
+    assert "metadata:\n  requires: work-tracker\n" in skill and "invocation" not in skill.split("\n---\n", 1)[0]
 
 
 def test_the_two_policies_differ_only_in_the_files_that_carry_the_policy(full_owner, tmp_path):

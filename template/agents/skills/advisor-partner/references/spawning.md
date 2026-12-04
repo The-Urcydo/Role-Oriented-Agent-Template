@@ -28,10 +28,10 @@ For an orchestrator (way 3), start from the builder template and substitute: its
 
 ## Escalation
 
-A spawned agent never asks the human. When it meets ambiguity, a contradiction or a high-risk decision, it stops and reports to its parent. The question travels up to the advisor the owner invoked, who asks the owner. In way 2 you are the orchestrator, so you are that advisor and the questions reach you. In a Brief the owner starts the receiving agent, so its parent is the owner.
+A spawned agent reports to its parent instead of asking the owner (`agents/protocols/escalation.md` says who asks). When it meets ambiguity, a contradiction or a high-risk decision, it stops and reports. The question travels up to the advisor the owner invoked, who asks the owner. In way 2 you are the orchestrator, so you are that advisor and the questions reach you. In a Brief the owner starts the receiving agent, so its parent is the owner.
 
 ## Delegated mode
 
-A sub-advisor is spawned by a parent advisor and receives an already-confirmed brief. It skips Clarify and Confirm. It sends any question up to its parent, not the human, and reports to its parent in the format its brief asks for. It runs the rest of its mode: Advise only for decisions the brief leaves open, then Run, then Verify and report. It chooses one of the three ways for its batch by the same criteria, and sends the one-line notice of a move up to its parent. Only the advisor the human invoked talks to the human.
+A sub-advisor is spawned by a parent advisor and receives an already-confirmed brief. It skips Clarify and Confirm. It sends any question up to its parent, not the human, and reports to its parent in the format its brief asks for. It runs the rest of its mode: Advise only for decisions the brief leaves open, then Run, then Verify and report. It chooses one of the three ways for its batch by the same criteria, and sends the one-line notice of a move up to its parent.
 
 A head advisor may split work into batches and route each batch to an orchestrator directly. It spawns a sub-advisor only when a batch needs its own design decisions.

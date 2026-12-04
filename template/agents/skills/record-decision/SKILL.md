@@ -16,7 +16,7 @@ Use this when a choice has real alternatives and a future reader will need the r
    - **Outcome:** the chosen option and the reason.
    - **Consequences:** what gets better, what gets worse, what stays neutral.
    - **Confirmation:** how the decision will be checked.
-5. Set the status. A significant, costly or irreversible decision starts as `proposed`, and only the human moves it to `accepted`: ask through the repository's escalation route, not in chat. A decision the human already made, or a small reversible one inside your remit, may start as `accepted`.
+5. Set the status. A significant, costly or irreversible decision starts as `proposed`, and only the human moves it to `accepted`: ask as `agents/protocols/escalation.md` says ("Who asks the human"). A decision the human already made, or a small reversible one inside your remit, may start as `accepted`.
 6. Put a one-sentence summary in the front matter and link the affected docs and code.
 7. Run the repository's check and confirm the file name, number, status and date are valid.
 

@@ -2427,10 +2427,15 @@ class AdapterTests(RepoTestCase):
         actual = {role: self.preloaded(role) for role in roles}
         self.assertEqual(actual, expected)
         all_preloaded = {s for names in actual.values() for s in names}
+        # merge-work is not user-invoked: the orchestrator, often a subagent, must be able to start it (its own
+        # steps are the gate). It is listed by the advisor and the orchestrator, so it is not preloaded either.
         merge_meta = _lib.read_skill_fm(self.repo / "agents" / "skills" / "merge-work" / "SKILL.md").get("metadata")
         self.assertIsInstance(merge_meta, dict)
-        self.assertEqual(merge_meta.get("invocation"), "user")
-        self.assertNotIn("merge-work", all_preloaded, "merge-work is metadata.invocation: user")
+        self.assertNotIn("invocation", merge_meta)
+        self.assertGreater(len(listings["merge-work"]), 1, listings["merge-work"])
+        self.assertNotIn("merge-work", all_preloaded, "merge-work is listed by several roles")
+        generated = (self.repo / ".claude" / "skills" / "merge-work" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("disable-model-invocation", generated)
         for skill, owners in listings.items():
             if len(owners) > 1:
                 self.assertNotIn(skill, all_preloaded, f"{skill} is listed by several roles: {owners}")
