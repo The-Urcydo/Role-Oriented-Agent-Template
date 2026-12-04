@@ -45,6 +45,7 @@ def test_the_charter_owns_the_reviewers_write_limit_and_the_brief_points_to_it()
 def test_every_finish_route_points_to_one_landing_procedure():
     routes = [
         "template/agents/roles/builder/ROLE.md", "template/agents/roles/reviewer/ROLE.md",
+        "template/agents/skills/review-work/SKILL.md",
         ORCHESTRATE + "SKILL.md", ORCHESTRATE + "references/briefs.md",
         ORCHESTRATE + "assets/builder-brief.md", ORCHESTRATE + "assets/reviewer-brief.md",
     ]

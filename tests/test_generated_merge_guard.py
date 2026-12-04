@@ -1266,7 +1266,7 @@ def test_the_bootstrap_and_the_recipe_use_the_fetched_commit(agent_project, tmp_
     assert 'BOOT_SHA="$base" bash "$boot/block.sh"' in _block(github, BOOTSTRAP_MARK)
 
 
-def test_the_reviewer_records_the_manifest_at_review_time(agent_project):
+def test_the_reviewer_records_the_manifest_on_the_landed_head(agent_project):
     tiers = (agent_project / "agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
     assert "the reviewer also records the reviewed-files manifest with the command below" in tiers
     assert "It reads `git diff --name-only -z`, so quotes, backslashes and tabs in a name stay literal." in tiers
@@ -1279,8 +1279,10 @@ def test_the_reviewer_records_the_manifest_at_review_time(agent_project):
     assert "if they differ or the read fails, it reviews the difference first or does not post" in tiers
     assert "nobody makes it at merge time" in tiers
     review = (agent_project / "agents/skills/review-work/SKILL.md").read_text(encoding="utf-8")
-    assert ("also record the reviewed-files manifest from the diff you reviewed with the command in "
-            "`orchestrate-work`'s `references/review-tiers.md` (never from the live file list)") in review
+    assert ('The landing procedure ("Land the record, then post the status") in '
+            "`orchestrate-work`'s `references/review-tiers.md` then records the reviewed-files manifest on the landed head, "
+            "reconciles it with the live list and posts `agent-review` where the policy allows; do neither here.") in review
+    assert "do neither here" in review
 
 
 def test_the_docs_separate_the_local_floor_from_the_enforced_one(agent_project):
