@@ -7,6 +7,8 @@ that project, so nothing touches your real files.
 from __future__ import annotations
 
 import atexit
+import contextlib
+import io
 import json
 import os
 import re
@@ -17,6 +19,7 @@ import tempfile
 import unittest
 from datetime import timedelta
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 # In a generated project this file is copied to tools/tests/; in this repo it lives in tool-tests/.
@@ -2615,14 +2618,26 @@ class AdapterTests(RepoTestCase):
         (self.repo / ".claude" / "agents" / "linkdir").unlink()
         self.ok("sync_agents", "--check")
 
+    def adapter_main(self, tool: str, *args: str) -> subprocess.CompletedProcess:
+        """Run the real entry points without a Python startup per adversarial matrix cell."""
+        import check
+        import sync_agents
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {"REPO_ROOT": str(self.repo)}), \
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = (check if tool == "check" else sync_agents).main(list(args))
+        return subprocess.CompletedProcess([tool, *args], code, stdout.getvalue(), stderr.getvalue())
+
     def assert_claude_directory_rejected(self, key: str, value: object, outside: Path) -> None:
         self.set_claude(**{key: value})
         before = {p.relative_to(outside).as_posix(): p.read_bytes() for p in outside.rglob("*") if p.is_file()}
         manifest = self.repo / "agents" / "adapters" / "manifest.json"
         manifest_before = manifest.read_bytes()
+        # Keep subprocess exit/output coverage for each field and all three CLI forms.
+        invoke = self.sh if value == "../outside" else self.adapter_main
         for tool, args in (("sync_agents", ()), ("sync_agents", ("--check",)), ("check", ("--strict",))):
             with self.subTest(key=key, value=value, tool=tool, args=args):
-                result = self.sh(tool, *args)
+                result = invoke(tool, *args)
                 out = result.stdout + result.stderr
                 after = {p.relative_to(outside).as_posix(): p.read_bytes()
                          for p in outside.rglob("*") if p.is_file()}
@@ -2729,14 +2744,16 @@ class AdapterTests(RepoTestCase):
                 manifest.write_text(json.dumps(data), encoding="utf-8")
                 for tool, args in (("sync_agents", ("--check",)), ("check", ("--strict",))):
                     with self.subTest(tool=tool):
-                        result = self.sh(tool, *args)
+                        result = self.adapter_main(tool, *args)
                         self.assertNotIn("Traceback", result.stdout + result.stderr)
                         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                         self.assertIn("manifest", result.stdout)
-                self.ok("sync_agents")
+                result = self.adapter_main("sync_agents")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(keep.read_bytes(), b"keep\n")
                 self.assertIsInstance(json.loads(manifest.read_text(encoding="utf-8"))["files"], dict)
-                self.ok("sync_agents", "--check")
+                result = self.adapter_main("sync_agents", "--check")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_in_repository_directory_symlinks_still_sync(self) -> None:
         for name in ("agents", "skills"):
@@ -2776,7 +2793,7 @@ class AdapterTests(RepoTestCase):
                 self.set_claude(**{"agents_dir": ".claude/agents", "skills_dir": ".claude/skills", key: value})
                 for tool, args in (("sync_agents", ()), ("sync_agents", ("--check",)), ("check", ("--strict",))):
                     with self.subTest(key=key, value=value, tool=tool, args=args):
-                        result = self.sh(tool, *args)
+                        result = self.adapter_main(tool, *args)
                         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                         self.assertNotIn("Traceback", result.stdout + result.stderr)
 
@@ -2789,7 +2806,7 @@ class AdapterTests(RepoTestCase):
                     for tool, args in (("sync_agents", ()), ("sync_agents", ("--check",)), ("check", ("--strict",))):
                         with self.subTest(filename=filename, raw=raw[:10], tool=tool, args=args):
                             path.write_bytes(raw)
-                            result = self.sh(tool, *args)
+                            result = self.adapter_main(tool, *args)
                             repairs_manifest = filename == "manifest.json" and tool == "sync_agents" and not args and raw != b"\xff"
                             self.assertEqual(result.returncode, 0 if repairs_manifest else 1, result.stdout + result.stderr)
                             self.assertNotIn("Traceback", result.stdout + result.stderr)
@@ -2803,7 +2820,7 @@ class AdapterTests(RepoTestCase):
                 try:
                     for tool, args in (("sync_agents", ()), ("sync_agents", ("--check",)), ("check", ("--strict",))):
                         with self.subTest(filename=filename, directory=True, tool=tool, args=args):
-                            result = self.sh(tool, *args)
+                            result = self.adapter_main(tool, *args)
                             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                             self.assertNotIn("Traceback", result.stdout + result.stderr)
                 finally:
