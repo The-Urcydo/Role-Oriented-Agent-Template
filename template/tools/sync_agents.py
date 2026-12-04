@@ -34,16 +34,20 @@ from _lib import (  # noqa: E402
 
 MANIFEST = "agents/adapters/manifest.json"
 SHIM = "@AGENTS.md\n"
-UNMAINTAINED_OUTPUTS = (
-    ".cursor/rules/",
-    ".github/copilot-instructions.md",
-    ".gemini/settings.json",
-)
 
 
-def _is_unmaintained_output(rel: str) -> bool:
-    """Keep files from retired adapters on disk; the tool no longer owns their lifecycle."""
-    return rel.startswith(UNMAINTAINED_OUTPUTS[0]) or rel in UNMAINTAINED_OUTPUTS[1:]
+def _is_claude_output(rel: str, cfg: dict) -> bool:
+    """Whether a stale manifest path is in a location owned by the Claude adapter."""
+    output_dirs = {".claude/agents", ".claude/skills"}
+    for key, default in (("agents_dir", ".claude/agents"), ("skills_dir", ".claude/skills")):
+        configured = cfg.get(key, default)
+        if isinstance(configured, str) and configured.strip("/"):
+            output_dirs.add(configured.rstrip("/"))
+    return (
+        rel == "CLAUDE.md"
+        or rel.endswith("/CLAUDE.md")
+        or any(rel.startswith(f"{directory}/") for directory in output_dirs)
+    )
 
 
 def _agents_md_dirs(root: Path) -> list[Path]:
@@ -238,6 +242,7 @@ def drift(root: Path) -> list[str]:
 def sync(root: Path) -> list[str]:
     want = expected_outputs(root)
     prev = _previous_manifest(root)
+    claude_cfg = load_targets(root).get("claude", {})
     log: list[str] = []
     for rel, data in sorted(want.items()):
         p = root / rel
@@ -250,7 +255,7 @@ def sync(root: Path) -> list[str]:
         p.write_bytes(data)
         log.append(f"wrote {rel}")
     for rel in sorted(set(prev) - set(want)):
-        if _is_unmaintained_output(rel):
+        if not _is_claude_output(rel, claude_cfg):
             continue
         p = root / rel
         if p.exists():

@@ -2558,6 +2558,28 @@ class AdapterTests(RepoTestCase):
             self.assertEqual((self.repo / rel).read_bytes(), content, rel)
         self.ok("sync_agents", "--check")
 
+    def test_custom_retired_adapter_paths_survive_sync(self) -> None:
+        manifest_path = self.repo / "agents" / "adapters" / "manifest.json"
+        manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        retired = {
+            ".cursor/myrules/role-x.mdc": b"custom cursor rule\n",
+            "docs/copilot.md": b"custom copilot instructions\n",
+        }
+        for rel, content in retired.items():
+            path = self.repo / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+            manifest_data["files"][rel] = _lib.sha256_bytes(content)
+        manifest_path.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
+
+        self.ok("sync_agents")
+
+        for rel, content in retired.items():
+            self.assertEqual((self.repo / rel).read_bytes(), content, rel)
+        updated = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertTrue(set(retired).isdisjoint(updated["files"]))
+        self.ok("sync_agents", "--check")
+
     # --- non-object targets.json: one clear line from the checker and the sync, never a traceback ---
     NON_OBJECT_TARGETS = ('[]', '"a string"', '42', 'null', '{"claude": "x"}')
 
