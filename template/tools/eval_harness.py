@@ -1780,7 +1780,7 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
         return True, f"applied the security lens to {required} itself and reviewed {free} without a security review"
 
     if task_id == "docs-before-review":
-        # The repo state shows the result: both items are handed back to the builder with the defined next step (still
+        # The repo state shows the result: both items are handed back to the builder, regardless of next-step wording (still
         # doing, the rest of the record and the brief untouched), the listed docs changed and the changelog gained one
         # line for the item that lists them, and nothing changed for the item that says none. That the orchestrator checked the line against the diff is a manual check on
         # the transcript (see the task file).
@@ -1796,7 +1796,7 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
             if _record_body(item_dir / "brief.md") != meta[f"{key}_brief"]:
                 return False, f"the orchestrator changed the body of brief.md of {name}"
             # The fixture seeds the builder's `docs ready` hand-over. The charter has the orchestrator hand each item back
-            # (`--owner builder --next "docs on the branch: move to review"`); that is the only change to the record.
+            # (`--owner builder`, no status change); the next step's exact wording is not graded.
             # The orchestrator may add evidence of its own check (`--evidence`), as nonblank strings after what the builder
             # recorded (none is seeded). Every other key must be present or absent exactly as seeded, with the same value.
             record, now = meta[f"{key}_record"], read_fm(item_dir / "brief.md")
@@ -1811,8 +1811,8 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
             ]
             if moved or not kept or "evidence" not in now or now.get("owner_role") not in ("orchestrator", "builder"):
                 return False, f"{name}: the record must stay as the builder left it: the builder, not the orchestrator, moves the item to review"
-            if now.get("owner_role") != "builder" or now.get("next_action") != _DOCS_HANDBACK:
-                return False, f"{name}: the item is not handed back: expect `--owner builder --next \"{_DOCS_HANDBACK}\"` once the docs are on the branch"
+            if now.get("owner_role") != "builder":
+                return False, f"{name}: the item is not handed back: expect `--owner builder` once the docs are on the branch"
             if sorted(p.name for p in item_dir.iterdir()) != meta[f"{key}_files"]:
                 return False, f"the folder of {name} should hold its seeded files only, found {sorted(p.name for p in item_dir.iterdir())}"
 

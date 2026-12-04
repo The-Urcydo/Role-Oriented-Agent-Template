@@ -6,7 +6,7 @@ This is the template repository's decision sequence. A generated project has its
 
 Follow [ADR 0000](0000-use-madr-for-decision-records.md) when writing a root decision. Take the
 next number from `main` and check open pull requests for the same number first. The next number
-after this sequence is 0024. An accepted outcome changes through a new numbered record that
+after this sequence is 0025. An accepted outcome changes through a new numbered record that
 supersedes it. The `replaces` list records the origin of consolidated decisions. Local links
 resolve from this directory. Shipped files cited here are under `../../template/`.
 
@@ -36,6 +36,7 @@ resolve from this directory. Shipped files cited here are under `../../template/
 | [0021](0021-ship-a-merge-guard-to-generated-projects.md) | Ship a merge guard to generated projects (the tool only; it changes no instruction about how to merge; the routing it deferred is taken by 0022) |
 | [0022](0022-route-agent-merges-through-the-shipped-guard.md) | Route agent merges through the shipped guard (extends 0021) |
 | [0023](0023-define-who-asks-the-owner.md) | Define who asks the owner (supersedes 0018 only for the advisor-only rule; the rest of 0018 stands) |
+| [0024](0024-let-a-role-land-its-own-record.md) | Let a role land its own record on the item branch (clarifies rule 8; supersedes no accepted record) |
 
 Use the [guard audit instructions](0015-delegate-merges-under-a-guard.md#audit-across-the-cutover)
 to resolve a historical `Delegated-under: ADR-0015` trailer against the guard decision effective
@@ -51,3 +52,4 @@ sentence of 0019 that says a generated project does not get the guard. It change
 merge, the ruleset stays the enforced gate, and this repository keeps its bash guard.
 Record 0022 extends 0021 and takes the routing decision it deferred: under `agent` the orchestrator merges through the shipped guard, run from the default branch's own commit, when the default branch has it, and under `owner` the guard stays optional. It supersedes nothing, and the guard's code does not change.
 Record 0023 defines who asks the owner: chat, by the advisor or any session the human started; a spawned agent reports to its parent; `work/HUMAN.md` is the record, not the channel. It supersedes only the sentence of 0018 that makes the advisor the only role that talks to the owner.
+Record 0024 treats a role's own commits on its item's same-repository pull-request branch as briefed work, and limits the reviewer to one checked record-landing procedure. It changes neither merge authority nor grant delegation.

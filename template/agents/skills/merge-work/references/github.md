@@ -151,7 +151,7 @@ If it stops on the comparison, `origin` is another repository, an unsynchronized
 Right before step 8, read the live pull request and the head's checks and statuses with the commands above. Merge only if all of this holds:
 
 - the PR is open, not a draft, its base is the default branch, `fork` is `false` and `mergeable_state` is `clean`;
-- `head` is the commit the reviewer reviewed, and the changed files are the ones it saw, the item's record files (`work/items/<id>/`) included: a record commit pushed after the review makes the status stale and can add `review.md` to the list;
+- `head` is the landed head the reviewer cleared, and the changed files match its reviewed-files manifest, recorded after landing and including the item's record files (`work/items/<id>/`, or a light item's single file): any later push makes the status stale;
 - every check run is completed with `success`, `neutral` or `skipped`;
 - the newest `agent-review` status on that head is `success`, its description names a tier (`tier=<n>`) and a reviewer, and the tier is not below the floor the merge-policy check prints with `HEAD_SHA` set to the reviewed head: the default branch's own `tools/review_tier.py` and sensitive list, run in a private checkout of `<base sha>` on `<base sha>...<head sha>`. Never use your checkout's copies (an older item branch carries an older list) or `origin/main` (the default branch may have another name, and a stale tracking ref gives the floor of another diff).
 
@@ -169,7 +169,7 @@ With the `github` module the project has `tools/merge_guarded.py`. It checks the
 
 The default branch decides whether the project has the guard, never the item branch: a pull request that adds, edits or removes it does not change how it is merged. Run the guard only through the recipe below, run by the bootstrap above (`bash <file> merge`), which takes it from the verified default-branch commit, never from the item branch's copy of this file. Set `PR`, `HEAD_SHA` and `REVIEWED_FILES` as the recipe says first.
 
-The recipe checks again that the fetched `origin/<default>` is the default-branch head that GitHub reports for the target repository (a synchronized fork passes, because commits are compared), makes a fresh private folder, checks out that commit there, copies in the reviewer's manifest, runs the guard with `python3 -I -B` (no `PYTHONPATH`, user site or current folder; no bytecode writes), removes the folder and exits with the guard's own exit code. The Python installation and its system site are trusted prerequisites. The target repository is the one `gh repo view` names: if your clone has a fork as a remote, set it first with `gh repo set-default <owner>/<repo>`; pointed at a fork, the recipe reads, checks and merges in that fork only. Set `PR`, `HEAD_SHA` (the head the reviewer reviewed) and `REVIEWED_FILES`, the manifest the reviewer recorded at review time (`orchestrate-work`'s `references/review-tiers.md`); never generate it at merge time. Under `owner`, after the grant, also set `OWNER_GRANTED=1`. The bootstrap above runs it (`merge`):
+The recipe checks again that the fetched `origin/<default>` is the default-branch head that GitHub reports for the target repository (a synchronized fork passes, because commits are compared), makes a fresh private folder, checks out that commit there, copies in the reviewer's manifest, runs the guard with `python3 -I -B` (no `PYTHONPATH`, user site or current folder; no bytecode writes), removes the folder and exits with the guard's own exit code. The Python installation and its system site are trusted prerequisites. The target repository is the one `gh repo view` names: if your clone has a fork as a remote, set it first with `gh repo set-default <owner>/<repo>`; pointed at a fork, the recipe reads, checks and merges in that fork only. Set `PR`, `HEAD_SHA` (the landed head the reviewer cleared) and `REVIEWED_FILES`, the manifest the reviewer recorded after landing (`orchestrate-work`'s `references/review-tiers.md`); never generate it at merge time. Under `owner`, after the grant, also set `OWNER_GRANTED=1`. The bootstrap above runs it (`merge`):
 
 ```bash
 # merge-guard recipe: set PR, HEAD_SHA, REVIEWED_FILES (and OWNER_GRANTED=1 under owner, after the grant).
@@ -178,8 +178,8 @@ set -euo pipefail
 trap 'echo "ERROR: a setup step failed" >&2; exit 1' ERR
 die() { echo "ERROR: $*" >&2; exit 1; }
 [ -n "${PR:-}" ] || die "set PR to the pull request number"
-[ -n "${HEAD_SHA:-}" ] || die "set HEAD_SHA to the reviewed head sha"
-[ -n "${REVIEWED_FILES:-}" ] || die "set REVIEWED_FILES to the manifest the reviewer recorded at review time"
+[ -n "${HEAD_SHA:-}" ] || die "set HEAD_SHA to the landed head sha"
+[ -n "${REVIEWED_FILES:-}" ] || die "set REVIEWED_FILES to the manifest the reviewer recorded after landing"
 [ -f "$REVIEWED_FILES" ] || die "the reviewed-files manifest $REVIEWED_FILES does not exist"
 [ -n "${BOOT_SHA:-}" ] || die "run the recipe through the bootstrap above (bash <file> merge; BOOT_SHA is unset)"
 case "${OWNER_GRANTED:-}" in

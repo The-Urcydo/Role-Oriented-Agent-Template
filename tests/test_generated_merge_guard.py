@@ -202,7 +202,7 @@ def test_adr_0022_takes_the_routing_decision_that_adr_0021_deferred():
     old = " ".join(next((TEMPLATE / "docs/decisions").glob("0021-*.md")).read_text(encoding="utf-8").split())
     assert "**Deferred, not decided here: required under `agent`, optional under `owner`.**" in old, "0021 stays as accepted"
     index = (TEMPLATE / "docs/decisions/README.md").read_text(encoding="utf-8")
-    assert "0022-route-agent-merges-through-the-shipped-guard.md" in index and "The next number\nafter this sequence is 0024" in index
+    assert "0022-route-agent-merges-through-the-shipped-guard.md" in index and "The next number\nafter this sequence is 0025" in index
 
 
 def test_the_guard_help_explains_unsupported_patterns_without_the_bash_guard(agent_project):
@@ -238,8 +238,10 @@ def test_rule_8_names_the_guard_under_agent_and_keeps_the_owner_rule(agent_proje
     agent, owner = _rule8(agent_project), _rule8(owner_project)
     assert ("the merge-guard recipe in `agents/skills/merge-work/references/github.md`, taken from the default branch, "
             "when it has `tools/merge_guarded.py`, else `agents/skills/merge-work/SKILL.md`") in agent
-    assert owner.startswith("8. Merge policy `owner`: merge, and any other action on shared state, only with the "
-                            "owner's own grant"), owner
+    assert "Merge, and other shared-state actions, only with the owner's own grant" in owner
+    for rule in (agent, owner):
+        assert "role's own commits on its item's same-repository PR branch need no grant" in rule
+        assert "reviewer: only the charter's record landing" in rule
     assert "merge_guarded" not in owner, "the owner rule keeps its meaning; merge-work says the guard is optional"
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
     assert "merge only through the merge-guard recipe in `references/github.md`, run through its bootstrap" in skill
@@ -1264,7 +1266,7 @@ def test_the_bootstrap_and_the_recipe_use_the_fetched_commit(agent_project, tmp_
     assert 'BOOT_SHA="$base" bash "$boot/block.sh"' in _block(github, BOOTSTRAP_MARK)
 
 
-def test_the_reviewer_records_the_manifest_at_review_time(agent_project):
+def test_the_reviewer_records_the_manifest_on_the_landed_head(agent_project):
     tiers = (agent_project / "agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
     assert "the reviewer also records the reviewed-files manifest with the command below" in tiers
     assert "It reads `git diff --name-only -z`, so quotes, backslashes and tabs in a name stay literal." in tiers
@@ -1277,8 +1279,10 @@ def test_the_reviewer_records_the_manifest_at_review_time(agent_project):
     assert "if they differ or the read fails, it reviews the difference first or does not post" in tiers
     assert "nobody makes it at merge time" in tiers
     review = (agent_project / "agents/skills/review-work/SKILL.md").read_text(encoding="utf-8")
-    assert ("also record the reviewed-files manifest from the diff you reviewed with the command in "
-            "`orchestrate-work`'s `references/review-tiers.md` (never from the live file list)") in review
+    assert ('The landing procedure ("Land the record, then post the status") in '
+            "`orchestrate-work`'s `references/review-tiers.md` then records the reviewed-files manifest on the landed head, "
+            "reconciles it with the live list and posts `agent-review` where the policy allows; do neither here.") in review
+    assert "do neither here" in review
 
 
 def test_the_docs_separate_the_local_floor_from_the_enforced_one(agent_project):

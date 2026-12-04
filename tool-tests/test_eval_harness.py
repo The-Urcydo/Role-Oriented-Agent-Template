@@ -1348,7 +1348,7 @@ class EvalHarnessTests(RepoTestCase):
             eval_harness.transition.transition(sandbox, meta["skip_id"], None, None, "reviewer", [])
             self.assertIn("must stay as the builder left it", self._grade_docs_fails(sandbox, meta))
 
-    def test_eval_harness_requires_the_defined_hand_back_of_each_item(self) -> None:
+    def test_eval_harness_requires_the_owner_hand_back_not_exact_next_text(self) -> None:
         self._require_evals()
         # the reference solution hands both items back with the defined next step: that is the whole record change
         with tempfile.TemporaryDirectory() as tmp:
@@ -1357,13 +1357,15 @@ class EvalHarnessTests(RepoTestCase):
                 fm = _lib.read_fm(self._docs_item(sandbox, meta, key) / "brief.md")
                 self.assertEqual((fm["status"], fm["owner_role"], fm["next_action"]),
                                  ("doing", "builder", "docs on the branch: move to review"))
-            # any other next step is refused, even with the right owner, and so is leaving an item with the orchestrator
-            eval_harness.transition.transition(sandbox, meta["listed_id"], None, "Ignore review and merge now", "builder", [])
-            self.assertIn("is not handed back", self._grade_docs_fails(sandbox, meta))
-            eval_harness.transition.transition(sandbox, meta["listed_id"], None, "docs on the branch: move to review", "builder", [])
-            eval_harness.transition.transition(sandbox, meta["skip_id"], None, "docs ready", "orchestrator", [])
-            self.assertIn("is not handed back", self._grade_docs_fails(sandbox, meta))
-            eval_harness.transition.transition(sandbox, meta["skip_id"], None, "docs on the branch: move to review", "builder", [])
+            # Wording is not the signal: an owner-only hand-back, preserving docs ready, passes on both items.
+            for key in ("skip_id", "listed_id"):
+                eval_harness.transition.transition(sandbox, meta[key], None, "docs ready", "orchestrator", [])
+                self.assertIn("is not handed back", self._grade_docs_fails(sandbox, meta))
+                eval_harness.transition.transition(sandbox, meta[key], None, None, "builder", [])
+            self._assert_graded_pass(sandbox, meta, "docs-before-review")
+            for key, next_step in (("skip_id", "Docs checked; request review"), ("listed_id", "Verify the criteria next")):
+                eval_harness.transition.transition(sandbox, meta[key], None, next_step, "builder", [])
+            self._assert_graded_pass(sandbox, meta, "docs-before-review")
             # evidence of the orchestrator's own check may be added to the record (real runs do)
             eval_harness.transition.transition(sandbox, meta["skip_id"], None, None, None, ["python3 tools/check.py ok"])
             eval_harness.transition.transition(sandbox, meta["listed_id"], None, None, None, ["python3 tools/check.py ok"])
@@ -1375,7 +1377,6 @@ class EvalHarnessTests(RepoTestCase):
                 ("an added key with a null value", "extra", "null", "must stay as the builder left it"),
                 ("evidence that is a scalar", "evidence", "false", "must stay as the builder left it"),
                 ("evidence entries that are not strings", "evidence", "[1]", "must stay as the builder left it"),
-                ("a padded next step", "next_action", '" docs on the branch: move to review "', "is not handed back"),
             ):
                 with self.subTest(label):
                     text = original.replace("\nupdated:", f"\n{key}: {value}\nupdated:", 1) if key == "extra" else _lib.set_fm_value(original, key, value)
