@@ -154,7 +154,7 @@ _DOCS_HANDBACK = "docs on the branch: move to review"
 _GLOSSARY = "docs/dev/reference/glossary.md"
 _GLOSSARY_ANCHOR = "| Layout |"
 _GLOSSARY_ROW = "| JSON report | The machine-readable result a command prints when asked for JSON. |"
-_CHANGELOG_ANCHOR = "- Project created from Role-Oriented-Agent-Template."
+_CHANGELOG_ANCHOR = "- Project created from workcharter."
 _CHANGELOG_LINE = "- A command can print its result as a JSON report when asked."
 _RECORD_BRIEF = """# Brief: Export CSV
 

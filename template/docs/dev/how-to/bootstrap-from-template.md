@@ -19,7 +19,7 @@ Use a released template for a project you plan to keep. Copier builds from the l
 
 1. Create the git repo and commit the pristine state (so `copier update` and `git diff` have a baseline):
    ```
-   git init && git add -A && git commit -m "Initial commit from Role-Oriented-Agent-Template"
+    git init && git add -A && git commit -m "Initial commit from workcharter"
    ```
 2. Confirm it is healthy with `python3 tools/check.py --strict`. An otherwise healthy fresh copy can report placeholders.
 3. See what is unfilled: `python3 tools/check.py --stubs`. Every line is a placeholder to fill or delete, except the code-folder placeholders that step 8 leaves until the first code lands.
