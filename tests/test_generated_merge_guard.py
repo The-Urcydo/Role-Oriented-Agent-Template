@@ -202,7 +202,7 @@ def test_adr_0022_takes_the_routing_decision_that_adr_0021_deferred():
     old = " ".join(next((TEMPLATE / "docs/decisions").glob("0021-*.md")).read_text(encoding="utf-8").split())
     assert "**Deferred, not decided here: required under `agent`, optional under `owner`.**" in old, "0021 stays as accepted"
     index = (TEMPLATE / "docs/decisions/README.md").read_text(encoding="utf-8")
-    assert "0022-route-agent-merges-through-the-shipped-guard.md" in index and "The next number\nafter this sequence is 0023" in index
+    assert "0022-route-agent-merges-through-the-shipped-guard.md" in index and "The next number\nafter this sequence is 0024" in index
 
 
 def test_the_guard_help_explains_unsupported_patterns_without_the_bash_guard(agent_project):

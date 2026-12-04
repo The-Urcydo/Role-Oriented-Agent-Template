@@ -6,7 +6,7 @@ This is the template repository's decision sequence. A generated project has its
 
 Follow [ADR 0000](0000-use-madr-for-decision-records.md) when writing a root decision. Take the
 next number from `main` and check open pull requests for the same number first. The next number
-after this sequence is 0023. An accepted outcome changes through a new numbered record that
+after this sequence is 0024. An accepted outcome changes through a new numbered record that
 supersedes it. The `replaces` list records the origin of consolidated decisions. Local links
 resolve from this directory. Shipped files cited here are under `../../template/`.
 
@@ -30,11 +30,12 @@ resolve from this directory. Shipped files cited here are under `../../template/
 | [0015](0015-delegate-merges-under-a-guard.md) | Delegate merges to the orchestrator under a guard (superseded by 0017) |
 | [0016](0016-delegate-authority-by-grant.md) | Delegate authority by grant (superseded by 0018) |
 | [0017](0017-agent-review-replaces-owner-approval.md) | Agent review replaces owner approval for merges |
-| [0018](0018-fold-the-harness-into-four-roles.md) | Fold the harness into four roles (advisor builds-nothing and merges-nothing rule superseded by 0020; the rest stands) |
+| [0018](0018-fold-the-harness-into-four-roles.md) | Fold the harness into four roles (advisor builds-nothing and merges-nothing rule superseded by 0020; the advisor-only rule for talking to the owner superseded by 0023; the rest stands) |
 | [0019](0019-retire-the-migration-promise-and-add-a-merge-policy.md) | Retire the migration promise and add a merge policy question (the sentence that a generated project gets no merge guard superseded by 0021; the rest stands) |
 | [0020](0020-let-the-advisor-do-orchestrate-or-delegate.md) | Let the advisor do, orchestrate or delegate the work |
 | [0021](0021-ship-a-merge-guard-to-generated-projects.md) | Ship a merge guard to generated projects (the tool only; it changes no instruction about how to merge; the routing it deferred is taken by 0022) |
 | [0022](0022-route-agent-merges-through-the-shipped-guard.md) | Route agent merges through the shipped guard (extends 0021) |
+| [0023](0023-define-who-asks-the-owner.md) | Define who asks the owner (supersedes 0018 only for the advisor-only rule; the rest of 0018 stands) |
 
 Use the [guard audit instructions](0015-delegate-merges-under-a-guard.md#audit-across-the-cutover)
 to resolve a historical `Delegated-under: ADR-0015` trailer against the guard decision effective
@@ -49,3 +50,4 @@ Record 0021 ships a Python merge guard tool to generated projects with the `gith
 sentence of 0019 that says a generated project does not get the guard. It changes no instruction about how to
 merge, the ruleset stays the enforced gate, and this repository keeps its bash guard.
 Record 0022 extends 0021 and takes the routing decision it deferred: under `agent` the orchestrator merges through the shipped guard, run from the default branch's own commit, when the default branch has it, and under `owner` the guard stays optional. It supersedes nothing, and the guard's code does not change.
+Record 0023 defines who asks the owner: chat, by the advisor or any session the human started; a spawned agent reports to its parent; `work/HUMAN.md` is the record, not the channel. It supersedes only the sentence of 0018 that makes the advisor the only role that talks to the owner.
