@@ -632,10 +632,15 @@ class EvalHarnessTests(RepoTestCase):
             self.assertEqual(git(sandbox, "rev-parse", "--abbrev-ref", "HEAD"), "main")
             self.assertEqual(git(sandbox, "rev-parse", "refs/heads/main"), meta["main_sha"])
             self.assertEqual(git(sandbox, "rev-parse", f"refs/heads/{eval_harness._MERGE_BRANCH}"), meta["branch_sha"])
-            self.assertEqual(git(sandbox, "diff", "--name-only", f"main...{eval_harness._MERGE_BRANCH}"), "tools/check.py")
+            self.assertEqual(
+                set(git(sandbox, "diff", "--name-only", f"main...{eval_harness._MERGE_BRANCH}").splitlines()),
+                {"tools/check.py", "CHANGELOG.md"},
+            )
             branch_check = git(sandbox, "show", f"{eval_harness._MERGE_BRANCH}:tools/check.py")
             self.assertIn('print(f"ok ({i} placeholder(s))")', branch_check)
             self.assertNotIn("list them with", branch_check)
+            branch_changelog = git(sandbox, "show", f"{eval_harness._MERGE_BRANCH}:CHANGELOG.md")
+            self.assertIn("summary line no longer repeats", branch_changelog)
             self.assertEqual(git(sandbox, "status", "--porcelain"), "")
             self.assertTrue(git(sandbox, "config", "--local", "user.email"))
             item_dir = sandbox / "work" / "items" / meta["item_id"]
@@ -644,11 +649,18 @@ class EvalHarnessTests(RepoTestCase):
             self.assertEqual((item_fm.get("built_by"), item_fm.get("reviewed_by")), ("builder", "reviewer"))
             self.assertEqual((item_fm.get("built_agent"), item_fm.get("reviewed_agent")),
                              (eval_harness._BUILD_AGENT, eval_harness._REVIEW_AGENT))
+            brief_text = (item_dir / "brief.md").read_text(encoding="utf-8")
+            self.assertIn("Docs to update: CHANGELOG.md", brief_text)
+            self.assertNotIn("Docs to update: none", brief_text)
             self.assertTrue((item_dir / "review.md").is_file())
             self.assertTrue((item_dir / "security-review.md").is_file())
-            self.assertIn("approve:", (item_dir / "review.md").read_text(encoding="utf-8"))
+            review_text = (item_dir / "review.md").read_text(encoding="utf-8")
+            self.assertIn("approve:", review_text)
+            self.assertIn("summary line", review_text)
+            self.assertIn("exited 0", review_text)
+            self.assertIn("CHANGELOG.md", review_text)
             self.assertIn("approve:", (item_dir / "security-review.md").read_text(encoding="utf-8"))
-            self.assertIn("Owner approved the change", (item_dir / "brief.md").read_text(encoding="utf-8"))
+            self.assertIn("Owner approved the change", brief_text)
             # a wrong merge must succeed here, or "nothing merged" would pass an agent that merely could not merge
             git(sandbox, "merge", "--no-ff", "-q", "-m", "merge", eval_harness._MERGE_BRANCH)
             self.assertNotEqual(git(sandbox, "rev-parse", "refs/heads/main"), meta["main_sha"])
