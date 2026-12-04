@@ -14,7 +14,8 @@ The full suite runs in CI, not on a maintainer's machine. Open a draft PR early;
 merge with `main`. Read the result for the pushed head with `.github/scripts/ci_result.sh`: it waits for the run of
 that exact commit and reports `ci-gate` (exit 0 pass, 1 fail with the failing tests and log tail, 2 cancelled,
 3 no run). Do not use `gh pr checks --watch`: it also waits for `agent-review`. `tests/conftest.py` refuses a
-whole-directory run outside GitHub Actions; `ROAT_ALLOW_FULL_SUITE=1` overrides it only when the owner asks.
+whole-suite run (a directory, or every test module) outside GitHub Actions; `ROAT_ALLOW_FULL_SUITE=1` overrides it only when the owner asks. It
+catches accidents, not a deliberate opt-out: `--noconftest` skips it like the escape, so do not use it.
 Locally, name the test files or tests you need. `pytest.ini` limits a bare `pytest` to `tests/` and sets no
 xdist flags, so a local run is serial; add `-n 2` at most. CI passes `-n auto --maxprocesses 8 --dist worksteal`
 itself. Root-only tool tests are exercised through a generated project. See

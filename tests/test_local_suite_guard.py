@@ -34,6 +34,13 @@ def test_a_whole_directory_run_is_refused_locally(args, cwd):
     assert REFUSAL in r.stdout + r.stderr
 
 
+def test_naming_every_test_module_is_refused_locally():
+    modules = sorted(str(m.relative_to(REPO)) for m in (REPO / "tests").glob("test_*.py"))
+    r = _collect(*modules)
+    assert r.returncode == pytest.ExitCode.USAGE_ERROR, r.stdout + r.stderr
+    assert REFUSAL in r.stdout + r.stderr
+
+
 def test_named_test_files_run_locally():
     r = _collect("tests/test_repo_governance.py", "tests/test_supported_versions.py")
     assert r.returncode == 0, r.stdout + r.stderr

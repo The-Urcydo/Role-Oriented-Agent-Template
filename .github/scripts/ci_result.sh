@@ -23,6 +23,7 @@ die() { echo "ci_result: $1" >&2; exit "${2:-3}"; }
 
 [ $# -le 1 ] || die "usage: $0 [<commit>]"
 command -v gh >/dev/null || die "gh is not installed"
+command -v jq >/dev/null || die "jq is not installed"
 sha=$(git rev-parse --verify --quiet "${1:-HEAD}^{commit}") || die "not a commit: ${1:-HEAD}"
 
 if [ $# -eq 0 ]; then
@@ -37,7 +38,7 @@ run=""
 while :; do
   # The newest run of the workflow for this exact commit (a pull_request run, or a push run on main).
   run=$(gh run list --workflow "$WORKFLOW" --commit "$sha" --limit 20 \
-          --json databaseId,createdAt --jq 'sort_by(.createdAt) | last | .databaseId // empty')
+          --json databaseId,createdAt --jq 'sort_by([.createdAt, .databaseId]) | last | .databaseId // empty')
   [ -n "$run" ] && break
   [ "$(date +%s)" -lt "$deadline" ] || die "no $WORKFLOW run for $sha: is there an open pull request for the branch?"
   sleep "$poll"

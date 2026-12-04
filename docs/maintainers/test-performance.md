@@ -27,7 +27,7 @@ update test took 22.09 s within that run. Compare these tests first when a full 
   checks that Copier delivers an upstream change, preserves a local edit and keeps a cut module
   absent. Use it to isolate regressions in the update path.
 - `pytest.ini` limits collection to `tests/` and sets no xdist flags, so a local run is serial. CI runs
-  the suite with `-n auto --maxprocesses 8 --dist worksteal`. `tests/conftest.py` refuses a whole-directory
+  the suite with `-n auto --maxprocesses 8 --dist worksteal`. `tests/conftest.py` refuses a whole-suite
   run outside GitHub Actions; a timing run of the full suite needs `ROAT_ALLOW_FULL_SUITE=1` and the owner's
   go-ahead, since it loads every core.
 
