@@ -3303,10 +3303,12 @@ class ReviewTierPureTests(unittest.TestCase):
         patterns = review_tier.parse_patterns(text)
         for path in ("AGENTS.md", "CLAUDE.md", "docs/AGENTS.md", "agents/roles/builder/ROLE.md", ".claude/agents/x.md",
                      ".github/workflows/check.yml", "tools/check.py", ".copier-answers.yml", "justfile",
-                     "pyproject.toml", "apps/web/package.json", "requirements-dev.txt", "uv.lock"):
+                     "pyproject.toml", "apps/web/package.json", "requirements-dev.txt", "uv.lock",
+                     "memory/a-fact.md", "memory/MEMORY.md", "docs/decisions/0002-a-choice.md", "docs/decisions/README.md"):
             with self.subTest(path=path):
                 self.assertTrue(any(review_tier.matches(p, path) for p in patterns), path)
-        for path in ("README.md", "docs/dev/how-to/x.md", "src/app.py", "notes/package.json.md"):
+        for path in ("README.md", "docs/dev/how-to/x.md", "src/app.py", "notes/package.json.md",
+                     "docs/decisions.md", "memory.md", "notes/memory/x.md"):
             with self.subTest(path=path):
                 self.assertFalse(any(review_tier.matches(p, path) for p in patterns), path)
 
@@ -3412,6 +3414,22 @@ class ReviewTierCliTests(unittest.TestCase):
     def test_a_sensitive_path_is_tier_two(self) -> None:
         result = self.tier(self.make_repo(lambda r: (r / "AGENTS.md").write_text("rules\nmore\n", encoding="utf-8")))
         self.assertEqual((result["tier"], result["sensitive"]), (2, ["AGENTS.md"]))
+
+    def test_a_memory_fact_or_an_adr_is_tier_two_under_the_shipped_list(self) -> None:
+        """A short Markdown change would be Tier 0, but every session reads memory/ and an accepted ADR binds every agent."""
+        shipped = str(ROOT / "agents" / "sensitive-paths.txt")
+
+        def add(path):
+            def edit(r):
+                (r / path).parent.mkdir(parents=True, exist_ok=True)
+                (r / path).write_text("one\n", encoding="utf-8")
+            return edit
+        for path in ("memory/a-fact.md", "docs/decisions/0002-a-choice.md"):
+            with self.subTest(path=path):
+                result = self.tier(self.make_repo(add(path)), "--sensitive", shipped)
+                self.assertEqual((result["tier"], result["sensitive"]), (2, [path]))
+        result = self.tier(self.make_repo(add("docs/guides/a-note.md")), "--sensitive", shipped)
+        self.assertEqual(result["tier"], 0)
 
     def test_a_glob_ending_in_a_slash_covers_the_directory(self) -> None:
         def edit(r):

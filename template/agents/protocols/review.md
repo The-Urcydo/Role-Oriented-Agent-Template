@@ -18,7 +18,7 @@ Independent review is the main quality gate in a repo with no human in the loop 
 
 ## Procedure
 
-1. Read `brief.md`, then the pull request description, then the diff. Note anything the diff changes that the brief did not ask for. If the brief's Security review section says `required`, apply the security lens before any verdict ("The security lens" in `roles/reviewer/ROLE.md`, method in `review-security`).
+1. Read `brief.md`, then the pull request description, then the diff. Note anything the diff changes that the brief did not ask for. If the brief's Security review section says `required`, or the tier is 2, apply the security lens before any verdict ("The security lens" in `roles/reviewer/ROLE.md`, method in `review-security`).
 2. Run the checks yourself: `python3 tools/check.py` and the project's tests.
 3. For each acceptance criterion: verify it, and record the evidence. "Looks right" is not evidence.
 4. Check the rules: ADRs respected, ownership respected, generated files in sync, and the builder's `Docs to update:` line holds against the diff, with the docs and the changelog line it names on the branch. Missing or wrong docs are a reason for `changes requested`.

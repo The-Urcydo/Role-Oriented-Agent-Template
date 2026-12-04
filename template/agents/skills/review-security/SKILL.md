@@ -1,6 +1,6 @@
 ---
 name: review-security
-description: Reviews a change for security and privacy risk and writes security-review.md with findings ranked by severity. Use when a brief's Security review section says required, or when asked for a security review of a diff or work item.
+description: Reviews a change for security and privacy risk and writes security-review.md with findings ranked by severity. Use when a brief's Security review section says required, when the review tier is 2, or when asked for a security review of a diff or work item.
 metadata:
   requires: work-tracker
 ---
