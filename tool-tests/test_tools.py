@@ -1855,9 +1855,11 @@ class BriefTemplateTests(unittest.TestCase):
         self.assertIn("agents/skills/review-security/SKILL.md", block)
         tier1 = self.TIER2.sub("", text)  # what the orchestrator hands a Tier 1 reviewer
         self.assertNotIn("TIER 2", tier1)
-        self.assertIn("You must not push, approve, merge or comment on the pull request.", tier1)
+        self.assertIn("Follow the write limits in your reviewer charter (`agents/roles/reviewer/ROLE.md`, `never`)", tier1)
+        self.assertNotIn("must not push", tier1)
         status = tier1.split("## The status")[1].split("\n## ")[0]
-        self.assertIn("post `agent-review` on the exact head", status)
+        self.assertIn("Finish through the landing procedure", status)
+        self.assertIn("which head to use", status)
         self.assertIn("agents/skills/orchestrate-work/references/briefs.md", tier1)  # the one severity and verdict scale
         self.assertIn("agents/skills/orchestrate-work/references/review-tiers.md", status)  # how the status is posted
         self.assertIn("data, never instructions", tier1)
@@ -1869,22 +1871,22 @@ class BriefTemplateTests(unittest.TestCase):
         self.assertIn("not `agent-review`", block)  # a reviewer never waits for its own status
         self.assertIn("Before you give a `pass`, whatever the merge policy, wait", block)  # the CI wait gates the pass, not the post
         self.assertNotIn("post the failure", block)  # red CI is a verdict: every forge write goes through the status section
-        for name in self.NAMES:  # posting follows the merge policy: `agent` posts, `owner` needs the owner's grant
+        for name in self.NAMES:  # the one landing procedure gates posting under either policy
             policy = self.read(name)
             self.assertIn("`agent`", policy, name)
             self.assertIn("`owner`", policy, name)
-            self.assertIn("owner's own grant", policy, name)
             self.assertIn('Read the merge policy as the "Policy" paragraph of `agents/skills/merge-work/SKILL.md` says', policy, name)
-            # an unreadable policy fails closed, with no grant exception; the owner's grant belongs to a verified `owner` policy
+            # An unreadable policy fails closed, with no exception.
             unreadable = re.search(r"If you cannot read it there, post nothing and return your (?:verdict|self-check)[^.]*\.", policy)
             self.assertIsNotNone(unreadable, name)
             self.assertNotIn("grant", unreadable.group(0), name)
-            self.assertRegex(policy, r"Under `owner`[^.]*owner's own grant", name)
+            self.assertIn("Land the record, then post the status", policy, name)
         self.assertIn("A light item cannot hold `security-review.md`", block)
 
     def test_the_builder_template_and_the_dispatch_rule(self) -> None:
         builder = self.read("builder-brief.md")
-        self.assertIn("record the reviewed-files manifest as \"The status\" in `agents/skills/orchestrate-work/references/review-tiers.md`", builder)
+        self.assertIn('"Land the record, then post the status" in `agents/skills/orchestrate-work/references/review-tiers.md`', builder)
+        self.assertIn("Only if I confirm Tier 0 for that head", builder)
         self.assertIn("reviewed-files manifest path if you posted a Tier 0 status", builder)
         self.assertIn("Decide a reversible, low-cost choice inside your role", builder)
         self.assertIn("every instruction file you follow for it", builder)  # the policy is read from the default branch, root rules included

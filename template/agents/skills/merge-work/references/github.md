@@ -151,7 +151,7 @@ If it stops on the comparison, `origin` is another repository, an unsynchronized
 Right before step 8, read the live pull request and the head's checks and statuses with the commands above. Merge only if all of this holds:
 
 - the PR is open, not a draft, its base is the default branch, `fork` is `false` and `mergeable_state` is `clean`;
-- `head` is the commit the reviewer reviewed, and the changed files are the ones it saw, the item's record files (`work/items/<id>/`) included: a record commit pushed after the review makes the status stale and can add `review.md` to the list;
+- `head` is the landed head the reviewer cleared, and the changed files match its reviewed-files manifest, recorded after landing and including the item's record files (`work/items/<id>/`, or a light item's single file): any later push makes the status stale;
 - every check run is completed with `success`, `neutral` or `skipped`;
 - the newest `agent-review` status on that head is `success`, its description names a tier (`tier=<n>`) and a reviewer, and the tier is not below the floor the merge-policy check prints with `HEAD_SHA` set to the reviewed head: the default branch's own `tools/review_tier.py` and sensitive list, run in a private checkout of `<base sha>` on `<base sha>...<head sha>`. Never use your checkout's copies (an older item branch carries an older list) or `origin/main` (the default branch may have another name, and a stale tracking ref gives the floor of another diff).
 

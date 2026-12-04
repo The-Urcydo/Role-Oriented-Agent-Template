@@ -202,7 +202,7 @@ def test_adr_0022_takes_the_routing_decision_that_adr_0021_deferred():
     old = " ".join(next((TEMPLATE / "docs/decisions").glob("0021-*.md")).read_text(encoding="utf-8").split())
     assert "**Deferred, not decided here: required under `agent`, optional under `owner`.**" in old, "0021 stays as accepted"
     index = (TEMPLATE / "docs/decisions/README.md").read_text(encoding="utf-8")
-    assert "0022-route-agent-merges-through-the-shipped-guard.md" in index and "The next number\nafter this sequence is 0024" in index
+    assert "0022-route-agent-merges-through-the-shipped-guard.md" in index and "The next number\nafter this sequence is 0025" in index
 
 
 def test_the_guard_help_explains_unsupported_patterns_without_the_bash_guard(agent_project):
@@ -238,8 +238,10 @@ def test_rule_8_names_the_guard_under_agent_and_keeps_the_owner_rule(agent_proje
     agent, owner = _rule8(agent_project), _rule8(owner_project)
     assert ("the merge-guard recipe in `agents/skills/merge-work/references/github.md`, taken from the default branch, "
             "when it has `tools/merge_guarded.py`, else `agents/skills/merge-work/SKILL.md`") in agent
-    assert owner.startswith("8. Merge policy `owner`: merge, and any other action on shared state, only with the "
-                            "owner's own grant"), owner
+    assert "Merge, and other shared-state actions, only with the owner's own grant" in owner
+    for rule in (agent, owner):
+        assert "role's own commits on its item's same-repository PR branch need no grant" in rule
+        assert "reviewer: only the charter's record landing" in rule
     assert "merge_guarded" not in owner, "the owner rule keeps its meaning; merge-work says the guard is optional"
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
     assert "merge only through the merge-guard recipe in `references/github.md`, run through its bootstrap" in skill
