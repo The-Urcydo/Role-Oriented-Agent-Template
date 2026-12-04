@@ -26,7 +26,7 @@ python3 tools/sync_agents.py            # regenerate
 python3 tools/sync_agents.py --check    # fail if generated files differ from their source (CI runs this via check.py)
 ```
 
-`manifest.json` records a hash of every current generated file. The sync tool refuses to overwrite a file it did not generate and removes stale regular files or symlinks only when they resolve inside the repository and are in Claude output locations. Directories and other stale manifest entries are dropped from the manifest and left on disk; retired adapter files are no longer tracked or maintained.
+`manifest.json` records a hash of every current generated file. The sync tool refuses to overwrite a file it did not generate and removes stale regular files or symlinks only when they resolve inside the repository and are in Claude output locations. Directories and other stale manifest entries are dropped from the manifest and left on disk; retired adapter files are no longer tracked or maintained. A JSON manifest without a `files` object grants no authority to overwrite or delete files; sync rebuilds it from the current outputs.
 
 ## Claude Code: tool limits, models, skills and descriptions
 

@@ -695,6 +695,9 @@ def check_generated(root: Path, rep: Report, adapters_ok: bool = True) -> None:
         except TargetsError as exc:
             rep.error("adapters", "agents/adapters/targets.json", str(exc))
             return
+        except (ValueError, OSError, RecursionError) as exc:
+            rep.error("adapters", "agents/adapters/", f"cannot check generated files: {exc}")
+            return
         for problem in problems:
             rep.error("adapter-drift", "agents/adapters/", f"{problem}: run `python3 tools/sync_agents.py`")
 

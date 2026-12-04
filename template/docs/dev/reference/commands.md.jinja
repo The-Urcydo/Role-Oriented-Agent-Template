@@ -61,7 +61,7 @@ Tools that create or move things also regenerate the indexes, so `docs/INDEX.md`
 | `conflict-marker` | error | A file still holds an unresolved merge conflict (an opening `<<<<<<<` line followed by a closing `>>>>>>>` line), usually left by `copier update` or a merge. Resolve it and remove the markers. Fenced code in Markdown, binary files, files over 1 MB and git-ignored files are not read |
 | `module-partial` | warn | A module is partly present |
 | `module-requires` | error | A module requires another module that is not installed |
-| `adapters` | error | `agents/adapters/targets.json` has invalid JSON, configuration, or a generated destination outside the repository |
+| `adapters` | error | Invalid adapter JSON or configuration, an output destination outside the repository, or unreadable generated files |
 | `related-code` | error | A doc's `related_code` path does not exist |
 | `doc-stale` `doc-size` `item-archive` `agents-md-tree` | warn | Needs attention but does not break anything |
 | `item-stale` | note | An active work item (`todo`, `doing`, `review`, `blocked`) not updated for 14 days: continue it, re-plan it or cancel it |

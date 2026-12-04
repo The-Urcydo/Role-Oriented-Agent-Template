@@ -2646,8 +2646,9 @@ class AdapterTests(RepoTestCase):
         link = self.repo / ".claude" / "outside-link"
         link.symlink_to(outside, target_is_directory=True)
         for value in (
-            str(outside), "../outside", "a/../../outside", "a\\outside", "", [], {}, None, True, 42,
-            ".claude/outside-link", "bad\0path",
+            str(outside), str(self.repo / ".claude/inside"), "../outside", "a/../../outside",
+            "a/../inside", "a\\outside", "", [], {}, None, True, False, 42, 0, 1.25,
+            ".claude/outside-link", ".claude/outside-link/missing", "bad\0path", "bad\ud800path",
         ):
             with self.subTest(key=key, value=value):
                 self.assert_claude_directory_rejected(key, value, outside)
@@ -2693,20 +2694,121 @@ class AdapterTests(RepoTestCase):
 
     def test_sync_refuses_generated_file_symlinks_that_leave_the_repository(self) -> None:
         outside = self.repo.parent / "outside.txt"
-        outside.write_bytes(b"keep\n")
-        agent = self.repo / ".claude/agents/builder.md"
-        agent.unlink()
-        agent.symlink_to(outside)
-        for args in ((), ("--check",)):
-            with self.subTest(args=args):
-                result = self.sh("sync_agents", *args)
-                self.assertEqual(outside.read_bytes(), b"keep\n")
-                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertNotIn("Traceback", result.stdout + result.stderr)
-                lines = (result.stdout + result.stderr).splitlines()
-                self.assertEqual(len(lines), 1, lines)
-                self.assertIn("agents/adapters/targets.json:", lines[0])
-                self.assertIn(repr(".claude/agents/builder.md"), lines[0])
+        for rel in (".claude/agents/builder.md", ".claude/skills/review-work/SKILL.md",
+                    "CLAUDE.md", "agents/adapters/manifest.json"):
+            path = self.repo / rel
+            original = path.read_bytes()
+            path.unlink()
+            path.symlink_to(outside)
+            try:
+                for tool, args in (("sync_agents", ()), ("sync_agents", ("--check",)), ("check", ("--strict",))):
+                    with self.subTest(rel=rel, tool=tool, args=args):
+                        outside.write_bytes(b"keep\n")
+                        result = self.sh(tool, *args)
+                        self.assertEqual(outside.read_bytes(), b"keep\n")
+                        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                        self.assertNotIn("Traceback", result.stdout + result.stderr)
+                        lines = (result.stdout + result.stderr).splitlines()
+                        if tool == "sync_agents":
+                            self.assertEqual(len(lines), 1, lines)
+                        problems = [line for line in lines if "agents/adapters/targets.json" in line]
+                        self.assertEqual(len(problems), 1, lines)
+                        self.assertIn(repr(rel), problems[0])
+            finally:
+                path.unlink()
+                path.write_bytes(original)
+
+    def test_malformed_manifest_shapes_do_not_crash_sync(self) -> None:
+        manifest = self.repo / "agents/adapters/manifest.json"
+        keep = self.repo / ".claude/agents/keep.md"
+        keep.write_bytes(b"keep\n")
+        for data in ([], [".claude/agents/old.md"], None, True, 42, "text",
+                     {"files": None}, {"files": True}, {"files": 42}, {"files": "text"},
+                     {"files": [["old.md"]]}, {"files": [".claude/agents/keep.md"]}):
+            with self.subTest(data=data):
+                manifest.write_text(json.dumps(data), encoding="utf-8")
+                for tool, args in (("sync_agents", ("--check",)), ("check", ("--strict",))):
+                    with self.subTest(tool=tool):
+                        result = self.sh(tool, *args)
+                        self.assertNotIn("Traceback", result.stdout + result.stderr)
+                        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                        self.assertIn("manifest", result.stdout)
+                self.ok("sync_agents")
+                self.assertEqual(keep.read_bytes(), b"keep\n")
+                self.assertIsInstance(json.loads(manifest.read_text(encoding="utf-8"))["files"], dict)
+                self.ok("sync_agents", "--check")
+
+    def test_in_repository_directory_symlinks_still_sync(self) -> None:
+        for name in ("agents", "skills"):
+            target = self.repo / ".claude" / f"real-{name}"
+            target.mkdir()
+            (self.repo / ".claude" / f"linked-{name}").symlink_to(target, target_is_directory=True)
+        self.set_claude(agents_dir=".claude/linked-agents", skills_dir=".claude/linked-skills")
+        self.ok("sync_agents")
+        self.assertTrue((self.repo / ".claude/real-agents/builder.md").is_file())
+        self.assertTrue((self.repo / ".claude/real-skills/review-work/SKILL.md").is_file())
+        self.ok("sync_agents", "--check")
+        self.ok("check", "--strict")
+
+    def test_sync_removes_stale_regular_files_and_in_repository_symlinks(self) -> None:
+        target = self.repo / ".claude/keep"
+        target.mkdir()
+        (target / "keep.txt").write_bytes(b"keep\n")
+        stale = (".claude/agents/old.md", ".claude/agents/old-link", ".claude/agents/dangling")
+        (self.repo / stale[0]).write_bytes(b"old\n")
+        (self.repo / stale[1]).symlink_to(target, target_is_directory=True)
+        (self.repo / stale[2]).symlink_to("missing")
+        manifest = self.repo / "agents/adapters/manifest.json"
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        data["files"].update({rel: "old" for rel in stale})
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        self.ok("sync_agents")
+        for rel in stale:
+            self.assertFalse((self.repo / rel).exists(), rel)
+            self.assertFalse((self.repo / rel).is_symlink(), rel)
+        self.assertEqual((target / "keep.txt").read_bytes(), b"keep\n")
+        self.ok("sync_agents", "--check")
+
+    def test_unusable_claude_directories_do_not_traceback(self) -> None:
+        (self.repo / ".claude/loop").symlink_to("loop", target_is_directory=True)
+        for key in ("agents_dir", "skills_dir"):
+            for value in ("AGENTS.md", ".claude/loop"):
+                self.set_claude(**{"agents_dir": ".claude/agents", "skills_dir": ".claude/skills", key: value})
+                for tool, args in (("sync_agents", ()), ("sync_agents", ("--check",)), ("check", ("--strict",))):
+                    with self.subTest(key=key, value=value, tool=tool, args=args):
+                        result = self.sh(tool, *args)
+                        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                        self.assertNotIn("Traceback", result.stdout + result.stderr)
+
+    def test_crafted_adapter_json_reports_without_tracebacks(self) -> None:
+        for filename in ("targets.json", "manifest.json"):
+            path = self.repo / "agents/adapters" / filename
+            original = path.read_bytes()
+            try:
+                for raw in (b"\xff", b"[" * 2000 + b"0" + b"]" * 2000, b"9" * 5000):
+                    for tool, args in (("sync_agents", ()), ("sync_agents", ("--check",)), ("check", ("--strict",))):
+                        with self.subTest(filename=filename, raw=raw[:10], tool=tool, args=args):
+                            path.write_bytes(raw)
+                            result = self.sh(tool, *args)
+                            self.assertIn(result.returncode, (0, 1), result.stdout + result.stderr)
+                            self.assertNotIn("Traceback", result.stdout + result.stderr)
+                            if filename == "targets.json":
+                                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                                self.assertIn("agents/adapters/targets.json", result.stdout)
+                                if tool == "sync_agents":
+                                    self.assertEqual(len(result.stdout.splitlines()), 1, result.stdout)
+                path.unlink()
+                path.mkdir()
+                try:
+                    for tool, args in (("sync_agents", ()), ("sync_agents", ("--check",)), ("check", ("--strict",))):
+                        with self.subTest(filename=filename, directory=True, tool=tool, args=args):
+                            result = self.sh(tool, *args)
+                            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                            self.assertNotIn("Traceback", result.stdout + result.stderr)
+                finally:
+                    path.rmdir()
+            finally:
+                path.write_bytes(original)
 
     # --- non-object targets.json: one clear line from the checker and the sync, never a traceback ---
     NON_OBJECT_TARGETS = ('[]', '"a string"', '42', 'null', '{"claude": "x"}')

@@ -712,8 +712,10 @@ def load_targets(root: Path) -> dict[str, dict[str, Any]]:
         return {}
     try:
         targets = json.loads(read_text(p))
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         raise TargetsError(f"invalid JSON: {exc}") from exc
+    except OSError as exc:
+        raise TargetsError(f"cannot read configuration: {exc}") from exc
     problem = targets_shape_problem(targets)
     if problem:
         raise TargetsError(problem)

@@ -214,9 +214,11 @@ def _previous_manifest(root: Path) -> dict[str, str]:
     if not p.exists():
         return {}
     try:
-        return json.loads(read_text(p)).get("files", {})
-    except (json.JSONDecodeError, OSError):
+        data = json.loads(read_text(p))
+    except (ValueError, OSError, RecursionError):
         return {}
+    files = data.get("files") if isinstance(data, dict) else None
+    return files if isinstance(files, dict) else {}
 
 
 def _validate_destinations(root: Path, files: dict[str, bytes]) -> None:
@@ -314,7 +316,7 @@ def main(argv: list[str] | None = None) -> int:
     except TargetsError as exc:
         print(f"agents/adapters/targets.json: {exc}")
         return 1
-    except ValueError as exc:
+    except (ValueError, OSError, RecursionError) as exc:
         print(f"error: {exc}")
         return 1
 
