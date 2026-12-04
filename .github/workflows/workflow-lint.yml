@@ -38,7 +38,7 @@ jobs:
           echo "${sha256}  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color .github/workflows/*.yml template/.github/workflows/*.yml
-      - uses: zizmorcore/zizmor-action@a818f16177a5395fc11d3c73577caabaa7119391 # v0.9.1
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           inputs: . template/.github # the default (.) audits only this repo's own files, not the workflows it ships
           advanced-security: false # the default uploads SARIF and needs security-events: write
