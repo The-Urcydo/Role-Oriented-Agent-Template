@@ -2,18 +2,16 @@
 # requires an owner approval: a merge needs `ci-gate` and the `agent-review` commit status (AGENTS.md
 # rule 1, ADR 0017). The harness paths are listed on their own below because they change how every
 # agent behaves.
-# Owner accounts (the person reviews by hand with these): nguyenquocduyloc, NguyenLoc231.
-# The organization context (The-Urcydo/.github/AGENTS.md) defines which accounts are agents. They are not owners.
 # The ruleset `protect-main` currently requires review from Code Owners; if the owner removes that
 # requirement, this file remains the list of accounts for the check.
 # Keep the harness paths here in step with AGENTS.md rule 3.
 # The last matching pattern wins, so the catch-all comes first.
-*                                       @nguyenquocduyloc @NguyenLoc231
-/AGENTS.md                              @nguyenquocduyloc @NguyenLoc231
-/CLAUDE.md                              @nguyenquocduyloc @NguyenLoc231
-/template/AGENTS.md.jinja               @nguyenquocduyloc @NguyenLoc231
-/template/agents/                       @nguyenquocduyloc @NguyenLoc231
-/.github/CODEOWNERS                     @nguyenquocduyloc @NguyenLoc231
-/.github/scripts/merge_guarded.sh       @nguyenquocduyloc @NguyenLoc231
-/.github/workflows/                     @nguyenquocduyloc @NguyenLoc231
-/.github/dependabot.yml                 @nguyenquocduyloc @NguyenLoc231
+*                                       @nguyenquocduyloc
+/AGENTS.md                              @nguyenquocduyloc
+/CLAUDE.md                              @nguyenquocduyloc
+/template/AGENTS.md.jinja               @nguyenquocduyloc
+/template/agents/                       @nguyenquocduyloc
+/.github/CODEOWNERS                     @nguyenquocduyloc
+/.github/scripts/merge_guarded.sh       @nguyenquocduyloc
+/.github/workflows/                     @nguyenquocduyloc
+/.github/dependabot.yml                 @nguyenquocduyloc

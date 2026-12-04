@@ -4,7 +4,7 @@
 # usage: merge_guarded.sh <PR number> <reviewed head sha> <reviewed files file>
 #
 # The files file has one changed path per line, sorted, exactly as the reviewer saw them:
-#   gh api --paginate repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<PR>/files --jq '.[].filename' | sort > reviewed-files.txt
+#   gh api --paginate repos/nguyenquocduyloc/workcharter/pulls/<PR>/files --jq '.[].filename' | sort > reviewed-files.txt
 # A file name containing a newline or carriage return cannot be represented that way, so the guard refuses it.
 #
 # Conditions, in order (each refusal exits 2):
@@ -38,7 +38,7 @@
 set -uo pipefail
 export LC_ALL=C
 
-R="The-Urcydo/Role-Oriented-Agent-Template"
+R="nguyenquocduyloc/workcharter"
 N="${1:-}"
 EXPECT="${2:-}"
 FILES_EXPECT="${3:-}"

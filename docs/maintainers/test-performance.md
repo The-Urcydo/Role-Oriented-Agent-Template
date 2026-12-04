@@ -28,7 +28,7 @@ update test took 22.09 s within that run. Compare these tests first when a full 
   absent. Use it to isolate regressions in the update path.
 - `pytest.ini` limits collection to `tests/` and sets no xdist flags, so a local run is serial. CI runs
   the suite with `-n auto --maxprocesses 8 --dist worksteal`. `tests/conftest.py` refuses a whole-suite
-  run outside GitHub Actions; a timing run of the full suite needs `ROAT_ALLOW_FULL_SUITE=1` and the owner's
+  run outside GitHub Actions; a timing run of the full suite needs `WORKCHARTER_ALLOW_FULL_SUITE=1` and the owner's
   go-ahead, since it loads every core.
 
 ## Reproduce
@@ -42,8 +42,8 @@ export PYTHONDONTWRITEBYTECODE=1
 time python -B -m pytest tests/test_repo_governance.py tests/test_root_*.py tests/test_supported_versions.py -q -n0 -p no:cacheprovider
 time python -B -m pytest tests/test_template.py::test_copier_update_merges_improvements_and_respects_cuts -q -n0 -p no:cacheprovider
 # Full runs only with the owner's go-ahead (they load the machine):
-time ROAT_ALLOW_FULL_SUITE=1 python -B -m pytest tests -q -n auto --maxprocesses 8 --dist worksteal -p no:cacheprovider --durations=20
-ROAT_ALLOW_FULL_SUITE=1 python -B -m pytest tests -q -p no:cacheprovider  # full serial run
+time WORKCHARTER_ALLOW_FULL_SUITE=1 python -B -m pytest tests -q -n auto --maxprocesses 8 --dist worksteal -p no:cacheprovider --durations=20
+WORKCHARTER_ALLOW_FULL_SUITE=1 python -B -m pytest tests -q -p no:cacheprovider  # full serial run
 ```
 
 To run the tool suite by hand in a full or lean generated project, use the

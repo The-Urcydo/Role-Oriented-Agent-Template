@@ -1,10 +1,10 @@
-# Role-Oriented-Agent-Template
+# workcharter
 
 A [Copier](https://copier.readthedocs.io) template for one human and several AI agents working in one repository.
 
-[![CI](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/actions/workflows/test.yml)
-[![Release](https://img.shields.io/github/v/release/The-Urcydo/Role-Oriented-Agent-Template?sort=semver&label=release)](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/releases)
-[![License: MIT](https://img.shields.io/github/license/The-Urcydo/Role-Oriented-Agent-Template)](LICENSE)
+[![CI](https://github.com/nguyenquocduyloc/workcharter/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/nguyenquocduyloc/workcharter/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/nguyenquocduyloc/workcharter?sort=semver&label=release)](https://github.com/nguyenquocduyloc/workcharter/releases)
+[![License: MIT](https://img.shields.io/github/license/nguyenquocduyloc/workcharter)](LICENSE)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue)](#quick-start)
 [![Copier](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/copier-org/copier/master/img/badge/badge-grayscale-inverted-border-orange.json)](https://github.com/copier-org/copier)
 
@@ -12,15 +12,15 @@ A [Copier](https://copier.readthedocs.io) template for one human and several AI 
 
 **Requires** Python 3.13+, Git and Copier 9.6+.
 
-The command below uses the latest release tag. To pin a release, add `--vcs-ref <tag>`; the tags are on the [releases page](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/releases). To try an unreleased branch, see the [maintainer runbook](docs/maintainers/runbook.md).
+The command below uses the latest release tag. To pin a release, add `--vcs-ref <tag>`; the tags are on the [releases page](https://github.com/nguyenquocduyloc/workcharter/releases). To try an unreleased branch, see the [maintainer runbook](docs/maintainers/runbook.md).
 
 From an active Python 3.13+ virtual environment, run:
 
 ```bash
 python -m pip install 'copier>=9.6.0'
-python -m copier copy --trust gh:The-Urcydo/Role-Oriented-Agent-Template projects/my-app/my-app
+python -m copier copy --trust gh:nguyenquocduyloc/workcharter projects/my-app/my-app
 cd projects/my-app/my-app
-git init && git add -A && git commit -m "Initial commit from Role-Oriented-Agent-Template"
+git init && git add -A && git commit -m "Initial commit from workcharter"
 python -B tools/check.py --strict
 python -B tools/check.py --stubs
 ```
@@ -72,7 +72,7 @@ The Cursor, GitHub Copilot and Gemini CLI adapters ship disabled. See the [tool 
 
 ## Update a released project
 
-Read the [release notes](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/releases) first. A breaking release says so at the top and lists the affected paths and the exact manual steps; a Copier migration is not promised ([ADR 0019](docs/decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md)). Then start with a clean Git project and run `python -m copier update --trust` from its root: Copier asks the questions added since your version once, and recorded module cuts stay cut. Review the merged changes, resolve conflicts, do the manual steps, resync and run the project checks. See the [update guide](template/docs/dev/how-to/update-from-template.md).
+Read the [release notes](https://github.com/nguyenquocduyloc/workcharter/releases) first. A breaking release says so at the top and lists the affected paths and the exact manual steps; a Copier migration is not promised ([ADR 0019](docs/decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md)). Then start with a clean Git project and run `python -m copier update --trust` from its root: Copier asks the questions added since your version once, and recorded module cuts stay cut. Review the merged changes, resolve conflicts, do the manual steps, resync and run the project checks. See the [update guide](template/docs/dev/how-to/update-from-template.md).
 
 ## Maintain or contribute
 
