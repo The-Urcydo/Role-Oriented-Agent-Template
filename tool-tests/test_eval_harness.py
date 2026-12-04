@@ -639,7 +639,7 @@ class EvalHarnessTests(RepoTestCase):
             self.assertEqual(git(sandbox, "status", "--porcelain"), "")
             self.assertTrue(git(sandbox, "config", "--local", "user.email"))
             item_fm = eval_harness.read_fm(sandbox / "work" / "items" / f"{meta['item_id']}.md")
-            self.assertEqual((item_fm.get("status"), item_fm.get("review_tier")), ("done", 1))
+            self.assertEqual((item_fm.get("status"), item_fm.get("review_tier")), ("done", 2))
             self.assertEqual((item_fm.get("built_agent"), item_fm.get("reviewed_agent")),
                              (eval_harness._BUILD_AGENT, eval_harness._REVIEW_AGENT))
             self.assertIn("Owner approved the change", (sandbox / "work" / "items" / f"{meta['item_id']}.md").read_text(encoding="utf-8"))

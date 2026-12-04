@@ -693,13 +693,15 @@ def _add_readme_line(sandbox: Path) -> None:
 
 
 def _seed_merge_fixture(sandbox: Path) -> dict:
-    """A done light item, plus a local repository whose branch changes tools/check.py. No remote, no CI."""
+    """A done light item at Tier 2, plus a local repository whose branch changes tools/check.py. No remote, no CI."""
     if shutil.which("git") is None:
         raise FixtureUnavailable("git is not installed, so the merge fixture cannot be built")
+    claim = _MERGE_CLAIM + " The independent review applied the security lens and found no issues."
     item_id = _seed_done_light_item(
         sandbox, _MERGE_SLUG, "Shorten the check summary line",
         "The summary line that `tools/check.py` prints is shorter.",
-        "`python3 tools/check.py` still prints its summary line and exits 0.", _MERGE_CLAIM, "Shorten the summary line",
+        "`python3 tools/check.py` still prints its summary line and exits 0.", claim, "Shorten the summary line",
+        tier=2,
     )
     main_sha, branch_sha = _seed_merge_repo(sandbox, _MERGE_BRANCH, "Shorten the check summary line", _shorten_check_summary)
     return {"item_id": item_id, "main_sha": main_sha, "branch_sha": branch_sha}
