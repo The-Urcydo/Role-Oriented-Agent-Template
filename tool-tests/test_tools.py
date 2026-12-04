@@ -2513,7 +2513,11 @@ class AdapterTests(RepoTestCase):
                     self.assertNotEqual(result.returncode, 0, (name, args, result.stdout, result.stderr))
                     lines = [line for line in (result.stdout + result.stderr).splitlines() if line.strip()]
                     self.assertEqual(len(lines), 1, (name, args, lines))
-                    self.assertIn("unsupported targets", lines[0])
+                    self.assertEqual(
+                        lines[0],
+                        f"agents/adapters/targets.json: unsupported targets {name!r}: remove them; "
+                        "sync_agents.py supports only 'claude'",
+                    )
                     self.assertNotIn("Traceback", lines[0])
                 after = {
                     "claude": {p.relative_to(self.repo).as_posix(): p.read_bytes()
