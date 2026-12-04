@@ -70,8 +70,9 @@ large work to an orchestrator. It supersedes only the advisor's rule of ADR 0018
 and merges nothing. The review tiers, the guard and the permissions do not change: whoever builds never
 reviews their own work above Tier 0, the advisor included.
 
-[ADR 0019](../decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md) adds the
-`merge_policy` Copier question (`agent` by default, or `owner`) that rule 8 of a generated project's
+[ADR 0019](../decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md), as partly
+superseded by [ADR 0026](../decisions/0026-default-to-owner-merges-and-the-standard-profile-and-drop-unmaintained-adapters.md), adds the
+`merge_policy` Copier question (`owner` by default, or `agent`) that rule 8 of a generated project's
 root `AGENTS.md`, its orchestrator charter, its default-branch ruleset and its merge docs follow. A
 shipped merge text must read right for both values: the template tests render each.
 

@@ -6,7 +6,7 @@ This is the template repository's decision sequence. A generated project has its
 
 Follow [ADR 0000](0000-use-madr-for-decision-records.md) when writing a root decision. Take the
 next number from `main` and check open pull requests for the same number first. The next number
-after this sequence is 0025. An accepted outcome changes through a new numbered record that
+after this sequence is 0027. An accepted outcome changes through a new numbered record that
 supersedes it. The `replaces` list records the origin of consolidated decisions. Local links
 resolve from this directory. Shipped files cited here are under `../../template/`.
 
@@ -17,7 +17,7 @@ resolve from this directory. Shipped files cited here are under `../../template/
 | [0002](0002-use-template-as-the-single-source.md) | Use `template/` as the single source |
 | [0003](0003-separate-docs-work-and-harness.md) | Separate docs, work and harness |
 | [0004](0004-organize-docs-by-audience-and-type.md) | Organize docs by audience and type |
-| [0005](0005-keep-the-harness-tool-neutral.md) | Keep the harness tool-neutral |
+| [0005](0005-keep-the-harness-tool-neutral.md) | Keep the harness tool-neutral (the sentence retaining three disabled adapters superseded by 0026; the rest stands) |
 | [0006](0006-keep-the-role-roster-and-admission-test.md) | Keep the role roster and admission test (roster superseded by 0018; admission test restated there) |
 | [0007](0007-use-flat-skills-and-charter-skill-lists.md) | Use flat skills and charter skill lists |
 | [0008](0008-separate-charter-routing-from-skill-method.md) | Separate charter routing from skill method |
@@ -31,12 +31,13 @@ resolve from this directory. Shipped files cited here are under `../../template/
 | [0016](0016-delegate-authority-by-grant.md) | Delegate authority by grant (superseded by 0018) |
 | [0017](0017-agent-review-replaces-owner-approval.md) | Agent review replaces owner approval for merges |
 | [0018](0018-fold-the-harness-into-four-roles.md) | Fold the harness into four roles (advisor builds-nothing and merges-nothing rule superseded by 0020; the advisor-only rule for talking to the owner superseded by 0023; the rest stands) |
-| [0019](0019-retire-the-migration-promise-and-add-a-merge-policy.md) | Retire the migration promise and add a merge policy question (the sentence that a generated project gets no merge guard superseded by 0021; the rest stands) |
+| [0019](0019-retire-the-migration-promise-and-add-a-merge-policy.md) | Retire the migration promise and add a merge policy question (the sentence that a generated project gets no merge guard superseded by 0021; the default answer `agent` superseded by 0026; the rest stands) |
 | [0020](0020-let-the-advisor-do-orchestrate-or-delegate.md) | Let the advisor do, orchestrate or delegate the work |
 | [0021](0021-ship-a-merge-guard-to-generated-projects.md) | Ship a merge guard to generated projects (the tool only; it changes no instruction about how to merge; the routing it deferred is taken by 0022) |
 | [0022](0022-route-agent-merges-through-the-shipped-guard.md) | Route agent merges through the shipped guard (extends 0021) |
 | [0023](0023-define-who-asks-the-owner.md) | Define who asks the owner (supersedes 0018 only for the advisor-only rule; the rest of 0018 stands) |
 | [0024](0024-let-a-role-land-its-own-record.md) | Let a role land its own record on the item branch (clarifies rule 8; supersedes no accepted record) |
+| [0026](0026-default-to-owner-merges-and-the-standard-profile-and-drop-unmaintained-adapters.md) | Default to owner merges and the standard profile, and drop unmaintained adapters (supersedes 0005 only for its adapter-support sentence and 0019 only for the default `merge_policy` answer) |
 
 Use the [guard audit instructions](0015-delegate-merges-under-a-guard.md#audit-across-the-cutover)
 to resolve a historical `Delegated-under: ADR-0015` trailer against the guard decision effective
@@ -52,4 +53,4 @@ sentence of 0019 that says a generated project does not get the guard. It change
 merge, the ruleset stays the enforced gate, and this repository keeps its bash guard.
 Record 0022 extends 0021 and takes the routing decision it deferred: under `agent` the orchestrator merges through the shipped guard, run from the default branch's own commit, when the default branch has it, and under `owner` the guard stays optional. It supersedes nothing, and the guard's code does not change.
 Record 0023 defines who asks the owner: chat, by the advisor or any session the human started; a spawned agent reports to its parent; `work/HUMAN.md` is the record, not the channel. It supersedes only the sentence of 0018 that makes the advisor the only role that talks to the owner.
-Record 0024 treats a role's own commits on its item's same-repository pull-request branch as briefed work, and limits the reviewer to one checked record-landing procedure. It changes neither merge authority nor grant delegation.
+Record 0024 treats a role's own commits on its item's same-repository pull-request branch as briefed work, and limits the reviewer to one checked record-landing procedure. It changes neither merge authority nor grant delegation. Record 0026 sets new-project defaults and removes three unmaintained adapters, with only the partial supersessions listed in its body.

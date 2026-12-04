@@ -706,6 +706,8 @@ def load_targets(root: Path) -> dict[str, dict[str, Any]]:
     problem = targets_shape_problem(targets)
     if problem:
         raise TargetsError(problem)
+    if any(name != "claude" for name in targets):
+        raise TargetsError("unsupported targets: remove entries other than 'claude'; sync_agents.py supports only claude")
     return targets
 
 

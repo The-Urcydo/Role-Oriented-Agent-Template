@@ -108,7 +108,9 @@ def test_copier_floor_agrees_between_copier_yml_and_requirements():
 
 @pytest.fixture(scope="module")
 def full(tmp_path_factory) -> Path:
-    return generate(tmp_path_factory.mktemp("full") / "p", profile="full")
+    # Most tests need every optional module; opt into the agent policy explicitly so this fixture
+    # does not accidentally stand in for the new-project default.
+    return generate(tmp_path_factory.mktemp("full") / "p", profile="full", merge_policy="agent")
 
 
 @pytest.mark.parametrize("layout", ["single", "workspace", "data-ml", "minimal"])
@@ -142,6 +144,18 @@ def test_profile_generates_a_healthy_repo(tmp_path, profile, layout):
     for type_folder in ("tutorials", "how-to", "reference", "explanation"):
         assert (p / "docs" / "dev" / type_folder).is_dir(), type_folder
         assert not (p / "docs" / type_folder).exists(), f"docs/{type_folder}/ must not exist at the top level"
+
+
+def test_new_projects_default_to_standard_profile_and_owner_merges(tmp_path):
+    p = generate(tmp_path / "default")
+    answers = _answers(p)
+    assert "profile: standard" in answers
+    assert "merge_policy: owner" in answers
+    assert (p / "docs/product").is_dir() and (p / "docs/operations").is_dir() and (p / ".github").is_dir()
+    assert not (p / "docs/security").exists()
+    assert not (p / "infra").exists()
+    assert not (p / "agents/evals").exists()
+    assert py(p, "tools/check.py", "--strict").returncode == 0
 
 
 def test_template_does_not_ship_the_maintainers_design_reasoning(full):
@@ -457,7 +471,7 @@ def test_github_module_registers_dependabot():
 def test_agents_md_lists_every_generated_adapter_output():
     for rel in ("AGENTS.md.jinja", "agents/AGENTS.md"):
         text = (TEMPLATE / "template" / rel).read_text(encoding="utf-8")
-        for token in (".claude/", ".cursor/rules/", "CLAUDE.md", "copilot-instructions.md", ".gemini/settings.json"):
+        for token in (".claude/", "CLAUDE.md"):
             assert token in text, f"{rel} does not mention {token}"
 
 
@@ -655,6 +669,17 @@ def test_tool_tests_pass_in_a_project_with_its_own_data(tmp_path):
     assert r.returncode == 0, r.stderr[-3000:]
 
 
+def test_retired_adapter_files_are_preserved_in_a_generated_project(tmp_path):
+    project = generate(tmp_path / "p")
+    install_tool_tests(project)
+    for test in (
+        "test_removed_adapter_targets_are_rejected_without_touching_generated_files",
+        "test_retired_adapter_files_survive_after_old_target_entries_are_removed",
+    ):
+        result = py(project, "-m", "unittest", f"tools.tests.test_tools.AdapterTests.{test}", "-q")
+        assert result.returncode == 0, f"{test}:\n{result.stdout}\n{result.stderr}"
+
+
 EVAL_TESTS = Path("tools") / "tests" / "test_eval_harness.py"
 
 
@@ -842,20 +867,20 @@ def test_copier_update_merges_improvements_and_respects_cuts(tmp_path):
     assert_no_conflict_markers(proj)
     r = py(proj, "tools/check.py", "--strict")
     assert r.returncode == 0, r.stdout
-    # the update asked the new question and took its default, and the files that follow the policy changed with it
-    assert "merge_policy: agent" in (proj / ".copier-answers.yml").read_text(), "an update must record the default"
-    assert _rule8(proj).startswith("8. Merge policy `agent`"), _rule8(proj)
-    assert _status_contexts(proj) == ["check", "agent-review"]
-
-    # 5. the documented way to change the answer later: update again with --data, no ref (the latest tag is the same)
-    git(proj, "add", "-A")
-    git(proj, "commit", "-qm", "update to v0.2.0")
-    r = copier("update", "--defaults", "--trust", "-q", "--data", "merge_policy=owner", cwd=proj)
-    assert r.returncode == 0, f"{r.stdout}\n{r.stderr}"
-    assert "merge_policy: owner" in (proj / ".copier-answers.yml").read_text()
+    # the update asked the new question and took its owner-grant default, and the files that follow the policy changed with it
+    assert "merge_policy: owner" in (proj / ".copier-answers.yml").read_text(), "an update must record the default"
     assert _rule8(proj).startswith("8. Merge policy `owner`"), _rule8(proj)
     assert _status_contexts(proj) == ["check"]
-    assert "agent-review" not in (proj / "agents/roles/orchestrator/ROLE.md").read_text(encoding="utf-8")
+
+    # 5. the documented way to opt into agent merges later: update again with --data, no ref (the latest tag is the same)
+    git(proj, "add", "-A")
+    git(proj, "commit", "-qm", "update to v0.2.0")
+    r = copier("update", "--defaults", "--trust", "-q", "--data", "merge_policy=agent", cwd=proj)
+    assert r.returncode == 0, f"{r.stdout}\n{r.stderr}"
+    assert "merge_policy: agent" in (proj / ".copier-answers.yml").read_text()
+    assert _rule8(proj).startswith("8. Merge policy `agent`"), _rule8(proj)
+    assert _status_contexts(proj) == ["check", "agent-review"]
+    assert "agent-review" in (proj / "agents/roles/orchestrator/ROLE.md").read_text(encoding="utf-8")
     assert "tabs are banned" in note.read_text(), "local edit was lost"
     assert not (proj / "agents/evals").exists(), "cut module was resurrected by the update"
     assert_no_conflict_markers(proj)
@@ -938,11 +963,10 @@ def test_pre_commit_hook_ships_in_every_profile_executable_and_never_switched_on
     assert py(p, "tools/check.py", "--strict").returncode == 0
 
 
-def test_cursor_and_copilot_adapters_ship_disabled(full):
+def test_only_the_claude_adapter_is_shipped(full):
     targets = json.loads((full / "agents" / "adapters" / "targets.json").read_text(encoding="utf-8"))
-    assert targets["cursor"]["enabled"] is False
-    assert targets["copilot"]["enabled"] is False
-    assert targets["gemini"]["enabled"] is False
+    assert set(targets) == {"claude"}
+    assert targets["claude"]["enabled"] is True
     assert not (full / ".cursor").exists()
     assert not (full / ".github" / "copilot-instructions.md").exists()
     assert not (full / ".gemini").exists()
@@ -1053,7 +1077,7 @@ def test_default_branch_ruleset_works_for_a_solo_owner_and_requires_the_ci_job(f
     assert pr["required_approving_review_count"] == 0, "1 approval deadlocks a repository with one human"
     assert pr["allowed_merge_methods"] == ["merge"] and pr["dismiss_stale_reviews_on_push"] is True
     assert pr["require_extra_approval_for_unattributed_changes"] is False, \
-        "GitHub defaults this to true, which would make a team's Copilot PR need an extra review"
+            "GitHub defaults this to true, which would make a team's automated PR need an extra review"
     contexts = [c["context"] for c in rules["required_status_checks"]["required_status_checks"]]
     yaml = pytest.importorskip("yaml")
     jobs = yaml.safe_load((TEMPLATE / "template" / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8"))["jobs"]
@@ -1098,7 +1122,7 @@ def test_the_how_to_names_every_setting_a_file_cannot_set(full):
     assert "protect-default-branch.json" in text and "protect-release-tags.json" in text
 
 
-# --- the merge policy question: `agent` (default) or `owner` ---------------------------------------------------------
+# --- the merge policy question: `owner` (default) or `agent` ---------------------------------------------------------
 POLICY_FILES = {  # the only files that may differ between two projects that differ in `merge_policy` alone
     "AGENTS.md", ".copier-answers.yml", "agents/roles/orchestrator/ROLE.md", ".claude/agents/orchestrator.md",
     "agents/adapters/manifest.json", ".github/rulesets/protect-default-branch.json",
@@ -1111,12 +1135,13 @@ def _rule8(project: Path) -> str:
     return lines[0]
 
 
-def test_merge_policy_is_a_question_that_defaults_to_agent(full):
+def test_merge_policy_is_a_question_that_defaults_to_owner(tmp_path):
     yaml = pytest.importorskip("yaml")
     question = yaml.safe_load((TEMPLATE / "copier.yml").read_text(encoding="utf-8"))["merge_policy"]
-    assert question["type"] == "str" and question["default"] == "agent"
+    assert question["type"] == "str" and question["default"] == "owner"
     assert list(question["choices"].values()) == ["agent", "owner"]
-    assert "merge_policy: agent" in _answers(full), "the default is recorded in the answers file"
+    default = generate(tmp_path / "default", profile="full")
+    assert "merge_policy: owner" in _answers(default), "the default is recorded in the answers file"
 
 
 @pytest.mark.parametrize("policy", ["agent", "owner"])
@@ -1164,7 +1189,7 @@ def test_the_merge_skills_stay_policy_neutral_text_for_both_policies(full, full_
 
 
 def test_the_two_policies_differ_only_in_the_files_that_carry_the_policy(full_owner, tmp_path):
-    agent = generate(tmp_path / "agent", profile="full")
+    agent = generate(tmp_path / "agent", profile="full", merge_policy="agent")
     before, after = tree(agent), tree(full_owner)
     differing = {path for path in before.keys() | after.keys() if before.get(path) != after.get(path)}
     assert differing == POLICY_FILES, differing ^ POLICY_FILES
@@ -1175,7 +1200,7 @@ def test_the_merge_policy_page_states_the_risk_of_the_default_and_how_to_change_
         text = (project / "docs/dev/explanation/merge-policy.md").read_text(encoding="utf-8")
         lowered = text.lower()
         for fact in ("no human reads each change", "cannot tell a reviewer from the builder", "from a fork is never eligible",
-                     "revert", "production secrets", "--data merge_policy=owner", "not reliable across versions"):
+                     "revert", "production secrets", "--data merge_policy=agent", "not reliable across versions"):
             assert fact in lowered, fact
     how_to = (full / HOW_TO).read_text(encoding="utf-8")
     assert "`agent-review`" in how_to and "GitHub cannot prove who posted" in how_to
