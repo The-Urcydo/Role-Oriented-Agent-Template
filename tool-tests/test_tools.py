@@ -2242,6 +2242,12 @@ class AdapterTests(RepoTestCase):
         self.assertFalse((self.repo / "CLAUDE.md").exists())
         self.ok("check")
 
+    def test_files_under_dot_cursor_are_not_checked_as_documentation(self) -> None:
+        mine = self.repo / ".cursor" / "rules" / "mine.md"
+        mine.parent.mkdir(parents=True)
+        mine.write_text("# Mine\n\n[broken](does/not/exist.md)\n")
+        self.ok("check", "--strict")
+
     # --- role `access` hint, `use_when` and per-role models -----------------------------------------
     GOOD_CLAUDE_EXTRAS = {"models": {}, "disallowed_tools": {"read-only": ["Edit", "NotebookEdit"]}}
 
