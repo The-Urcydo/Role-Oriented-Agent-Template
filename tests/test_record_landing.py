@@ -60,7 +60,9 @@ def test_every_finish_route_points_to_one_landing_procedure():
     assert "skip only steps 3 to 6" in procedure
     assert "Never record a higher one" in procedure
     assert "push nothing, post nothing" in procedure
-    assert "under `owner` return the verdict without a status" in procedure
+    assert "under `owner` only when this session holds the owner's own grant" in procedure
+    assert "otherwise return the verdict without a status" in procedure
+    assert "Under `owner`, post only with the owner's own grant for that write" in procedure
 
 
 def test_acceptance_checks_every_commit_since_the_original_accepted_head():
@@ -89,6 +91,7 @@ def test_the_manifest_and_status_use_the_landed_head_in_that_order():
     tiers = read(ORCHESTRATE + "references/review-tiers.md")
     status = tiers.split("## The status", 1)[1]
     assert "exact landed head commit" in status
+    assert "under `owner` only with the owner's own grant for that write" in status
     assert "diff from the base to the landed head, including the record files" in status
     github = read("template/agents/skills/merge-work/references/github.md")
     assert "`head` is the landed head the reviewer cleared" in github

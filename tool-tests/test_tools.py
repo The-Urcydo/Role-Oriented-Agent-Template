@@ -1871,7 +1871,10 @@ class BriefTemplateTests(unittest.TestCase):
         self.assertIn("not `agent-review`", block)  # a reviewer never waits for its own status
         self.assertIn("Before you give a `pass`, whatever the merge policy, wait", block)  # the CI wait gates the pass, not the post
         self.assertNotIn("post the failure", block)  # red CI is a verdict: every forge write goes through the status section
-        for name in self.NAMES:  # the one landing procedure gates posting under either policy
+        tiers = (ROOT / "agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
+        self.assertIn("under `owner` only when this session holds the owner's own grant for that write", tiers)
+        self.assertIn("otherwise return the verdict without a status", tiers)
+        for name in self.NAMES:  # both templates reach the same owner-grant rule through the landing procedure
             policy = self.read(name)
             self.assertIn("`agent`", policy, name)
             self.assertIn("`owner`", policy, name)

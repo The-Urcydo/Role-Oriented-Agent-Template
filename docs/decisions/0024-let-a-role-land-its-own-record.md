@@ -57,7 +57,8 @@ The owner confirmed these decisions on 2026-12-04:
 - **Final head.** Calculate the tier before landing, even without a tracker, and again after tracked records
   land. A floor above the review performed stops the push and status. Record the reviewed-files manifest
   after landing, including the record files, reconcile it with the live pull request, then post the status
-  on that landed head under `agent`. Under `owner`, return the verdict without a status.
+  on that landed head under `agent`; under `owner`, only with the owner's own grant. Otherwise return
+  the verdict without a status.
 
 ### Relation to accepted records
 
