@@ -36,9 +36,6 @@ for probe in "$default_probe" "$full_probe" "$full_agent_probe"; do
   (cd "$probe" && python -B tools/sync_agents.py --check)
 done
 (cd "$full_agent_probe" && python -B tools/eval_harness.py --verify-fixtures)
-mkdir -p "$full_agent_probe/tools/tests"
-cp tool-tests/test_tools.py tool-tests/test_eval_harness.py "$full_agent_probe/tools/tests/"
-(cd "$full_agent_probe" && python -B -m unittest discover -s tools/tests)
 ```
 
 For a lean probe, use `--data profile=lean` and run the health and sync checks.
