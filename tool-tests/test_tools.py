@@ -2790,7 +2790,8 @@ class AdapterTests(RepoTestCase):
                         with self.subTest(filename=filename, raw=raw[:10], tool=tool, args=args):
                             path.write_bytes(raw)
                             result = self.sh(tool, *args)
-                            self.assertIn(result.returncode, (0, 1), result.stdout + result.stderr)
+                            repairs_manifest = filename == "manifest.json" and tool == "sync_agents" and not args and raw != b"\xff"
+                            self.assertEqual(result.returncode, 0 if repairs_manifest else 1, result.stdout + result.stderr)
                             self.assertNotIn("Traceback", result.stdout + result.stderr)
                             if filename == "targets.json":
                                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
