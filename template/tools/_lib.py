@@ -131,13 +131,19 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def inside_root(root: Path, rel: str) -> bool:
+def inside_root(root: Path, rel: str, resolve: bool = True) -> bool:
     """A plain relative path that resolves inside the repository (no `..`, no symlink out)."""
     if not rel or "\\" in rel or Path(rel).is_absolute() or ".." in rel.split("/"):
         return False
+    if not resolve:  # a disabled target writes nothing, so only its lexical shape matters
+        return True
     try:
-        (root / rel).resolve().relative_to(root.resolve())
-    except (OSError, ValueError):
+        try:
+            resolved = (root / rel).resolve(strict=True)
+        except (FileNotFoundError, NotADirectoryError):  # a missing tail resolves lexically; a loop fails
+            resolved = (root / rel).resolve()
+        resolved.relative_to(root.resolve())
+    except (OSError, RuntimeError, ValueError):
         return False
     return True
 
@@ -727,7 +733,7 @@ def load_targets(root: Path) -> dict[str, dict[str, Any]]:
     claude = targets.get("claude", {})
     for key, default in (("agents_dir", ".claude/agents"), ("skills_dir", ".claude/skills")):
         value = claude.get(key, default)
-        if not isinstance(value, str) or not inside_root(root, value):
+        if not isinstance(value, str) or not inside_root(root, value, resolve=bool(claude.get("enabled"))):
             raise TargetsError(
                 f"claude.{key} must be a non-empty relative path inside the repository "
                 f"(no backslashes or '..' segments), got {value!r}"
