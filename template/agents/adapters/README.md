@@ -26,7 +26,7 @@ python3 tools/sync_agents.py            # regenerate
 python3 tools/sync_agents.py --check    # fail if generated files differ from their source (CI runs this via check.py)
 ```
 
-`manifest.json` records a hash of every current generated file. The sync tool refuses to overwrite a file it did not generate and removes stale files only when they resolve inside the repository and are in Claude output locations. Other stale manifest entries are dropped from the manifest, but their files remain on disk; retired adapter files are no longer tracked or maintained.
+`manifest.json` records a hash of every current generated file. The sync tool refuses to overwrite a file it did not generate and removes stale regular files or symlinks only when they resolve inside the repository and are in Claude output locations. Directories and other stale manifest entries are dropped from the manifest and left on disk; retired adapter files are no longer tracked or maintained. A JSON manifest without a `files` object grants no authority to overwrite or delete files; sync rebuilds it from the current outputs.
 
 ## Claude Code: tool limits, models, skills and descriptions
 
@@ -44,6 +44,10 @@ Four inputs shape the generated `.claude/agents/<role>.md` front matter; the fir
 ## Turn a target on or off
 
 Set `"enabled"` to `true` or `false` for `claude` in `targets.json`, then run `python3 tools/sync_agents.py`. Turning it off removes the files it generated (and any folder left empty). To manage Claude Code files yourself, copy what you need from `agents/` first (each `agents/roles/<role>/ROLE.md` and every skill folder of `agents/skills/` into `.claude/`), then set `enabled` to false so the sync tool leaves them alone. The sync tool never overwrites a file it did not generate: it reports `SKIPPED` and exits 1.
+
+Custom `claude.agents_dir` and `claude.skills_dir` values must be non-empty strings naming relative paths inside the repository, without backslashes or `..` segments. While the Claude target is enabled, symlinks must resolve inside the repository too. Both sync modes and `check.py` reject unsafe paths with a `targets.json` error; the sync also checks each generated destination before writing.
+
+Skill source files must resolve inside the repository too. A source symlink that resolves outside the repository or into `.git/` is skipped with a one-line warning naming its path; other in-repository source symlinks are still copied. Both sync modes and `check.py` use the same source selection, so a skipped file does not cause generated-file drift.
 
 Older projects may have target entries for tools that this release no longer generates. Remove those entries from
 `targets.json` before running the sync tool; it reports each unsupported target name in one actionable line and leaves
