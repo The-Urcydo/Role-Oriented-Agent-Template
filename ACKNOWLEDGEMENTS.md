@@ -18,7 +18,7 @@ The record of who did what is in the history itself: `Co-Authored-By` trailers o
 | DeepSeek v4.1 Flash | DeepSeek | Cross-vendor reviewer for large harness changes; builder |
 | Gemini 4 Neon | Google | Research, including the prior-art review; naming |
 | Gemini 4 Hydrogen | Google | Web research |
-| HY4 Flash | Tencent | Helped rework `Repo-Template`, the archived parent of this repository, during a two-week free trial on OpenCode (16 to about 30 November 2026) |
+| HY4 Flash | Tencent | Helped rework the archived parent repository this template grew from, during a two-week free trial on OpenCode (16 to about 30 November 2026) |
 
 ## Harnesses
 
