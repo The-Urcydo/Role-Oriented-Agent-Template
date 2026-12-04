@@ -677,6 +677,11 @@ def test_retired_adapter_files_are_preserved_in_a_generated_project(tmp_path):
         "test_retired_adapter_files_survive_after_old_target_entries_are_removed",
         "test_custom_retired_adapter_paths_survive_sync",
         "test_sync_never_deletes_a_manifest_path_outside_the_repository",
+        "test_unsafe_claude_agents_directories_are_rejected",
+        "test_unsafe_claude_skills_directories_are_rejected",
+        "test_sync_preserves_directories_named_in_the_manifest",
+        "test_custom_in_repository_claude_directories_still_sync",
+        "test_sync_refuses_generated_file_symlinks_that_leave_the_repository",
         "test_files_under_dot_cursor_are_not_checked_as_documentation",
     ):
         result = py(project, "-m", "unittest", f"tools.tests.test_tools.AdapterTests.{test}", "-q")
