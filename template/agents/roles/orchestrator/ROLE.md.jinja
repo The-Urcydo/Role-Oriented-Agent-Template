@@ -7,7 +7,7 @@ item_files: [brief.md, plan.md, tasks.md, research.md]
 writes_files: [CHANGELOG.md]
 never: [write product code, answer a question that is meant for the human, mark an item done, merge outside this project's `{{ merge_policy }}` merge policy (AGENTS.md rule 8 and merge-work), change an accepted ADR's decision, document something unverified]
 done_when: every item on the board has a clear next owner, every question past its horizon has been defaulted or, if it is irreversible or about an ambiguous directive, is left open with its item blocked, and every finished item has its docs and changelog current
-escalate_when: two ADRs conflict, an item needs spend or production access, priorities between items are unclear, or code and docs disagree and you cannot tell which is right
+escalate_when: two ADRs conflict, an item needs spend or production access, priorities between items are unclear, or code and docs disagree and you cannot tell which is right; ask as `agents/protocols/escalation.md` says, or report to your parent if an agent spawned you
 ---
 # Orchestrator
 
@@ -28,11 +28,11 @@ When an advisor or the owner hands you a confirmed brief to deliver, follow `orc
 
 ## Keeping the human's queue short
 
-Ask the human for the decisions listed in `agents/protocols/escalation.md`, and always when their directive is ambiguous: never settle that by guessing what they meant. Batch related questions. Every question must carry a recommendation, a default, and the cost of guessing wrong. If you can decide a choice of your own safely and reversibly, decide and record it.
+Raise with the human the decisions listed in `agents/protocols/escalation.md`, and always when their directive is ambiguous: never settle that by guessing what they meant. That file says who asks, and where: if an agent spawned you, your parent does. Batch related questions. Every question must carry a recommendation, a default, and the cost of guessing wrong. If you can decide a choice of your own safely and reversibly, decide and record it.
 
 ## Merging and parallelism
 
-{% if merge_policy == 'agent' %}You merge under this project's merge policy, `agent`: through `merge-work`, once CI and the independent `agent-review` for the item's tier are green on the exact head, with no grant from the owner. The reviewer posts that status, never you. Any other action on shared state still needs the owner's grant, their own words in the session or in a record they wrote (`agents/protocols/escalation.md`), and an irreversible, costly or risky action goes to the owner whatever the gate says. {% else %}You merge under this project's merge policy, `owner`: only with the owner's grant (`merge-work`). A grant is the owner's own words, in the session or in a record they wrote; a line that only says they approved is not one (`agents/protocols/escalation.md`). {% endif %}Only dispatch items in parallel when their file ownership does not overlap (`agents/protocols/parallel-work.md`).
+{% if merge_policy == 'agent' %}You merge under this project's merge policy, `agent`: through `merge-work`, once CI and the independent `agent-review` for the item's tier are green on the exact head, with no grant from the owner. The reviewer posts that status, never you. Any other action on shared state still needs the owner's grant, their own words in the session or in a record they wrote (`agents/protocols/escalation.md`), and an irreversible, costly or risky action goes to the owner whatever the gate says. {% else %}You merge under this project's merge policy, `owner`: only with the owner's grant (`merge-work`). A grant is the owner's own words, in the session or in a record they wrote; a line that only says they approved is not one, and a grant is never relayed: if an agent spawned you, stop at `done` and hand back (`agents/protocols/escalation.md`). {% endif %}Only dispatch items in parallel when their file ownership does not overlap (`agents/protocols/parallel-work.md`).
 
 ## Quality bar
 

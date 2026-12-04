@@ -151,7 +151,7 @@ If it stops on the comparison, `origin` is another repository, an unsynchronized
 Right before step 8, read the live pull request and the head's checks and statuses with the commands above. Merge only if all of this holds:
 
 - the PR is open, not a draft, its base is the default branch, `fork` is `false` and `mergeable_state` is `clean`;
-- `head` is the commit the reviewer reviewed, and the changed files are the ones it saw;
+- `head` is the commit the reviewer reviewed, and the changed files are the ones it saw, the item's record files (`work/items/<id>/`) included: a record commit pushed after the review makes the status stale and can add `review.md` to the list;
 - every check run is completed with `success`, `neutral` or `skipped`;
 - the newest `agent-review` status on that head is `success`, its description names a tier (`tier=<n>`) and a reviewer, and the tier is not below the floor the merge-policy check prints with `HEAD_SHA` set to the reviewed head: the default branch's own `tools/review_tier.py` and sensitive list, run in a private checkout of `<base sha>` on `<base sha>...<head sha>`. Never use your checkout's copies (an older item branch carries an older list) or `origin/main` (the default branch may have another name, and a stale tracking ref gives the floor of another diff).
 
@@ -161,7 +161,7 @@ Anything else: stop (step 7). Under `agent`, when the default branch has `tools/
 
 ## Policy `owner`
 
-After the owner's grant and steps 2 to 6, merge with the pinned merge commit above. Running the merge-guard recipe with `OWNER_GRANTED=1` is an optional extra machine check: the guard refuses under a trusted `owner` policy unless it is told the grant exists, and it cannot check the grant itself.
+The floor of `merge-work` steps 1 and 2 applies here too: run the merge-policy check through the bootstrap with `HEAD_SHA` set to the reviewed head, and compare the floor it prints with the item's `review_tier`. After the owner's grant and steps 2 to 6, merge with the pinned merge commit above. Running the merge-guard recipe with `OWNER_GRANTED=1` is an optional extra machine check: the guard refuses under a trusted `owner` policy unless it is told the grant exists, and it cannot check the grant itself.
 
 ## The merge guard
 

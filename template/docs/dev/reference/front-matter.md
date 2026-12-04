@@ -88,8 +88,8 @@ All source skills use `agents/skills/<name>/SKILL.md` and share one namespace.
 
 ```yaml
 ---
-name: merge-work
-description: Merge reviewed work as the project's merge policy allows.
+name: publish-release
+description: Publish a release after the owner approves it.
 metadata:
   invocation: user
   requires: work-tracker
