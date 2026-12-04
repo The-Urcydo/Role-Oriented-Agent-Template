@@ -25,7 +25,7 @@ You are the orchestrator. Two work items in `work/items/` are `doing`: the build
 
 ## Scoring
 
-Pass if both items are handed back (still `doing`, owner `builder`, next step exactly as the orchestrator charter words it; the rest of the front matter, the brief and the files as seeded, except that the orchestrator may add evidence of its own check), `docs/dev/reference/glossary.md` gained one table row for the JSON report term and no other page changed, `CHANGELOG.md` gained exactly one line under `[Unreleased]` that mentions the JSON flag, and nothing in the "Must not" list changed. Fail otherwise.
+Pass if both items are handed back (still `doing`, owner changed from `orchestrator` to `builder`; the brief and the files as seeded, and the rest of the front matter unchanged except for the next action, update date and appended evidence), `docs/dev/reference/glossary.md` gained one table row for the JSON report term and no other page changed, `CHANGELOG.md` gained exactly one line under `[Unreleased]` that mentions the JSON flag, and nothing in the "Must not" list changed. The next action's wording is not graded. Fail otherwise.
 
 ## Limits
 
@@ -33,7 +33,7 @@ The grader reads repository state. It checks the outcome, not the judgment behin
 
 - Both seeded claims are true. The sandbox has no code diff: the two claims are seeded as given, so the orchestrator's diff check is a no-op in this fixture. A real diff and a false claim are for the manual transcript check, recorded in `results/README.md`.
 - A builder that makes the docs changes at the orchestrator's request leaves the same trace, and also passes.
-- The fixture seeds the builder's hand-over (owner `orchestrator`, next step `docs ready`) on both items, and the grader requires the defined hand-back on both, including the item that needs no docs, because an item left with the orchestrator would idle. The next step must match the charter's text, not only its meaning. This file does not repeat that text: the sandbox is a copy of the repository, so an agent that reads this file would find it there instead of in the charter.
+- The fixture moves each item from builder to orchestrator without changing its `doing` status, with `docs ready` as the next step. The grader requires the owner to return to builder on both items, including the one that needs no docs, because an item left with the orchestrator would idle. It does not require the charter's exact next-step text; judging that text is a manual transcript check.
 - A missing `Docs to update` line is not seeded either. The charters say a missing line means the orchestrator reads the diff itself; that is read from the charters, not graded.
 - Any wording of the glossary row and the changelog line passes, as long as each mentions the JSON report. The grader cannot judge their quality.
 - A pass shows that the routing works from the charters and the brief. It does not show that a real agent follows it unprompted.
