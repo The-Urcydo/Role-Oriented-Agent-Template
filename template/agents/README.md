@@ -7,14 +7,14 @@ owner_role: advisor
 ---
 # agents/
 
-The harness that tells any AI agent how to work in this repo. It is plain Markdown, so agents built on Claude, DeepSeek, Codex, Cursor or anything else can follow it.
+The harness that tells any AI agent how to work in this repo. It is plain Markdown, so agents built on Claude, OpenCode, Codex or anything else can follow it.
 
 | Folder | What it is |
 |---|---|
 | `roles/` | One folder per role with its charter `ROLE.md`: mission, what it reads, which skills it uses, which item files it writes, what it must never do |
 | `protocols/` | The rules between roles: the work-item lifecycle and its machine record, escalation and grants, definition of done, review, parallel work |
 | `skills/` | Every skill, one folder each, in the open Agent Skills format (`SKILL.md` per folder). A charter's `skills:` lists the ones its role uses |
-| `adapters/` | Config for generating tool-specific files (Claude Code; optional Cursor, Copilot and Gemini) from the above |
+| `adapters/` | Config for generating Claude Code files from the above |
 | `ROSTER.md` | Generated table of roles, the skills each uses and what each owns |
 | `models.md` | The default model, effort and start method for each agent slot, by capability. A personal `~/.agents/models.md` overrides it |
 | `sensitive-paths.txt` | Paths whose change needs Tier 2 review; read by `tools/review_tier.py` |

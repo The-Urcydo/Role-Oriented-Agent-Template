@@ -44,8 +44,8 @@ Copier generates projects from `template/`. This repository maintains that sourc
 
 | Profile | Optional modules |
 |---|---|
-| `full` (default) | product, operations, security, release, infra, evals, github |
-| `standard` | product, operations, github |
+| `full` | product, operations, security, release, infra, evals, github |
+| `standard` (default) | product, operations, github |
 | `lean` | None |
 | `custom` | Choose the modules |
 
@@ -60,7 +60,7 @@ The [module cut guide](template/docs/dev/how-to/cut-a-module.md) shows how to re
 
 ## Merge policy
 
-The question `merge_policy` decides who merges. With `agent` (the default) the orchestrator merges once CI and an independent agent review are green on the exact head, so no human reads each change first. With `owner` the owner grants each merge. Read what the default trades away in the [merge policy page](template/docs/dev/explanation/merge-policy.md) before you keep it. Change the answer later with `python -m copier update --trust --data merge_policy=owner`.
+The question `merge_policy` decides who merges. With `owner` (the default), the owner grants each merge. To opt in to `agent`, where the orchestrator merges after CI and an independent agent review are green on the exact head, pass `--data merge_policy=agent` at `copier copy`, or update an existing project with `python -m copier update --trust --data merge_policy=agent`. Read the [merge policy page](template/docs/dev/explanation/merge-policy.md) before opting in.
 
 ## Supported tools
 
@@ -68,7 +68,7 @@ The question `merge_policy` decides who merges. With `agent` (the default) the o
 - **OpenCode** follows `AGENTS.md` and its pointers into the Markdown harness. The skill installer can copy portable skills to `.opencode/skills/`.
 - **Codex** discovers `AGENTS.md` and can load project skills from `.agents/skills/`. See [Use Codex](template/docs/dev/how-to/use-with-other-agents.md#use-codex).
 
-The Cursor, GitHub Copilot and Gemini CLI adapters ship disabled. See the [tool setup guide](template/docs/dev/how-to/use-with-other-agents.md) and [adapter reference](template/agents/adapters/README.md). Golden task fixtures verify the scenario setup and grading against reference outcomes. Live agent evaluations run separately with an agent CLI.
+Other tools can compile `AGENTS.md` into native configuration with a dedicated compiler such as rulesync or ruler. Golden task fixtures verify the scenario setup and grading against reference outcomes. Live agent evaluations run separately with an agent CLI.
 
 ## Update a released project
 

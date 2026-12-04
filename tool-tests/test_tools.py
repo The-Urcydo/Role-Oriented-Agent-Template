@@ -2199,11 +2199,6 @@ class ModuleTests(RepoTestCase):
 class AdapterTests(RepoTestCase):
     def setUp(self) -> None:
         super().setUp()
-        # Every test starts from "Cursor, Copilot and Gemini off", whatever this project has enabled.
-        self.enable(cursor=False, copilot=False, gemini=False)
-        shutil.rmtree(self.repo / ".cursor", ignore_errors=True)
-        shutil.rmtree(self.repo / ".gemini", ignore_errors=True)
-        (self.repo / ".github" / "copilot-instructions.md").unlink(missing_ok=True)
         self.ok("sync_agents")
         self.ok("sync_indexes")
 
@@ -2246,105 +2241,6 @@ class AdapterTests(RepoTestCase):
         self.assertFalse((self.repo / ".claude").exists())
         self.assertFalse((self.repo / "CLAUDE.md").exists())
         self.ok("check")
-
-    def enable(self, **targets: bool) -> None:
-        t = self.repo / "agents" / "adapters" / "targets.json"
-        data = json.loads(t.read_text())
-        for name, on in targets.items():
-            data.setdefault(name, {})["enabled"] = on
-        t.write_text(json.dumps(data))
-
-    def test_cursor_adapter_writes_role_rules_and_a_short_pointer(self) -> None:
-        self.enable(cursor=True)
-        self.ok("sync_agents")
-        rules = self.repo / ".cursor" / "rules"
-        pointer = (rules / "00-repo.mdc").read_text()
-        self.assertIn("alwaysApply: true", pointer)
-        self.assertIn("`AGENTS.md`", pointer)
-        self.assertLess(len(pointer), 600, "the pointer must not copy AGENTS.md (the tool loads that file itself)")
-        role = (rules / "role-builder.mdc").read_text()
-        self.assertTrue(role.startswith("---\ndescription:"))
-        self.assertIn("alwaysApply: false", role)
-        self.assertIn("You are the **builder** role", role)
-        self.ok("check", "--strict")
-        self.ok("sync_agents", "--check")
-        charter = self.repo / "agents" / "roles" / "builder" / "ROLE.md"
-        charter.write_text(charter.read_text().rstrip() + "\n\nExtra rule.\n")
-        self.assertIn("role-builder.mdc", self.fails("sync_agents", "--check"))
-        self.ok("sync_agents")
-        self.assertIn("Extra rule.", (rules / "role-builder.mdc").read_text())
-
-    def test_claude_and_cursor_share_one_role_text(self) -> None:
-        if not _lib.load_targets(self.repo).get("claude", {}).get("enabled"):
-            self.skipTest("claude adapter disabled")
-        self.enable(cursor=True)
-        self.ok("sync_agents")
-        claude = (self.repo / ".claude" / "agents" / "builder.md").read_text().split("---\n", 2)[2]
-        cursor = (self.repo / ".cursor" / "rules" / "role-builder.mdc").read_text().split("---\n", 2)[2]
-        self.assertEqual(claude, cursor)
-
-    def test_copilot_adapter_writes_a_pointer_that_check_accepts(self) -> None:
-        self.enable(copilot=True)
-        self.ok("sync_agents")
-        text = (self.repo / ".github" / "copilot-instructions.md").read_text()
-        self.assertIn("`AGENTS.md`", text)
-        self.assertNotIn("python3 tools/", text)
-        self.ok("check", "--strict")
-        self.ok("sync_agents", "--check")
-
-    def test_gemini_adapter_writes_settings_that_check_accepts(self) -> None:
-        self.enable(gemini=True)
-        self.ok("sync_agents")
-        cfg = json.loads((self.repo / ".gemini" / "settings.json").read_text())
-        self.assertEqual(cfg["context"]["fileName"], ["AGENTS.md", "GEMINI.md"])
-        self.ok("check", "--strict")
-        self.ok("sync_agents", "--check")
-        self.enable(gemini=False)
-        self.ok("sync_agents")
-        self.assertFalse((self.repo / ".gemini").exists())
-        self.ok("check", "--strict")
-
-    def test_copilot_adapter_does_not_turn_the_github_module_on(self) -> None:
-        if "github" in _lib.load_modules(self.repo):
-            self.ok("remove_module", "github", "--apply")
-        self.enable(copilot=True)
-        self.ok("sync_agents")
-        self.assertTrue((self.repo / ".github" / "copilot-instructions.md").is_file())
-        self.assertNotIn("github", _lib.load_modules(self.repo))
-        self.ok("sync_indexes", "--check")
-        self.assertNotIn("`.github/`", (self.repo / "docs" / "dev" / "reference" / "repo-map.md").read_text())
-        self.ok("check", "--strict")
-
-    def test_cutting_the_github_module_keeps_the_copilot_pointer(self) -> None:
-        if "github" not in _lib.load_modules(self.repo):
-            self.skipTest("github module not installed")
-        self.enable(copilot=True)
-        self.ok("sync_agents")
-        self.ok("sync_indexes")
-        self.ok("remove_module", "github", "--apply")
-        self.assertTrue((self.repo / ".github" / "copilot-instructions.md").is_file())
-        self.assertFalse((self.repo / ".github" / "workflows").exists())
-        self.assertNotIn("github", _lib.load_modules(self.repo))
-        self.ok("sync_agents", "--check")
-        self.ok("sync_indexes", "--check")
-        self.ok("check", "--strict")
-
-    def test_disabling_cursor_and_copilot_removes_what_they_generated(self) -> None:
-        self.enable(cursor=True, copilot=True)
-        self.ok("sync_agents")
-        self.enable(cursor=False, copilot=False)
-        self.ok("sync_agents")
-        self.assertFalse((self.repo / ".cursor").exists())
-        self.assertFalse((self.repo / ".github" / "copilot-instructions.md").exists())
-        self.ok("check", "--strict")
-
-    def test_sync_never_overwrites_a_hand_written_copilot_file(self) -> None:
-        mine = self.repo / ".github" / "copilot-instructions.md"
-        mine.parent.mkdir(exist_ok=True)
-        mine.write_text("my own instructions\n")
-        self.enable(copilot=True)
-        self.assertIn("SKIPPED", self.fails("sync_agents"))
-        self.assertEqual(mine.read_text(), "my own instructions\n")
 
     def test_files_under_dot_cursor_are_not_checked_as_documentation(self) -> None:
         mine = self.repo / ".cursor" / "rules" / "mine.md"
@@ -2538,22 +2434,6 @@ class AdapterTests(RepoTestCase):
         self.assertNotIn("Traceback", r.stdout + r.stderr)
         self.assertIn("skill", self.fails("check"))
 
-    def test_skills_are_not_copied_to_cursor_rules(self) -> None:
-        self.set_claude()
-        self.enable(cursor=True)
-        self.ok("sync_agents")
-        rule = self.head(self.repo / ".cursor" / "rules" / "role-reviewer.mdc")
-        self.assertNotIn("skills:", rule)
-
-    def test_access_is_not_copied_to_cursor_rules(self) -> None:
-        self.set_claude()
-        self.enable(cursor=True)
-        self.add_charter_key("builder", "access: read-only")
-        self.ok("sync_agents")
-        rule = self.head(self.repo / ".cursor" / "rules" / "role-builder.mdc")
-        self.assertNotIn("disallowedTools", rule)
-        self.assertNotIn("model:", rule)
-
     def test_unknown_access_value_is_reported_by_check_and_ignored_by_sync(self) -> None:
         self.set_claude()
         self.add_charter_key("builder", "access: read-write")
@@ -2600,6 +2480,140 @@ class AdapterTests(RepoTestCase):
             self.assertNotIn("Traceback", out, bad)
             r = self.sh("sync_agents")
             self.assertNotIn("Traceback", r.stdout + r.stderr, bad)
+
+    def test_removed_adapter_targets_are_rejected_without_touching_generated_files(self) -> None:
+        targets_path = self.repo / "agents" / "adapters" / "targets.json"
+        manifest = self.repo / "agents" / "adapters" / "manifest.json"
+        retired = {
+            ".cursor/rules/old.mdc": b"old cursor rule\n",
+            ".github/copilot-instructions.md": b"old copilot instructions\n",
+            ".gemini/settings.json": b'{"old": true}\n',
+        }
+        manifest_data = json.loads(manifest.read_text(encoding="utf-8"))
+        for rel, content in retired.items():
+            path = self.repo / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+            manifest_data["files"][rel] = _lib.sha256_bytes(content)
+        manifest.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
+        before = {
+            "claude": {p.relative_to(self.repo).as_posix(): p.read_bytes()
+                       for p in (self.repo / ".claude").rglob("*") if p.is_file()},
+            "retired": {rel: (self.repo / rel).read_bytes() for rel in retired},
+            "manifest": manifest.read_bytes(),
+        }
+        original = json.loads(targets_path.read_text(encoding="utf-8"))
+        for name, config in {
+            "cursor": {"enabled": False},
+            "copilot": {"enabled": False},
+            "gemini": {"enabled": False},
+        }.items():
+            with self.subTest(name=name):
+                data = {**original, name: config}
+                targets_path.write_text(json.dumps(data), encoding="utf-8")
+                out = self.fails("check", "--strict")
+                self.assertIn("unsupported targets", out)
+                self.assertNotIn("Traceback", out)
+                for args in ((), ("--check",)):
+                    result = self.sh("sync_agents", *args)
+                    self.assertNotEqual(result.returncode, 0, (name, args, result.stdout, result.stderr))
+                    lines = [line for line in (result.stdout + result.stderr).splitlines() if line.strip()]
+                    self.assertEqual(len(lines), 1, (name, args, lines))
+                    self.assertEqual(
+                        lines[0],
+                        f"agents/adapters/targets.json: unsupported targets {name!r}: remove them; "
+                        "sync_agents.py supports only 'claude'",
+                    )
+                    self.assertNotIn("Traceback", lines[0])
+                after = {
+                    "claude": {p.relative_to(self.repo).as_posix(): p.read_bytes()
+                               for p in (self.repo / ".claude").rglob("*") if p.is_file()},
+                    "retired": {rel: (self.repo / rel).read_bytes() for rel in retired},
+                    "manifest": manifest.read_bytes(),
+                }
+                self.assertEqual(after, before, name)
+        targets_path.write_text(json.dumps(original), encoding="utf-8")
+
+    def test_retired_adapter_files_survive_after_old_target_entries_are_removed(self) -> None:
+        targets_path = self.repo / "agents" / "adapters" / "targets.json"
+        targets = json.loads(targets_path.read_text(encoding="utf-8"))
+        manifest_path = self.repo / "agents" / "adapters" / "manifest.json"
+        manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        retired = {
+            ".cursor/rules/old.mdc": b"old cursor rule\n",
+            ".github/copilot-instructions.md": b"old copilot instructions\n",
+            ".gemini/settings.json": b'{"old": true}\n',
+        }
+        for rel, content in retired.items():
+            path = self.repo / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+            manifest_data["files"][rel] = _lib.sha256_bytes(content)
+        manifest_path.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
+        targets_path.write_text(json.dumps(targets), encoding="utf-8")
+
+        self.ok("sync_agents")
+
+        for rel, content in retired.items():
+            self.assertEqual((self.repo / rel).read_bytes(), content, rel)
+        self.ok("sync_agents", "--check")
+
+    def test_custom_retired_adapter_paths_survive_sync(self) -> None:
+        manifest_path = self.repo / "agents" / "adapters" / "manifest.json"
+        manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        retired = {
+            ".cursor/myrules/role-x.mdc": b"custom cursor rule\n",
+            "docs/copilot.md": b"custom copilot instructions\n",
+        }
+        for rel, content in retired.items():
+            path = self.repo / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+            manifest_data["files"][rel] = _lib.sha256_bytes(content)
+        manifest_path.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
+
+        drift = self.fails("sync_agents", "--check")
+        for rel in retired:
+            self.assertIn(f"stale generated file (source removed): {rel}", drift)
+
+        self.ok("sync_agents")
+
+        for rel, content in retired.items():
+            self.assertEqual((self.repo / rel).read_bytes(), content, rel)
+        updated = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertTrue(set(retired).isdisjoint(updated["files"]))
+        self.ok("sync_agents", "--check")
+
+    def test_sync_never_deletes_a_manifest_path_outside_the_repository(self) -> None:
+        outside = self.repo.parent / f"{self.repo.name}-outside"
+        (outside / "sub").mkdir(parents=True, exist_ok=True)
+        victims = {
+            self.repo / "victim.txt": ".claude/agents/../../victim.txt",
+            outside / "CLAUDE.md": f"../{outside.name}/CLAUDE.md",
+            outside / "abs" / "CLAUDE.md": str(outside / "abs" / "CLAUDE.md"),
+            outside / "sub" / "x.md": ".claude/agents/linkdir/x.md",
+        }
+        (self.repo / ".claude" / "agents" / "linkdir").symlink_to(outside / "sub", target_is_directory=True)
+        manifest_path = self.repo / "agents" / "adapters" / "manifest.json"
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        for path, rel in victims.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"keep\n")
+            data["files"][rel] = _lib.sha256_bytes(b"keep\n")
+        manifest_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+        check = self.sh("sync_agents", "--check")
+        self.assertEqual(check.returncode, 1, (check.stdout, check.stderr))
+        self.assertNotIn("Traceback", check.stdout + check.stderr)
+        for rel in victims.values():
+            self.assertIn(f"stale generated file (source removed): {rel}", check.stdout)
+
+        r = self.sh("sync_agents")
+        self.assertNotIn("Traceback", r.stdout + r.stderr)
+        for path in victims:
+            self.assertTrue(path.is_file(), path)
+        (self.repo / ".claude" / "agents" / "linkdir").unlink()
+        self.ok("sync_agents", "--check")
 
     # --- non-object targets.json: one clear line from the checker and the sync, never a traceback ---
     NON_OBJECT_TARGETS = ('[]', '"a string"', '42', 'null', '{"claude": "x"}')
@@ -2679,12 +2693,11 @@ class AdapterTests(RepoTestCase):
 
     def test_use_when_replaces_the_owner_role_sentence(self) -> None:
         self.set_claude()
-        self.enable(cursor=True)
         self.add_charter_key("builder", "use_when: an orchestrator asks for a second opinion")
         self.ok("sync_agents")
-        for head in (self.claude_head("builder"), self.head(self.repo / ".cursor" / "rules" / "role-builder.mdc")):
-            self.assertIn("Use when an orchestrator asks for a second opinion.", head)
-            self.assertNotIn("owner_role is builder", head)
+        head = self.claude_head("builder")
+        self.assertIn("Use when an orchestrator asks for a second opinion.", head)
+        self.assertNotIn("owner_role is builder", head)
         self.assertIn("work item's owner_role is orchestrator", self.claude_head("orchestrator"))
 
     def test_shipped_advisor_is_not_described_by_ownership(self) -> None:

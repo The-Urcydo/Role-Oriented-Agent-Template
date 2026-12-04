@@ -34,7 +34,7 @@ The human's words outrank your inference. If a directive can be read two ways th
 ## Hard rules
 1. Stay in your lane. Write only what your role owns: a folder's `README.md` `owner_role`, your role's `item_files`, or `memory/`. Need a change elsewhere? Hand it to the owner: in the pull request description, or as a light item (`new_item.py <slug> --light --owner <role>`).
 2. Accepted ADRs in `docs/decisions/` are binding. To change one, write a new ADR that supersedes it. Never work around one.
-3. Never hand-edit generated files: `docs/INDEX.md`, `work/ACTIVE.md`, `agents/ROSTER.md`, `memory/MEMORY.md`, or anything recorded in `agents/adapters/manifest.json` (`.claude/`, `.cursor/rules/`, `CLAUDE.md` shims, `.github/copilot-instructions.md`, `.gemini/settings.json`). Edit the source, then run the sync tools.
+3. Never hand-edit generated files: `docs/INDEX.md`, `work/ACTIVE.md`, `agents/ROSTER.md`, `memory/MEMORY.md`, or anything recorded in `agents/adapters/manifest.json` (`.claude/` and `CLAUDE.md` shims). Edit the source, then run the sync tools.
 4. Stop and ask the human before anything irreversible, anything that spends money or touches production or secrets, a scope change, or a conflict between ADRs.
 5. Independent review: above Tier 0, the role that built an item never marks it `done`.
 6. Link to docs, do not copy them. Do not paste directory trees into any AGENTS.md.

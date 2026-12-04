@@ -239,7 +239,7 @@ def build_repo_map(root: Path) -> str:
                 mod_of[top] = name
     rows = []
     for d in sorted(root.iterdir()):
-        # .github is listed only while its module is installed: a Copilot adapter file alone does not make it a module
+        # .github is listed only while its module is installed.
         if not d.is_dir() or d.name in SKIP_DIRS or (d.name.startswith(".") and d.name not in mod_of):
             continue
         readme = d / "README.md"

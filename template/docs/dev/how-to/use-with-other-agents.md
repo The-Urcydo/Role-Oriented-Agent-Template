@@ -19,7 +19,7 @@ Claude Code, OpenCode and Codex are the supported tools. The harness source is p
 
 When Claude is enabled in `agents/adapters/targets.json` (the default), `tools/sync_agents.py` generates subagents under `.claude/agents/`, skills under `.claude/skills/` and `CLAUDE.md` shims that import the corresponding `AGENTS.md`. Edit the Markdown source, then run `python3 tools/sync_agents.py`. Run `python3 tools/check.py --strict` to catch drift. The [adapter guide](../../../agents/adapters/README.md) covers preload rules, how to turn the adapter off and how to manage your own files.
 
-OpenCode can use the same plain Markdown harness. Use the installer below when you want skills in its native project folder. Cursor, GitHub Copilot and Gemini adapters ship disabled. See the [adapter guide](../../../agents/adapters/README.md#turn-a-target-on-or-off) for their options.
+OpenCode can use the same plain Markdown harness. Use the installer below when you want skills in its native project folder. To generate Cursor, GitHub Copilot or Gemini CLI configuration from `AGENTS.md`, use a dedicated compiler such as rulesync or ruler.
 
 ## Use Codex
 

@@ -79,7 +79,7 @@ def _constant(name: str):
 
 @pytest.fixture(scope="module")
 def agent_project(tmp_path_factory) -> Path:
-    return generate(tmp_path_factory.mktemp("guard-agent") / "p", profile="full")
+    return generate(tmp_path_factory.mktemp("guard-agent") / "p", profile="full", merge_policy="agent")
 
 
 @pytest.fixture(scope="module")
@@ -202,7 +202,7 @@ def test_adr_0022_takes_the_routing_decision_that_adr_0021_deferred():
     old = " ".join(next((TEMPLATE / "docs/decisions").glob("0021-*.md")).read_text(encoding="utf-8").split())
     assert "**Deferred, not decided here: required under `agent`, optional under `owner`.**" in old, "0021 stays as accepted"
     index = (TEMPLATE / "docs/decisions/README.md").read_text(encoding="utf-8")
-    assert "0022-route-agent-merges-through-the-shipped-guard.md" in index and "The next number\nafter this sequence is 0026" in index
+    assert "0022-route-agent-merges-through-the-shipped-guard.md" in index and "next number\nafter this sequence is 0027" in index
 
 
 def test_the_guard_help_explains_unsupported_patterns_without_the_bash_guard(agent_project):
@@ -1287,7 +1287,7 @@ def test_the_reviewer_records_the_manifest_on_the_landed_head(agent_project):
 
 def test_the_docs_separate_the_local_floor_from_the_enforced_one(agent_project):
     policy = (agent_project / "docs/dev/explanation/merge-policy.md").read_text(encoding="utf-8")
-    row = next(line for line in policy.splitlines() if line.startswith("| `agent` (default)"))
+    row = next(line for line in policy.splitlines() if line.startswith("| `agent` |"))
     assert "the floor the reviewer computes locally with `python3 tools/review_tier.py`" in row
     assert "enforces the floor it can compute from GitHub's file records" in row
     commands = (agent_project / "docs/dev/reference/commands.md").read_text(encoding="utf-8")
@@ -1307,7 +1307,8 @@ def test_the_shipped_guard_tests_pass_in_a_generated_project(tmp_path):
     assert ran and int(ran.group(1)) >= 80 and "skipped" not in r.stderr, r.stderr[-1000:]
 
 
-@pytest.mark.parametrize("answers", [{"profile": "lean"}, {"profile": "lean", "merge_policy": "owner"}],
+@pytest.mark.parametrize("answers", [{"profile": "lean", "merge_policy": "agent"},
+                                     {"profile": "lean", "merge_policy": "owner"}],
                          ids=["lean-agent", "lean-owner"])
 def test_a_project_without_the_github_module_has_no_guard(tmp_path, answers):
     project = generate(tmp_path / "p", **answers)

@@ -706,6 +706,11 @@ def load_targets(root: Path) -> dict[str, dict[str, Any]]:
     problem = targets_shape_problem(targets)
     if problem:
         raise TargetsError(problem)
+    extra = sorted(n for n in targets if n != "claude")
+    if extra:
+        raise TargetsError(
+            f"unsupported targets {', '.join(map(repr, extra))}: remove them; sync_agents.py supports only 'claude'"
+        )
     return targets
 
 

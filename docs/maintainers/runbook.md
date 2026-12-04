@@ -21,15 +21,21 @@ xdist flags, so a local run is serial; add `-n 2` at most. CI passes `-n auto --
 itself. Root-only tool tests are exercised through a generated project. See
 [test performance](test-performance.md#reproduce) for current timings and focused runs.
 Try a branch by hand from the template checkout. Pass `--vcs-ref HEAD` to test the branch's committed contents.
-Set `probe` to a fresh destination outside the checkout:
+Set `default_probe`, `full_probe` and `full_agent_probe` to fresh destinations outside the checkout:
 
 ```bash
 python -m copier copy --defaults --trust --vcs-ref HEAD \
-  --data project_name=Probe --data profile=full . "$probe"
-(cd "$probe" && python -B tools/check.py --strict)
-(cd "$probe" && python -B tools/sync_indexes.py --check)
-(cd "$probe" && python -B tools/sync_agents.py --check)
-(cd "$probe" && python -B tools/eval_harness.py --verify-fixtures)
+  --data project_name=DefaultProbe . "$default_probe"
+python -m copier copy --defaults --trust --vcs-ref HEAD \
+  --data project_name=FullProbe --data profile=full . "$full_probe"
+python -m copier copy --defaults --trust --vcs-ref HEAD \
+  --data project_name=FullAgentProbe --data profile=full --data merge_policy=agent . "$full_agent_probe"
+for probe in "$default_probe" "$full_probe" "$full_agent_probe"; do
+  (cd "$probe" && python -B tools/check.py --strict)
+  (cd "$probe" && python -B tools/sync_indexes.py --check)
+  (cd "$probe" && python -B tools/sync_agents.py --check)
+done
+(cd "$full_agent_probe" && python -B tools/eval_harness.py --verify-fixtures)
 ```
 
 For a lean probe, use `--data profile=lean` and run the health and sync checks.

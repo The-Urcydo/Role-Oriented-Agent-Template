@@ -72,7 +72,7 @@ profile:
     "standard: product, operations, github": standard
     "lean: core only (docs, work, agents, tools, code folders)": lean
     "custom: choose modules yourself": custom
-  default: full
+  default: standard
 
 custom_modules:
   type: str
@@ -106,11 +106,11 @@ enable_claude_adapter:
 
 merge_policy:
   type: str
-  help: Who merges? The default lets an agent merge after CI and an independent agent review, so no human reads each change first
+  help: Who merges? owner (the default) means the owner grants each merge; agent lets an agent merge after CI and an independent agent review
   choices:
     "agent: an agent merges after CI and an independent agent review (the agent-review status) on the exact head": agent
     "owner: the owner approves and grants each merge": owner
-  default: agent
+  default: owner
 
 license:
   type: str
