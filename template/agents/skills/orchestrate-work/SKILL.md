@@ -34,4 +34,5 @@ Never do an irreversible action yourself: delete or change visibility of a repos
 - The brief is ambiguous, contradicts the repo, or needs a decision it does not confirm.
 - A fix loop reaches its limit (step 7), the guard refuses, or the default branch is red.
 - A step needs an irreversible action, a secret, or a ruleset change.
+- The policy is `owner` and your session does not hold the owner's grant: stop at `done` and hand back (step 8).
 - A tier 2 review needs a reviewer from a different vendor than the builder and you cannot start one. Never use a same-vendor reviewer, or name a vendor that is not the reviewer's own.
