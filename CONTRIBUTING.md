@@ -50,6 +50,10 @@ Raising the floor is a breaking change: its pull request carries the `breaking` 
 
 Release steps are in the [Releasing section of the README](README.md#releasing).
 
+## Credits
+
+The AI models and harnesses that helped build this repository are credited in [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md). If an agent helps you with a contribution, credit it the same way: a `Co-Authored-By` trailer on the commit.
+
 ## Conduct
 
 Everyone who takes part, human or agent, follows the [code of conduct](CODE_OF_CONDUCT.md).
