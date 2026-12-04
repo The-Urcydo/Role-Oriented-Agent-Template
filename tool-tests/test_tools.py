@@ -2572,6 +2572,10 @@ class AdapterTests(RepoTestCase):
             manifest_data["files"][rel] = _lib.sha256_bytes(content)
         manifest_path.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
 
+        drift = self.fails("sync_agents", "--check")
+        for rel in retired:
+            self.assertIn(f"stale generated file (source removed): {rel}", drift)
+
         self.ok("sync_agents")
 
         for rel, content in retired.items():

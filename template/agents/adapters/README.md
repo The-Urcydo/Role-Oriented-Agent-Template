@@ -26,7 +26,7 @@ python3 tools/sync_agents.py            # regenerate
 python3 tools/sync_agents.py --check    # fail if generated files differ from their source (CI runs this via check.py)
 ```
 
-`manifest.json` records a hash of every current generated file. The sync tool refuses to overwrite a file it did not generate, and removes generated Claude files whose source disappeared. Files from retired adapters remain in place but are no longer tracked or maintained.
+`manifest.json` records a hash of every current generated file. The sync tool refuses to overwrite a file it did not generate and removes stale files only from Claude output locations. Other stale manifest entries are dropped from the manifest, but their files remain on disk; retired adapter files are no longer tracked or maintained.
 
 ## Claude Code: tool limits, models, skills and descriptions
 
