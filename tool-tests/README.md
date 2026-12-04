@@ -5,6 +5,10 @@ repository root, so **generated projects do not ship them**. `tests/test_templat
 into a throwaway generated project as `tools/tests/` before running the one canonical execution
 and before counting cases with `unittest.TestLoader`.
 
+`test_merge_guarded.py` tests `tools/merge_guarded.py`, which ships only with the `github` module.
+`tests/test_generated_merge_guard.py` copies it into a generated full project and runs it there; in a
+project without the guard it skips itself.
+
 To run them by hand, generate a project and copy the files into it:
 
 ```bash

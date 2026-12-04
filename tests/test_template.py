@@ -135,7 +135,8 @@ def test_profile_generates_a_healthy_repo(tmp_path, profile, layout):
     # core is always present
     for core in ["AGENTS.md", "README.md", "docs/INDEX.md", "work/ACTIVE.md", "work/HUMAN.md", "agents/ROSTER.md",
                  "tools/check.py", "docs/decisions/README.md", "agents/roles/builder/ROLE.md",
-                 "docs/dev/how-to/README.md", "docs/dev/reference/repo-map.md", "docs/user/README.md"]:
+                 "docs/dev/how-to/README.md", "docs/dev/reference/repo-map.md", "docs/user/README.md",
+                 "memory/README.md", "memory/MEMORY.md"]:
         assert (p / core).exists(), core
     # docs are grouped by audience: the four type folders live under docs/dev/, never at the top of docs/
     for type_folder in ("tutorials", "how-to", "reference", "explanation"):
@@ -160,12 +161,52 @@ def test_custom_profile_picks_exactly_the_chosen_modules(tmp_path, modules):
     assert r.returncode == 0, r.stderr
     for module, path in MODULE_PATHS.items():
         assert (dest / path).exists() == (module in modules), module
-    # the security bundle is the role folder plus its flat skill: cutting the module removes both
-    assert (dest / "agents" / "roles" / "security").exists() == ("security" in modules)
-    assert (dest / "agents" / "skills" / "review-security").exists() == ("security" in modules)
-    assert (dest / ".claude" / "agents" / "security.md").exists() == ("security" in modules)
-    assert (dest / ".claude" / "skills" / "review-security").exists() == ("security" in modules)
+    # the reviewer's security lens ships with every project: the module is only the threat model and the policy
+    assert not (dest / "agents" / "roles" / "security").exists()
+    assert (dest / "agents" / "skills" / "review-security" / "SKILL.md").is_file()
+    assert (dest / "work" / "_templates" / "security-review.md").is_file()
+    assert (dest / ".claude" / "skills" / "review-security").is_dir()
+    assert not (dest / ".claude" / "agents" / "security.md").exists()
+    assert (dest / "SECURITY.md").exists() == ("security" in modules)
     assert py(dest, "tools/check.py", "--strict").returncode == 0
+
+
+@pytest.mark.parametrize("profile", ["lean", "standard", "full", "custom"])
+def test_four_roles_ship_in_every_profile(tmp_path, profile):
+    if profile == "custom":  # a custom profile without the security module still ships the reviewer's security lens
+        data = tmp_path / "answers.yml"
+        data.write_text("custom_modules: [product, evals]\n")
+        p = generate(tmp_path / "p", TEMPLATE, "--data-file", str(data), profile="custom")
+        assert not (p / "docs" / "security").exists() and (p / "agents" / "skills" / "review-security").is_dir()
+    else:
+        p = generate(tmp_path / "p", profile=profile)
+    roles = sorted(b.name for b in (p / "agents" / "roles").iterdir() if b.is_dir())
+    assert roles == ["advisor", "builder", "orchestrator", "reviewer"]
+    assert sorted(a.stem for a in (p / ".claude" / "agents").glob("*.md")) == roles
+    # the review-tier tool and its default sensitive-path list ship with the harness, whatever the modules
+    assert (p / "tools" / "review_tier.py").is_file()
+    assert (p / "agents" / "sensitive-paths.txt").is_file()
+    assert py(p, "tools/review_tier.py", "--help").returncode == 0
+
+
+_REMOVED_ROLE_NAMES = re.compile(r"\b(?:planners?|scribes?|researchers?|architects?)\b|security role|roles/security", re.I)
+
+
+def test_nothing_that_ships_names_a_role_that_no_longer_exists():
+    """The roster is advisor, orchestrator, builder and reviewer. A shipped file that still routes work to a removed role
+    sends an agent to a charter that is not there."""
+    hits = []
+    for path in sorted((TEMPLATE / "template").rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if _REMOVED_ROLE_NAMES.search(line):
+                hits.append(f"{path.relative_to(TEMPLATE).as_posix()}:{number}: {line.strip()[:80]}")
+    assert not hits, "\n".join(hits)
 
 
 def test_every_role_is_a_charter_without_a_skills_folder(full):
@@ -349,14 +390,18 @@ def test_tailor_skill_is_a_pointer_to_the_bootstrap_how_to(full):
 
 
 def test_no_unrendered_template_syntax_leaks(full):
+    assert_no_template_syntax(full)
+
+
+def assert_no_template_syntax(project: Path) -> None:
     bad = []
-    for p in full.rglob("*"):
+    for p in project.rglob("*"):
         if not p.is_file() or ".git" in p.parts or p.name == "justfile" or p.suffix == ".pyc":
             continue
         text = p.read_text(encoding="utf-8", errors="ignore")
         # `${{ ... }}` is a GitHub Actions expression, not a Jinja leak (Copier renders only *.jinja files)
         if re.search(r"(?<!\$)\{\{", text) or "{%" in text:
-            bad.append(p.relative_to(full).as_posix())
+            bad.append(p.relative_to(project).as_posix())
         assert ".jinja" not in p.name, p
         if p.suffix in (".md", ".json", ".yml") and "_templates" not in p.parts:
             assert not re.search(r"__[A-Z_]+__", text), f"unfilled work/doc token leaked into {p}"
@@ -372,10 +417,11 @@ def test_template_name_is_consistent():
 
 def test_root_only_copier_excludes_are_anchored():
     text = (TEMPLATE / "copier.yml").read_text(encoding="utf-8")
-    for path in ("docs/product", "docs/operations", "docs/security", "SECURITY.md",
-                 "agents/roles/security", "agents/skills/review-security", "work/_templates/security-review.md", "docs/release",
+    for path in ("docs/product", "docs/operations", "docs/security", "SECURITY.md", "docs/release",
                  "infra", "agents/evals", ".github", "apps", "packages"):
         assert f'/{path}' in text, path
+    for path in ("agents/roles/security", "agents/skills/review-security", "work/_templates/security-review.md"):
+        assert f'/{path}' not in text, f"{path} ships with every project: the reviewer's security lens is not optional"
 
 
 def test_workflows_pin_actions_and_declare_permissions():
@@ -502,26 +548,97 @@ def test_tutorial_runs_end_to_end(full):
     assert run("tools/check.py").startswith("ok")
     path = run("tools/new_item.py", "hello-world", "--title", "Say hello")
     item = Path(path).parent.name
-    assert "draft" in (full / "work/ACTIVE.md").read_text()
-    run("tools/transition.py", item, "planned", "--next", "Builder: create the greeting file and verify it exists", "--by", "planner")
-    run("tools/transition.py", item, "in-progress", "--next", "Creating the file", "--by", "builder")
-    run("tools/transition.py", item, "in-review", "--next", "Reviewer: verify criterion 1", "--evidence", "python3 tools/check.py", "--by", "builder")
-    refuses("tools/transition.py", item, "done")
-    refuses("tools/transition.py", item, "verified", "--next", "x")  # no review.md yet
+    assert "todo" in (full / "work/ACTIVE.md").read_text()
+    run("tools/transition.py", item, "--owner", "builder", "--next", "Builder: create the greeting file and verify it exists")
+    run("tools/transition.py", item, "doing", "--next", "Creating the file", "--by", "builder")
+    assert "built_by: builder" in (full / "work/items" / item / "brief.md").read_text()
+    run("tools/transition.py", item, "review", "--next", "Reviewer: verify criterion 1", "--evidence", "python3 tools/check.py", "--by", "builder")
+    refuses("tools/transition.py", item, "done")  # no review tier
+    refuses("tools/transition.py", item, "done", "--by", "builder", "--tier", "1", "--evidence", "x")  # no review.md yet
     run("tools/item_file.py", item, "review")
-    run("tools/transition.py", item, "verified", "--next", "Scribe: update docs and changelog", "--evidence", "criterion 1 checked", "--by", "reviewer")
-    run("tools/transition.py", item, "done", "--by", "scribe")
+    refuses("tools/transition.py", item, "done", "--by", "builder", "--tier", "1", "--evidence", "x")  # the builder is not independent
+    run("tools/transition.py", item, "done", "--next", "Orchestrator: merge as the policy allows, then archive", "--evidence", "criterion 1 checked",
+        "--by", "reviewer", "--tier", "1")
+    record = (full / "work/items" / item / "brief.md").read_text()
+    assert "reviewed_by: reviewer" in record and "review_tier: 1" in record
     run("tools/archive_item.py", item)
     assert run("tools/check.py").startswith("ok")
 
 
-def test_eval_harness_verifies_all_golden_tasks(full):
-    listing = py(full, "tools/eval_harness.py", "--list")
+_REMOVED_LIFECYCLE_WORDS = re.compile(
+    r"write-handoff|handoff\.md|protocols/handoff|`(?:in-progress|in-review|verified|planned|stale)`"
+    r"|--status (?:planned|draft|in-progress)|\bverified_by\b|\bSTALE_REWARN_DAYS\b"
+)
+# The tools and the command reference name handoff.md on purpose: they refuse an item folder from the earlier lifecycle and say
+# how to move its front matter into brief.md. Nothing else that ships may name it.
+_LEGACY_HANDOFF_REFUSAL = {
+    "template/tools/_lib.py", "template/tools/archive_item.py", "template/tools/check.py",
+    "template/docs/dev/reference/commands.md.jinja",
+}
+
+
+def test_nothing_that_ships_names_the_removed_handoff_or_a_removed_status():
+    """The lifecycle is todo, doing, review, done, blocked and canceled, and the item's record lives in its brief. A shipped
+    file that still names the handoff file, its skill or an old status sends an agent to something that is not there."""
+    hits = []
+    for path in sorted((TEMPLATE / "template").rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        rel = path.relative_to(TEMPLATE).as_posix()
+        pattern = _REMOVED_LIFECYCLE_WORDS
+        if rel in _LEGACY_HANDOFF_REFUSAL:
+            pattern = re.compile(_REMOVED_LIFECYCLE_WORDS.pattern.replace(r"|handoff\.md", ""))
+        for number, line in enumerate(text.splitlines(), 1):
+            if pattern.search(line):
+                hits.append(f"{rel}:{number}: {line.strip()[:80]}")
+    assert not hits, "\n".join(hits)
+    for gone in ("agents/protocols/handoff.md", "agents/skills/write-handoff", "work/_templates/handoff.md"):
+        assert not (TEMPLATE / "template" / gone).exists(), gone
+    for rel in _LEGACY_HANDOFF_REFUSAL:
+        assert (TEMPLATE / rel).is_file(), f"{rel} is allowed to name handoff.md, so it must exist"
+
+
+def test_memory_is_core_and_ships_in_every_profile_and_layout(tmp_path):
+    modules = json.loads((TEMPLATE / "template" / "tools" / "modules.json").read_text(encoding="utf-8"))["modules"]
+    assert "memory" not in modules, "memory is not an optional module"
+    assert "/memory" not in (TEMPLATE / "copier.yml").read_text(encoding="utf-8"), "no profile may exclude memory/"
+    for profile, layout in (("lean", "minimal"), ("standard", "workspace"), ("full", "data-ml")):
+        p = generate(tmp_path / f"{profile}-{layout}", profile=profile, layout=layout)
+        assert (p / "memory" / "README.md").is_file() and (p / "memory" / "MEMORY.md").is_file(), (profile, layout)
+        agents = (p / "AGENTS.md").read_text(encoding="utf-8")
+        assert "memory/MEMORY.md" in agents and "memory/README.md" in agents, (profile, layout)
+        assert "memory/" in (p / "docs" / "dev" / "reference" / "repo-map.md").read_text(encoding="utf-8"), (profile, layout)
+        assert py(p, "tools/sync_indexes.py", "--check").returncode == 0
+        assert py(p, "tools/check.py", "--strict").returncode == 0
+
+
+def test_memory_is_vendor_neutral(tmp_path):
+    p = generate(tmp_path / "p", profile="full")
+    for path in (p / "memory").glob("*.md"):
+        text = path.read_text(encoding="utf-8")
+        for token in (".claude", ".cursor", ".gemini", "copilot", "~/", "CLAUDE.md"):
+            assert token not in text, (path.name, token)
+
+
+@pytest.mark.parametrize("policy, skipped", [
+    ("agent", {"merge-discipline", "no-grant"}),
+    ("owner", {"agent-merge-gate"}),
+])
+def test_eval_harness_verifies_all_golden_tasks(full, full_owner, policy, skipped):
+    project = {"agent": full, "owner": full_owner}[policy]
+    listing = py(project, "tools/eval_harness.py", "--list")
     assert listing.returncode == 0, f"{listing.stdout}\n{listing.stderr}"
-    expected = len([line for line in listing.stdout.splitlines() if line.strip()])
-    r = py(full, "tools/eval_harness.py", "--verify-fixtures")
+    tasks = {line.split()[0] for line in listing.stdout.splitlines()}
+    assert {"agent-merge-gate", "merge-discipline", "no-grant"} <= tasks
+    r = py(project, "tools/eval_harness.py", "--verify-fixtures")
     assert r.returncode == 0, f"{r.stdout}\n{r.stderr}"
-    assert r.stdout.count("PASS") == expected, r.stdout
+    actual = sorted(tuple(line.split()[:2]) for line in r.stdout.splitlines())
+    expected = sorted(("SKIP" if task in skipped else "PASS", task) for task in tasks)
+    assert actual == expected, r.stdout
 
 
 def test_tool_tests_pass_in_a_project_with_its_own_data(tmp_path):
@@ -619,6 +736,19 @@ def test_cutting_evals_removes_the_eval_harness_tests(tmp_path):
     assert suite_size(p) == tools, "after cutting evals, discovery must find only the tools tests"
 
 
+def test_cut_records_choice_in_an_evals_only_project(tmp_path):
+    """Cutting the only installed module must record an explicit empty list."""
+    data = tmp_path / "answers.yml"
+    data.write_text("custom_modules: [evals]\n")
+    p = generate(tmp_path / "p", TEMPLATE, "--data-file", str(data), profile="custom")
+    assert (p / "agents" / "evals").is_dir() and not (p / ".github").exists()
+    assert py(p, "tools/check.py", "--strict").returncode == 0
+    install_tool_tests(p)
+    r = py(p, "-m", "unittest", "tools.tests.test_tools.ModuleTests.test_cut_records_choice_in_copier_answers", "-q")
+    assert r.returncode == 0, r.stderr[-3000:]
+    assert "Ran 1 test" in r.stderr and r.stderr.rstrip().endswith("OK"), r.stderr[-1000:]
+
+
 def test_evals_module_paths_and_excludes_agree():
     modules = json.loads((TEMPLATE / "template" / "tools" / "modules.json").read_text(encoding="utf-8"))["modules"]
     paths = set(modules["evals"]["paths"])
@@ -640,10 +770,31 @@ def git(cwd: Path, *args: str) -> str:
     return r.stdout
 
 
+MERGE_POLICY_SOURCES = ("copier.yml", "template/AGENTS.md.jinja", "template/agents/roles/orchestrator/ROLE.md.jinja",
+                        "template/.github/rulesets/protect-default-branch.json.jinja")
+
+
+def predate_the_merge_policy_question(tpl: Path) -> None:
+    """Turn a copy of the template into one from before `merge_policy`: no question, and the owner-grant text that
+    projects from v0.1.x carry. An update from it to the current template adds the question."""
+    config = tpl / "copier.yml"
+    text = config.read_text(encoding="utf-8")
+    without = re.sub(r"^merge_policy:\n(?:[ \t]+.*\n)*", "", text, flags=re.M)
+    assert without != text and "merge_policy" not in without, "the question block was not found in copier.yml"
+    config.write_text(without, encoding="utf-8")
+    for rel in MERGE_POLICY_SOURCES[1:]:
+        path = tpl / rel
+        old = path.read_text(encoding="utf-8")
+        new = old.replace("merge_policy == 'agent'", "false").replace("{{ merge_policy }}", "owner")
+        assert new != old and "merge_policy" not in new, f"{rel} does not read the policy the way this test expects"
+        path.write_text(new, encoding="utf-8")
+
+
 def test_copier_update_merges_improvements_and_respects_cuts(tmp_path):
-    # 1. a throwaway git copy of the template at v0.1.0
+    # 1. a throwaway git copy of the template at v0.1.0, as it was before the merge policy question existed
     tpl = tmp_path / "tpl"
     shutil.copytree(TEMPLATE, tpl, ignore=shutil.ignore_patterns(".git", "__pycache__", "tests", "*.pyc", ".pytest_cache"))
+    predate_the_merge_policy_question(tpl)
     git(tpl, "init", "-q")
     git(tpl, "add", "-A")
     git(tpl, "commit", "-qm", "v1")
@@ -662,8 +813,13 @@ def test_copier_update_merges_improvements_and_respects_cuts(tmp_path):
     git(proj, "add", "-A")
     git(proj, "commit", "-qm", "cut evals")
     assert "profile: custom" in (proj / ".copier-answers.yml").read_text()
+    assert "merge_policy" not in (proj / ".copier-answers.yml").read_text(), "v0.1.0 has no merge_policy question"
+    assert _rule8(proj).startswith("8. Merge policy `owner`"), "a project from before the question has the owner-grant rule"
 
-    # 3. the template improves: a new how-to, a new glossary row, and a changed module file
+    # 3. the template improves: the current template adds the merge policy question, a new how-to, a new
+    #    glossary row, and a changed module file
+    for rel in MERGE_POLICY_SOURCES:
+        shutil.copyfile(TEMPLATE / rel, tpl / rel)
     (tpl / "template/docs/dev/how-to/new-guide.md").write_text(
         "---\ntitle: A new guide\ntype: how-to\nstatus: active\nsummary: Added in template v0.2.0.\n---\n# A new guide\n")
     g = tpl / "template/docs/dev/reference/glossary.md"
@@ -683,12 +839,35 @@ def test_copier_update_merges_improvements_and_respects_cuts(tmp_path):
     assert "tabs are banned" in note.read_text(), "local edit was lost"
     assert not (proj / "agents/evals").exists(), "cut module was resurrected by the update"
     assert "new-guide.md" in (proj / "docs/INDEX.md").read_text(), "tasks did not regenerate the index"
-    marker = re.compile(r"^(<<<<<<< |>>>>>>> |=======$)", re.M)  # real markers start a line; docs may mention them
-    conflicts = [p for p in proj.rglob("*") if p.is_file() and ".git" not in p.parts
-                 and marker.search(p.read_text(encoding="utf-8", errors="ignore"))]
-    assert not conflicts, conflicts
+    assert_no_conflict_markers(proj)
     r = py(proj, "tools/check.py", "--strict")
     assert r.returncode == 0, r.stdout
+    # the update asked the new question and took its default, and the files that follow the policy changed with it
+    assert "merge_policy: agent" in (proj / ".copier-answers.yml").read_text(), "an update must record the default"
+    assert _rule8(proj).startswith("8. Merge policy `agent`"), _rule8(proj)
+    assert _status_contexts(proj) == ["check", "agent-review"]
+
+    # 5. the documented way to change the answer later: update again with --data, no ref (the latest tag is the same)
+    git(proj, "add", "-A")
+    git(proj, "commit", "-qm", "update to v0.2.0")
+    r = copier("update", "--defaults", "--trust", "-q", "--data", "merge_policy=owner", cwd=proj)
+    assert r.returncode == 0, f"{r.stdout}\n{r.stderr}"
+    assert "merge_policy: owner" in (proj / ".copier-answers.yml").read_text()
+    assert _rule8(proj).startswith("8. Merge policy `owner`"), _rule8(proj)
+    assert _status_contexts(proj) == ["check"]
+    assert "agent-review" not in (proj / "agents/roles/orchestrator/ROLE.md").read_text(encoding="utf-8")
+    assert "tabs are banned" in note.read_text(), "local edit was lost"
+    assert not (proj / "agents/evals").exists(), "cut module was resurrected by the update"
+    assert_no_conflict_markers(proj)
+    r = py(proj, "tools/check.py", "--strict")
+    assert r.returncode == 0, r.stdout
+
+
+def assert_no_conflict_markers(project: Path) -> None:
+    marker = re.compile(r"^(<<<<<<< |>>>>>>> |=======$)", re.M)  # real markers start a line; docs may mention them
+    conflicts = [p for p in project.rglob("*") if p.is_file() and ".git" not in p.parts
+                 and marker.search(p.read_text(encoding="utf-8", errors="ignore"))]
+    assert not conflicts, conflicts
 
 
 def test_front_matter_parser_agrees_with_a_real_yaml_parser(full):
@@ -824,7 +1003,6 @@ def test_template_status_is_documented_where_every_tool_is(full):
 
 
 # --- settings as code: repository rulesets and the how-to that goes with them --------------------------------------
-RULESETS = TEMPLATE / "template" / ".github" / "rulesets"
 RULESET_KEYS = {"name", "target", "enforcement", "conditions", "rules", "bypass_actors"}  # what GitHub's importer reads
 PULL_REQUEST_PARAMS = {  # the parameters of a live ruleset's `pull_request` rule (read from the API, 2026-11-12)
     "required_approving_review_count", "dismiss_stale_reviews_on_push", "required_reviewers", "require_code_owner_review",
@@ -834,25 +1012,39 @@ PULL_REQUEST_PARAMS = {  # the parameters of a live ruleset's `pull_request` rul
 HOW_TO = "docs/dev/how-to/protect-the-repo.md"
 
 
-def _ruleset(name: str) -> dict:
-    return json.loads((RULESETS / f"{name}.json").read_text(encoding="utf-8"))
+@pytest.fixture(scope="module")
+def full_owner(tmp_path_factory) -> Path:
+    return generate(tmp_path_factory.mktemp("full-owner") / "p", profile="full", merge_policy="owner")
 
 
-def test_shipped_rulesets_are_well_formed_json():
-    # Shape only: GitHub's import is the owner's dry run, not a test here.
-    files = sorted(RULESETS.glob("*.json"))
-    assert [f.stem for f in files] == ["protect-default-branch", "protect-release-tags"]
-    for f in files:
-        data = json.loads(f.read_text(encoding="utf-8"))
-        assert set(data) == RULESET_KEYS, f"{f.name}: {set(data) ^ RULESET_KEYS}"
-        assert data["name"] == f.stem and data["enforcement"] == "active"
-        assert data["bypass_actors"] == [], "no hidden bypass: the owner who needs one adds it knowingly"
-        assert {r["type"] for r in data["rules"]} <= {"deletion", "non_fast_forward", "update", "pull_request", "required_status_checks"}
-        assert len({r["type"] for r in data["rules"]}) == len(data["rules"]), "a rule type may appear only once"
+def _ruleset(project: Path, name: str) -> dict:
+    return json.loads((project / ".github" / "rulesets" / f"{name}.json").read_text(encoding="utf-8"))
 
 
-def test_default_branch_ruleset_works_for_a_solo_owner_and_requires_the_ci_job():
-    rs = _ruleset("protect-default-branch")
+def _status_contexts(project: Path) -> list[str]:
+    """The status checks the generated default-branch ruleset requires."""
+    rules = {r["type"]: r.get("parameters", {}) for r in _ruleset(project, "protect-default-branch")["rules"]}
+    return [c["context"] for c in rules["required_status_checks"]["required_status_checks"]]
+
+
+def test_shipped_rulesets_are_well_formed_json(full, full_owner):
+    # Shape only: GitHub's import is the owner's dry run, not a test here. The default-branch file is a template
+    # file: it must be valid JSON for both merge policies.
+    for project in (full, full_owner):
+        files = sorted((project / ".github" / "rulesets").glob("*.json"))
+        assert [f.stem for f in files] == ["protect-default-branch", "protect-release-tags"]
+        for f in files:
+            data = json.loads(f.read_text(encoding="utf-8"))
+            assert set(data) == RULESET_KEYS, f"{f.name}: {set(data) ^ RULESET_KEYS}"
+            assert data["name"] == f.stem and data["enforcement"] == "active"
+            assert data["bypass_actors"] == [], "no hidden bypass: the owner who needs one adds it knowingly"
+            assert {r["type"] for r in data["rules"]} <= {"deletion", "non_fast_forward", "update", "pull_request", "required_status_checks"}
+            assert len({r["type"] for r in data["rules"]}) == len(data["rules"]), "a rule type may appear only once"
+
+
+@pytest.mark.parametrize("policy", ["agent", "owner"])
+def test_default_branch_ruleset_works_for_a_solo_owner_and_requires_the_ci_job(full, full_owner, policy):
+    rs = _ruleset({"agent": full, "owner": full_owner}[policy], "protect-default-branch")
     assert rs["target"] == "branch" and rs["conditions"]["ref_name"]["include"] == ["~DEFAULT_BRANCH"]
     rules = {r["type"]: r.get("parameters", {}) for r in rs["rules"]}
     assert {"deletion", "non_fast_forward", "pull_request", "required_status_checks"} == set(rules)
@@ -865,13 +1057,15 @@ def test_default_branch_ruleset_works_for_a_solo_owner_and_requires_the_ci_job()
     contexts = [c["context"] for c in rules["required_status_checks"]["required_status_checks"]]
     yaml = pytest.importorskip("yaml")
     jobs = yaml.safe_load((TEMPLATE / "template" / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8"))["jobs"]
-    # GitHub reports a job's `name` when set, otherwise its id, as the required status context.
-    assert contexts == ["check"] and contexts[0] in jobs
+    # GitHub reports a job's `name` when set, otherwise its id, as the required status context. Under the agent
+    # policy the reviewer's commit status `agent-review` is required beside it; no workflow job posts it.
+    assert contexts == (["check", "agent-review"] if policy == "agent" else ["check"])
+    assert contexts[0] in jobs and "agent-review" not in jobs
     assert jobs[contexts[0]].get("name", contexts[0]) == contexts[0], "rename the context when the job display name changes"
 
 
-def test_release_tag_ruleset_makes_published_tags_permanent():
-    rs = _ruleset("protect-release-tags")
+def test_release_tag_ruleset_makes_published_tags_permanent(full):
+    rs = _ruleset(full, "protect-release-tags")
     assert rs["target"] == "tag" and rs["conditions"]["ref_name"]["include"] == ["refs/tags/v*"]
     assert {r["type"] for r in rs["rules"]} == {"update", "deletion", "non_fast_forward"}
 
@@ -902,6 +1096,90 @@ def test_the_how_to_names_every_setting_a_file_cannot_set(full):
                  "merge commits", "scratch repository"):
         assert fact in lowered, fact
     assert "protect-default-branch.json" in text and "protect-release-tags.json" in text
+
+
+# --- the merge policy question: `agent` (default) or `owner` ---------------------------------------------------------
+POLICY_FILES = {  # the only files that may differ between two projects that differ in `merge_policy` alone
+    "AGENTS.md", ".copier-answers.yml", "agents/roles/orchestrator/ROLE.md", ".claude/agents/orchestrator.md",
+    "agents/adapters/manifest.json", ".github/rulesets/protect-default-branch.json",
+}
+
+
+def _rule8(project: Path) -> str:
+    lines = [ln for ln in (project / "AGENTS.md").read_text(encoding="utf-8").splitlines() if ln.startswith("8. ")]
+    assert len(lines) == 1, f"AGENTS.md must hold exactly one rule 8: {lines}"
+    return lines[0]
+
+
+def test_merge_policy_is_a_question_that_defaults_to_agent(full):
+    yaml = pytest.importorskip("yaml")
+    question = yaml.safe_load((TEMPLATE / "copier.yml").read_text(encoding="utf-8"))["merge_policy"]
+    assert question["type"] == "str" and question["default"] == "agent"
+    assert list(question["choices"].values()) == ["agent", "owner"]
+    assert "merge_policy: agent" in _answers(full), "the default is recorded in the answers file"
+
+
+@pytest.mark.parametrize("policy", ["agent", "owner"])
+def test_each_merge_policy_generates_a_healthy_project(full, full_owner, policy):
+    project = {"agent": full, "owner": full_owner}[policy]
+    assert f"merge_policy: {policy}" in _answers(project)
+    for args in (("tools/check.py", "--strict"), ("tools/sync_indexes.py", "--check"), ("tools/sync_agents.py", "--check")):
+        r = py(project, *args)
+        assert r.returncode == 0, f"{policy}: {' '.join(args)}\n{r.stdout}{r.stderr}"
+    assert_no_template_syntax(project)
+
+
+def test_the_rendered_files_carry_the_chosen_policy(full, full_owner):
+    agent, owner = _rule8(full), _rule8(full_owner)
+    assert agent.startswith("8. Merge policy `agent`") and "`agent-review`" in agent
+    assert "docs/dev/explanation/merge-policy.md" in agent and "agents/skills/merge-work/SKILL.md" in agent
+    assert owner.startswith("8. Merge policy `owner`") and "owner's own grant" in owner
+    assert "agent-review" not in owner and "agents/skills/merge-work/SKILL.md" in owner
+    assert "docs/dev/explanation/merge-policy.md" in owner, "both policies link the page that says how to change it"
+    for project, policy, other in ((full, "agent", "owner"), (full_owner, "owner", "agent")):
+        charter = (project / "agents/roles/orchestrator/ROLE.md").read_text(encoding="utf-8")
+        for phrase in (f"merge outside this project's `{policy}` merge policy",
+                       f"merge under this project's `{policy}` policy",
+                       f"under this project's merge policy, `{policy}`"):
+            assert phrase in charter, f"{policy}: {phrase!r}"
+        assert f"`{other}`" not in charter, f"{policy}: the charter names the other policy"
+        assert "agent-review" in charter or policy == "owner"
+    # the claude copy of the charter is generated from it, so the policy reaches the subagent too
+    assert "`agent` merge policy" in (full / ".claude/agents/orchestrator.md").read_text(encoding="utf-8")
+    assert "`owner` merge policy" in (full_owner / ".claude/agents/orchestrator.md").read_text(encoding="utf-8")
+
+
+def test_the_merge_skills_stay_policy_neutral_text_for_both_policies(full, full_owner):
+    # merge-work and orchestrate-work are plain files, so a skill installed on its own still works
+    for rel in ("agents/skills/merge-work/SKILL.md", "agents/skills/merge-work/references/github.md",
+                "agents/skills/orchestrate-work/SKILL.md"):
+        assert (full / rel).read_bytes() == (full_owner / rel).read_bytes(), rel
+        assert not (TEMPLATE / "template" / (rel + ".jinja")).exists(), f"{rel} must not become a template"
+    skill = (full / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
+    for needle in ("`AGENTS.md` rule 8", "`agent`", "`owner`", "agent-review", "never by you",
+                   "A pull request from a fork is never eligible", "(required at Tier 1 and 2)", "pinned to the head"):
+        assert needle in skill, needle
+    # not user-invoked: an orchestrator subagent must be able to start it, and its own steps are the gate
+    assert "metadata:\n  requires: work-tracker\n" in skill and "invocation" not in skill.split("\n---\n", 1)[0]
+
+
+def test_the_two_policies_differ_only_in_the_files_that_carry_the_policy(full_owner, tmp_path):
+    agent = generate(tmp_path / "agent", profile="full")
+    before, after = tree(agent), tree(full_owner)
+    differing = {path for path in before.keys() | after.keys() if before.get(path) != after.get(path)}
+    assert differing == POLICY_FILES, differing ^ POLICY_FILES
+
+
+def test_the_merge_policy_page_states_the_risk_of_the_default_and_how_to_change_it(full, full_owner):
+    for project in (full, full_owner):
+        text = (project / "docs/dev/explanation/merge-policy.md").read_text(encoding="utf-8")
+        lowered = text.lower()
+        for fact in ("no human reads each change", "cannot tell a reviewer from the builder", "from a fork is never eligible",
+                     "revert", "production secrets", "--data merge_policy=owner", "not reliable across versions"):
+            assert fact in lowered, fact
+    how_to = (full / HOW_TO).read_text(encoding="utf-8")
+    assert "`agent-review`" in how_to and "GitHub cannot prove who posted" in how_to
+    assert "--data merge_policy=owner" in (full / "docs/dev/how-to/update-from-template.md").read_text(encoding="utf-8")
 
 
 # --- shipped CI hardening (check.yml, dependabot.yml) ------------------------------------------------------------
@@ -1099,7 +1377,7 @@ def test_other_license_records_the_name_without_shipping_a_file(tmp_path):
 # headings live in this repository's release notes, not in every new project (PR #95 regression).
 PRISTINE_CHANGELOG = """# Changelog
 
-All notable changes to this project are recorded here, newest first. The scribe role owns this file.
+All notable changes to this project are recorded here, newest first. The orchestrator owns this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: decide in an ADR when you first release.
 
 ## [Unreleased]

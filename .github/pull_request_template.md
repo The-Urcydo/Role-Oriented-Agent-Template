@@ -6,7 +6,7 @@
 <!-- Files and behavior changed, whether template/ is touched (rule 5), and any intentional out-of-scope / follow-ups. -->
 
 ## Evidence
-<!-- Commands and exact results. Always run `python -m pytest tests/test_repo_governance.py -q` and `python -m pytest tests -q`. If template/ changed, include generated-project checks (`check.py --strict`, `sync_indexes.py --check`, `sync_agents.py --check`, `eval_harness.py --verify-fixtures`, `unittest`). -->
+<!-- Commands and exact results. Always run `python -m pytest tests/test_repo_governance.py -q` locally and give the full-suite result from CI (`.github/scripts/ci_result.sh`); never run the full suite locally. If template/ changed, include generated-project checks (`check.py --strict`, `sync_indexes.py --check`, `sync_agents.py --check`, `eval_harness.py --verify-fixtures`, `unittest`). -->
 
 ## Decisions only the owner can make
 <!-- Numbered choices or trade-offs needing owner sign-off. Write "None." if there are none. -->

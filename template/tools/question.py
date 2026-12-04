@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _lib import file_lock, load_roles, parse_queue, read_text, repo_root, today, write_text  # noqa: E402
+from _lib import file_lock, load_roles, parse_queue, read_text, repo_root, require_one_line, today, write_text  # noqa: E402
 
 NONE = "_None._"
 
@@ -84,6 +84,10 @@ def ask(root: Path, title: str, asked_by: str, recommended: str, if_no_answer: s
     roles = load_roles(root)
     if roles and asked_by not in roles:
         raise ValueError(f"unknown role '{asked_by}' for --asked-by; roles: {', '.join(sorted(roles))}")
+    for name, value in (("the title", title), ("--asked-by", asked_by), ("--recommended", recommended),
+                        ("--if-no-answer", if_no_answer), ("--cost", cost), ("--options", options or ""),
+                        ("--item", item or "")):
+        require_one_line(value, name)  # the queue is read line by line: a line break would forge a field or a question
     with file_lock(root, "human-queue"):
         path, text = _load(root)
         head, open_lines, answered = _sections(text)
@@ -108,6 +112,8 @@ def _split_answered(answered: list[str]) -> tuple[list[str], list[list[str]]]:
 
 
 def answer(root: Path, qid: str, text_answer: str, by: str) -> str:
+    require_one_line(text_answer, "the answer")
+    require_one_line(by, "--by")
     with file_lock(root, "human-queue"):
         path, text = _load(root)
         head, open_lines, answered = _sections(text)

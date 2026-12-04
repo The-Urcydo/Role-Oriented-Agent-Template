@@ -13,15 +13,12 @@
       ]
     },
     "security": {
-      "summary": "Threat model, security policy and the security reviewer role.",
+      "summary": "Threat model and security policy docs. The reviewer's security lens (the `review-security` skill and `security-review.md`) ships in every project.",
       "paths": [
         "docs/security",
-        "SECURITY.md",
-        "agents/roles/security",
-        "agents/skills/review-security",
-        "work/_templates/security-review.md"
+        "SECURITY.md"
       ],
-      "removal_notes": "Delete any reviewer checklist items that mention security review. The brief template's Security review section and the reviewer's routing step stay: with the role gone, a brief that says `required` makes the reviewer ask the human. Remove that section from work/_templates/brief.md if you never want the question."
+      "removal_notes": "The reviewer's security lens stays: the brief template's Security review section, the `review-security` skill and `work/_templates/security-review.md` are core. Without `docs/security/` the skill skips the threat-model update and says so. Delete any doc of yours that mentions the threat model."
     },
     "release": {
       "summary": "Release process and checklist docs.",
@@ -55,7 +52,7 @@
         },
         {
           "path": "docs/dev/reference/commands.md",
-          "old": "| `eval_harness.py [--list] [--verify-fixtures] [--task ID] [--cmd \"...\"]` | temp sandboxes | Seeds throwaway sandboxes for golden tasks in `agents/evals/tasks/`, runs reference or external agent commands, and grades post-conditions. A task whose front matter has `needs_role: <role>` is listed only while `agents/roles/<role>/` exists |\n"
+          "old": "| `eval_harness.py [--list] [--verify-fixtures] [--task ID] [--cmd \"...\"]` | temp sandboxes | Seeds throwaway sandboxes for golden tasks in `agents/evals/tasks/`, runs reference or external agent commands, and grades post-conditions. `needs_role` names an installed role. `check.py` and `--list` report invalid metadata with the task path. |\n"
         },
         {
           "path": "tools/README.md",
@@ -64,7 +61,7 @@
       ]
     },
     "github": {
-      "summary": "CI workflows, Dependabot config, pull-request template, issue forms, release-notes categories, CODEOWNERS and repository rulesets (with the how-to that applies them).",
+      "summary": "CI workflows, Dependabot config, pull-request template, issue forms, release-notes categories, CODEOWNERS, repository rulesets (with the how-to that applies them) and the merge guard `tools/merge_guarded.py`.",
       "paths": [
         ".github/CODEOWNERS",
         ".github/ISSUE_TEMPLATE",
@@ -74,9 +71,24 @@
         ".github/rulesets",
         ".github/workflows/check.yml",
         ".github/workflows/template-update.yml",
-        "docs/dev/how-to/protect-the-repo.md"
+        "docs/dev/how-to/protect-the-repo.md",
+        "tools/merge_guarded.py"
       ],
-      "removal_notes": "Without CI, run `python3 tools/check.py` and the unit tests yourself before merging. Dependabot updates stop too. The weekly template-update issue stops too. Rulesets already imported on GitHub stay there; delete or disable them yourself. The ruleset files, the issue forms, the release-notes config and this how-to are removed."
+      "removal_notes": "Without CI, run `python3 tools/check.py` and the unit tests yourself before merging. Dependabot updates stop too. The weekly template-update issue stops too. Rulesets already imported on GitHub stay there; delete or disable them yourself. The ruleset files, the issue forms, the release-notes config and this how-to are removed. The merge guard `tools/merge_guarded.py`, its rows in `tools/README.md` and `docs/dev/reference/commands.md` and its `related_code` entry go too: the orchestrator then merges through `merge-work` alone.",
+      "text_edits": [
+        {
+          "path": "docs/dev/reference/commands.md",
+          "old": ", tools/merge_guarded.py"
+        },
+        {
+          "path": "docs/dev/reference/commands.md",
+          "old": "| `merge_guarded.py [--owner-granted] <PR number> <reviewed head sha> <reviewed files file>` | merges the pull request | Merges only when the PR is open, from this repository, based on the branch identified as the default at startup and at the reviewed head with the reviewed files; the latest run of every check is success, neutral or skipped and the GitHub Actions job `check` is success; the `agent-review` status on that head names a tier not below the floor the guard computes from GitHub's file records (a binary file counts as 0 lines there, so this floor can be lower than the local `review_tier.py` floor, which the review procedure still requires separately); and `mergeable_state` is clean. It reads `merge_policy` and the sensitive-path list from that branch's head, never from the PR; the default branch is the one `gh repo view` names once at startup, and a change of default during the run is not detected. The reviewed files file is the reviewed-files manifest: the paths of the reviewed diff, from `git diff --name-only -z <base>...<head>` of the reviewed commits, written literally as UTF-8, one per line, each followed by a line feed (a missing final line feed is also read), no blank lines or duplicates, a rename by its new path only, in any order; never made from the pull request's live file list (`merge_guarded.py --help` has the exact format). Exit 0 merged and verified; 2 refused, nothing merged (also when GitHub answers `merged: false`); 1 a read or call failed, including the merge call itself; 3 the merge call went through but the outcome is uncertain (an unparseable response, or one without `merged` or the merge commit sha) or a post-merge check failed. After 1 from the merge call and after 3, read the PR before doing anything else; never retry after 3. Run it only through the merge-guard recipe in `agents/skills/merge-work/references/github.md`, taken from the default branch by its bootstrap: under `agent`, `merge-work` merges through the recipe when the default branch has the guard; under `owner` the recipe is optional, after the owner's grant. The recipe runs `python3 -I -B tools/merge_guarded.py ...` from a fresh checkout of the default branch's head, never from the item branch, with the reviewer's reviewed-files manifest. Its one write is a merge commit pinned to the reviewed head. Running it grants no authority: it re-checks machine conditions, and whether a merge may happen is still decided by the merge procedure (`AGENTS.md`, the `merge-work` skill); `--owner-granted` (required under `owner`, refused under `agent`) only records a grant the caller already has, which the guard cannot check. It refuses when its source differs from that head, when that branch is not `main` (push CI runs only there) or when head branches are kept after a merge (when the token can read that setting). Needs `gh` |\n"
+        },
+        {
+          "path": "tools/README.md",
+          "old": "| `merge_guarded.py` | Merges a pull request only when its machine conditions hold: a same-repository head at the reviewed head, changed files equal to the reviewer's reviewed-files manifest (one path per line), the latest run of every check success, neutral or skipped and the GitHub Actions job `check` success, an `agent-review` status not below the tier floor the guard computes from GitHub's file records, and `merge_policy` and sensitive paths read from the default branch. That floor can be lower than the local `review_tier.py` floor (a binary file), which the review procedure still requires separately. Under `agent`, `merge-work` runs it through the merge-guard recipe in `agents/skills/merge-work/references/github.md` when the default branch has it (optional under `owner`, after the grant); the recipe runs `python3 -I -B tools/merge_guarded.py` from a fresh checkout of the default branch's head, and its one write is a merge commit pinned to the reviewed head. Running it grants no authority: the merge procedure still decides whether a merge may happen, and `--owner-granted` only records a grant the caller already has. The `github` module ships it |\n"
+        }
+      ]
     }
   }
 }

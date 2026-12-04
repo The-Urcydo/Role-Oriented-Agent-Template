@@ -3,7 +3,7 @@ title: Contributor docs
 type: index
 status: active
 summary: Docs for the people and agents who build and maintain this project, sorted by what the reader needs (tutorials, how-to, reference, explanation).
-owner_role: scribe
+owner_role: orchestrator
 ---
 # docs/dev/
 

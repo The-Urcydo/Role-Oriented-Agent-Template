@@ -3,7 +3,7 @@ title: Explanation
 type: index
 status: active
 summary: Background and reasoning - why the repo and its workflow are designed the way they are.
-owner_role: scribe
+owner_role: orchestrator
 ---
 # docs/dev/explanation/
 

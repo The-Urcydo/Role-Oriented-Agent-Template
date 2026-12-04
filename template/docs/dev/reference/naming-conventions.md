@@ -6,12 +6,12 @@ summary: Names for documents, work items, roles, skills, branches, commands and 
 ---
 # Naming conventions
 
-When referring to the upstream Copier source, use “the template.” Use “this project” for the repository it generated. Use Claude Code and OpenCode for agent tools, and Claude and DeepSeek for models.
+When referring to the upstream Copier source, use “the template.” Use “this project” for the repository it generated. Use Claude Code, OpenCode and Codex for agent tools, and Claude and DeepSeek for models.
 
 | Thing | Convention | Example |
 |---|---|---|
 | Ordinary files and folders | Lowercase kebab-case for docs, grouped by audience and type. Preserve controlled names and language-specific conventions. | `docs/dev/how-to/cut-a-module.md` |
-| Reserved filenames | Keep the exact spelling of `README.md`, `AGENTS.md`, `CLAUDE.md`, `ROLE.md`, `SKILL.md`, generated `INDEX.md`, `ROSTER.md`, `ACTIVE.md`, `HUMAN.md` and forge filenames. The template's Jinja source files use `.jinja`. | `docs/INDEX.md`, `.github/CODEOWNERS` |
+| Reserved filenames | Keep the exact spelling of `README.md`, `AGENTS.md`, `CLAUDE.md`, `ROLE.md`, `SKILL.md`, generated `INDEX.md`, `ROSTER.md`, `ACTIVE.md`, `MEMORY.md`, `HUMAN.md` and forge filenames. The template's Jinja source files use `.jinja`. | `docs/INDEX.md`, `.github/CODEOWNERS` |
 | Work item ID and branch | Use `YYYY-MM-DD-kebab-slug` for the ID and folder, append `.md` for a light item and prefix `item/` for the branch. | `work/items/2026-11-01-add-login/`, `work/items/2026-11-01-fix-typo.md`, `item/2026-11-01-add-login` |
 | Human question ID | Use `Q-NNNN` with four digits. | `Q-0012` |
 | Decision records | Number files `NNNN-kebab-title.md` from `0000` in this project's `docs/decisions/`. Put the number and sentence-case title in the H1. Link from “ADR NNNN” to the exact file. | `0007-use-postgresql.md`, `# 0007: Use PostgreSQL` |

@@ -3,7 +3,7 @@ title: Agents
 type: meta
 status: active
 summary: The tool-neutral agent harness (roles, protocols and skills) and the dispatch table that routes work items to roles.
-owner_role: architect
+owner_role: advisor
 ---
 # agents/
 
@@ -12,35 +12,34 @@ The harness that tells any AI agent how to work in this repo. It is plain Markdo
 | Folder | What it is |
 |---|---|
 | `roles/` | One folder per role with its charter `ROLE.md`: mission, what it reads, which skills it uses, which item files it writes, what it must never do |
-| `protocols/` | The rules between roles: handoff state machine, escalation and grants, definition of done, review, parallel work |
+| `protocols/` | The rules between roles: the work-item lifecycle and its machine record, escalation and grants, definition of done, review, parallel work |
 | `skills/` | Every skill, one folder each, in the open Agent Skills format (`SKILL.md` per folder). A charter's `skills:` lists the ones its role uses |
 | `adapters/` | Config for generating tool-specific files (Claude Code; optional Cursor, Copilot and Gemini) from the above |
 | `ROSTER.md` | Generated table of roles, the skills each uses and what each owns |
+| `models.md` | The default model, effort and start method for each agent slot, by capability. A personal `~/.agents/models.md` overrides it |
+| `sensitive-paths.txt` | Paths whose change needs Tier 2 review; read by `tools/review_tier.py` |
 
 ## Roles and sessions
 
-Roles come in three tiers. Flow roles own a status in the state machine: orchestrator, planner, builder, reviewer and the scribe. Advisory roles produce an artifact on request: architect and researcher. Optional modules are cut as one unit: security today, the role with its `review-security` skill.
+Four roles in a chain of command: owner, advisor, orchestrator, then builder and reviewer. The owner approves the shared understanding of the work; agents implement and review, and merge as the project's merge policy allows. The advisor shapes that understanding with the owner and owns decisions and this harness; the orchestrator briefs, dispatches, keeps the docs true and merges; the builder implements and never merges; the reviewer verifies independently and applies the security lens.
 
-A role runs as a hat by default: the session that holds the item reads the charter and acts as that role. A separate session is required only for review, and for security when installed: the reviewer never runs in the session that built the item. A role that needs its own context window, such as the researcher or a builder in a worktree, may run isolated; that is a choice of the session, not a status change.
+A role runs as a hat by default: the session that holds the item reads the charter and acts as that role. Review needs a fresh session: the reviewer never runs in the session that built the item, and at Tier 2 comes from a different vendor (`skills/orchestrate-work/references/review-tiers.md`). A role that needs its own context window, such as a builder in a worktree, may run isolated; that is a choice of the session, not a status change. Research is a skill (`research-question`), not a role.
 
 ## Dispatch table
 
-The orchestrator reads `work/ACTIVE.md` and routes each item by status. `tools/transition.py` sets the default owner shown here; override it with `--owner`.
+The orchestrator routes items on `work/ACTIVE.md` by status. `tools/transition.py` sets the default owner below. Override it with `--owner`.
 
-| Status | Meaning | Default next owner | What that role does |
-|---|---|---|---|
-| `draft` | Request captured, no plan yet | planner | Write `brief.md` (goal, acceptance criteria) and a plan if needed |
-| `planned` | Brief and plan exist | builder | Implement; or architect first if the brief calls for a design or ADR |
-| `in-progress` | Being built | builder | Build, test, keep the handoff current |
-| `in-review` | Built, awaiting verification | reviewer (or `security` while a required security review is out) | Verify against the acceptance criteria, write `review.md`. If the brief's Security review section says `required`, the reviewer first lends the item to security (`--owner security`, status stays `in-review`) and takes it back with `security-review.md` |
-| `verified` | Reviewer signed off | scribe (the reviewer passes `--owner orchestrator` when the builder's `Docs for the scribe:` line says `none, behavior unchanged.` and the diff agrees) | Scribe: update docs and `CHANGELOG.md`, then hand to orchestrator. Orchestrator: mark `done` |
-| `done` | Finished | orchestrator | Archive with `tools/archive_item.py` |
-| `canceled` | Dropped without shipping | orchestrator | Archive with `tools/archive_item.py` |
-| `blocked` | Waiting on something | orchestrator | Resolve it, or raise a question to the human |
-| `stale` | Idle too long | orchestrator | Re-triage: continue, re-plan, or cancel |
+| Status | Meaning | Default next owner |
+|---|---|---|
+| `todo` | Waiting to be built | orchestrator |
+| `doing` | Being built. After `docs ready` it is the orchestrator's, who puts the docs named in `Docs to update:` on the branch. | builder |
+| `review` | Built, awaiting verification. Check `Docs to update:` and the docs on the branch. | reviewer |
+| `done` | Reviewed and accepted | orchestrator |
+| `canceled` | Dropped | orchestrator |
+| `blocked` | Waiting on something | orchestrator |
 
-Full rules for each transition: `protocols/handoff.md`.
+Idle for 14 days is a `check.py` note, not a status. See `protocols/lifecycle.md` for moves, the machine record and docs before review. See the role charters for each role's steps.
 
 ## Working with non-Claude agents
 
-Any agent that can read files and run shell commands can use this harness: point it at `AGENTS.md`, tell it which role it plays, and have it read `roles/<role>/ROLE.md` plus the skills named in its `skills:` field (`ROSTER.md` lists them). Claude Code additionally gets generated subagents and skills under `.claude/` (see `adapters/README.md`). Cursor, GitHub Copilot and Gemini CLI adapters can be switched on in `adapters/targets.json`; for any other tool's native format, add a target there and extend `tools/sync_agents.py`.
+Read `adapters/README.md` to start a session, enable an adapter or add support for a tool.

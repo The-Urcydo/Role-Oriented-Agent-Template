@@ -6,21 +6,21 @@ metadata:
 ---
 # Review work
 
-**Role:** reviewer. This skill is the method. The reviewer's `ROLE.md` holds the routing: where the item goes before the verdict (the Security review section) and after it (who acts after `verified`, or back to the builder). Follow both.
+**Role:** reviewer. This skill is the method. The reviewer's `ROLE.md` holds the routing: the security lens before the verdict (the Security review section, and always at Tier 2) and where the item goes after it (`done` for the orchestrator, or back to the builder). Follow both.
 
-You must not be the role that built the item. If you were, stop and hand it to a fresh session. The review is a different mind from the build: that is the point.
+You must not be the role that built the item. If you were, stop and hand it to a fresh session. The review is a different mind from the build: that is the point. (A builder runs steps 1 and 3–6 on its own diff as its self-review, as its charter says; that is not this review. For a builder's pass before the docs hand-over, identify the needed docs and changelog changes; defer checking the `Docs to update:` claim, their completion and criteria that depend on them to its pass after the docs return.)
 
-1. Read the brief first, then the handoff, then the diff (for a light item, its single file is both). Do not start from the builder's summary.
-2. Read the brief's Security review section and route on it before any verdict, as the reviewer's `ROLE.md` says. If the item came back from security, read `security-review.md` before step 3.
+1. Read the brief first, then the pull request description, then the diff (for a light item, its single file is the brief). Do not start from the builder's summary.
+2. Settle the tier before any verdict (the higher of the one you were given and the floor on the head you review, as the reviewer's `ROLE.md` says), and read the brief's Security review section. When it says `required`, or the tier is 2 whatever it says, apply the security lens with `review-security`, as the reviewer's `ROLE.md` says; if `security-review.md` already exists, read it before step 3.
 3. Run the checks yourself. Do not trust pasted output:
    ```
    python3 tools/check.py
    <the project's test command>
    ```
 4. For each acceptance criterion, verify it and record the evidence (command, output, file path). "Looks right" is not evidence.
-5. Check the rules: accepted ADRs and file ownership respected, generated files in sync, and the builder's `Docs for the scribe:` line holds against the diff. Docs and the changelog are the scribe's job, not part of the review.
-6. Look for what the criteria do not cover: files the brief did not mention, half-finished sections, leftover placeholders, secrets, unintended deletions, tests that pass for the wrong reason.
-7. Create `review.md` with `python3 tools/item_file.py <id> review`, then fill it: a verdict (approve / changes requested / reject), per-criterion results and findings ranked by the severity scale in `agents/protocols/review.md`. Each finding says what, where, why it matters and a recommended fix. A light item has no `review.md`: fill its `## Review` section instead.
+5. Check the rules: accepted ADRs and file ownership respected, generated files in sync, and the builder's `Docs to update:` line holds against the diff (the test is in `agents/protocols/lifecycle.md`), with the docs and the changelog line it names on the branch.
+6. Look for what the criteria do not cover: files the brief did not mention, half-finished sections, leftover placeholders, secrets, unintended deletions. Run the new or changed tests against the base commit: they must fail there.
+7. Create `review.md` with `python3 tools/item_file.py <id> review`, then fill it: a verdict (approve / changes requested / reject), per-criterion results and findings ranked by the severity scale in `agents/protocols/review.md`. Each finding says what, where, why it matters and a recommended fix. A light item has no `review.md`: fill its `## Review` section instead. The landing procedure ("Land the record, then post the status") in `orchestrate-work`'s `references/review-tiers.md` then records the reviewed-files manifest on the landed head, reconciles it with the live list and posts `agent-review` where the policy allows; do neither here.
 8. Move the item as the reviewer's `ROLE.md` says for your verdict; a `reject` is routed there too.
 9. Do not fix findings yourself.
 

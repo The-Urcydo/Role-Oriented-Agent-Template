@@ -11,7 +11,7 @@ Please include:
 - the impact you believe it has;
 - any suggested fix or mitigation, if you have one.
 
-We will acknowledge your report as soon as we can and keep you informed while it is looked at. This is a small project, so there is no fixed response time. Access and approval boundaries are in [ADR 0013](docs/decisions/0013-single-owner-organization-access.md) and [ADR 0014](docs/decisions/0014-protect-main-and-report-security-privately.md); only the human owner approves changes.
+We will acknowledge your report as soon as we can and keep you informed while it is looked at. This is a small project, so there is no fixed response time. Access and merge boundaries are in [ADR 0013](docs/decisions/0013-single-owner-organization-access.md), [ADR 0014](docs/decisions/0014-protect-main-and-report-security-privately.md) and [ADR 0017](docs/decisions/0017-agent-review-replaces-owner-approval.md); the owner sets the ruleset, and agents merge only after the review gate passes.
 
 ## What is in scope
 
@@ -21,10 +21,10 @@ This repository is a Copier template, so the code that can affect you is the cod
 - the post-generation tasks in `copier.yml`. Copier's `--trust` flag lets the template run two of its own scripts (`tools/sync_indexes.py` and `tools/sync_agents.py`) after generating a project. Read them, and read any fork you generate from, before you trust it;
 - the workflows and configuration the template puts into generated projects;
 - the supported standalone skill installer, which copies portable skills from `template/agents/skills/` and skips skills that declare `metadata.requires: work-tracker`; no portability is promised for tracker-bound skills;
-- distributed skill instructions when their behavior introduces a vulnerability, for example by making an agent leak private data, run destructive commands or bypass the owner's approval.
+- distributed skill instructions when their behavior introduces a vulnerability, for example by making an agent leak private data, run destructive commands or bypass the review gates.
 
 Out of scope: vulnerabilities in Copier itself (please report those to the Copier project), in an agent tool you use with a generated project, and in a project after you generated it, which is yours to maintain. For a genuine third-party import, keep the source URL, exact revision or tag, author, license, local changes and import date in its import record and retain required notices; the policy is in [ADR 0010](docs/decisions/0010-curate-third-party-skill-imports.md). Report missing or misleading provenance privately rather than opening a public issue.
 
 ## Supported versions
 
-Before the first release (`v0.1.0`) there are no supported release tags: report against the current `main` head, and treat copies made before the tag as disposable probes. After `v0.1.0`, supported release tags receive fixes; include the tag or commit you generated from (the `_commit` line in your project's `.copier-answers.yml`). Older projects should run `copier update --trust` to move to a supported tag. A breaking upgrade of a released project ships a Copier migration and an upgrade test that updates a real generated project, as required by [ADR 0012](docs/decisions/0012-start-releases-at-v0-1-0.md).
+Supported release tags receive fixes. Include the tag or commit you generated from (the `_commit` line in your project's `.copier-answers.yml`). A copy generated from an unreleased commit is a probe: report a problem in unreleased work against the current `main` head. Older projects should run `copier update --trust` to move to a supported tag. A breaking release is labelled `breaking`, and its release notes list the affected paths and the exact manual steps; a Copier migration is not promised, as [ADR 0019](docs/decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md) records.

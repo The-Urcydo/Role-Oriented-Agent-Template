@@ -2,7 +2,7 @@
 title: Roadmap
 type: reference
 status: placeholder
-summary: What is planned in what order, and what is deliberately not planned; the planner's source for prioritizing work items.
+summary: What is planned in what order, and what is deliberately not planned; the orchestrator's source for prioritizing work items.
 ---
 # Roadmap
 

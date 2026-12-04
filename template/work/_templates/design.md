@@ -1,6 +1,6 @@
 # Design: __TITLE__
 
-Item `__ID__`. Written by the architect when the work needs a design before building. Decisions with real alternatives also get an ADR (`python3 tools/new_adr.py`).
+Item `__ID__`. Written by the advisor when the work needs a design before building. Decisions with real alternatives also get an ADR (`python3 tools/new_adr.py`).
 
 ## Problem and constraints
 

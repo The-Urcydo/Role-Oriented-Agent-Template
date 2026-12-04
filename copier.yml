@@ -23,15 +23,13 @@ _exclude:
   - "{% if 'operations' not in enabled_modules %}/docs/operations{% endif %}"
   - "{% if 'security' not in enabled_modules %}/docs/security{% endif %}"
   - "{% if 'security' not in enabled_modules %}/SECURITY.md{% endif %}"
-  - "{% if 'security' not in enabled_modules %}/agents/roles/security{% endif %}"
-  - "{% if 'security' not in enabled_modules %}/agents/skills/review-security{% endif %}"
-  - "{% if 'security' not in enabled_modules %}/work/_templates/security-review.md{% endif %}"
   - "{% if 'release' not in enabled_modules %}/docs/release{% endif %}"
   - "{% if 'infra' not in enabled_modules %}/infra{% endif %}"
   - "{% if 'evals' not in enabled_modules %}/agents/evals{% endif %}"
   - "{% if 'evals' not in enabled_modules %}/tools/eval_harness.py{% endif %}"
   - "{% if 'github' not in enabled_modules %}/.github{% endif %}"
   - "{% if 'github' not in enabled_modules %}/docs/dev/how-to/protect-the-repo.md{% endif %}"
+  - "{% if 'github' not in enabled_modules %}/tools/merge_guarded.py{% endif %}"
   - "{% if layout != 'workspace' %}/apps{% endif %}"
   - "{% if layout != 'workspace' %}/packages{% endif %}"
   - "{% if layout not in ['single', 'data-ml'] %}/src{% endif %}"
@@ -105,6 +103,14 @@ enable_claude_adapter:
   type: bool
   help: Generate Claude Code adapters (.claude/agents, .claude/skills, CLAUDE.md shims) from agents/?
   default: true
+
+merge_policy:
+  type: str
+  help: Who merges? The default lets an agent merge after CI and an independent agent review, so no human reads each change first
+  choices:
+    "agent: an agent merges after CI and an independent agent review (the agent-review status) on the exact head": agent
+    "owner: the owner approves and grants each merge": owner
+  default: agent
 
 license:
   type: str

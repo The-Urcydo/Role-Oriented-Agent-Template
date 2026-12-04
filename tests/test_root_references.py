@@ -1,14 +1,14 @@
 """Repository-level reference checks; this file is not shipped to generated projects.
 
-Two guards live here. The decision checks run in CI and make sure every citation anywhere in the
-repository names a record that exists at the repo root. The old-name scan is opt-in so it cannot
-turn CI red during the merge; W6 runs it with ROAT_ACCEPTANCE=1 and a later one-line pull request
-turns it on for good. The neighbouring guard in ``tests/test_template.py`` owns ``template/`` for
-citations, so the decision checks below do not duplicate that work.
+Three guards live here, and all run in CI. The decision checks make sure every citation anywhere in
+the repository names a record that exists at the repo root. The migration-promise check makes sure
+no doc still promises a migration with every breaking release. The old-name scan makes sure no
+tracked file still names the repositories this one replaced. The neighbouring guard in
+``tests/test_template.py`` owns ``template/`` for citations, so the decision checks below do not
+duplicate that work.
 """
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 from pathlib import Path
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DECISIONS = ROOT / "docs" / "decisions"
 THIS_FILE = Path(__file__).resolve().relative_to(ROOT).as_posix()
 
-# --- constants that W4 and W6 can change without reading the rest of this file --------------------
+# --- constants ------------------------------------------------------------------------------------
 
 # Citation shapes that name a record; capture group 1 is the four-digit number.
 DECISION_CITATIONS = (
@@ -27,7 +27,7 @@ DECISION_CITATIONS = (
     re.compile(r"decisions/(\d{4})-[a-z0-9-]+\.md"),
     re.compile(r"\b[Dd]ecision (\d{4})\b"),
 )
-# Front-matter key a consolidated record uses for the old records it replaces (W4 to confirm).
+# Front-matter key a consolidated record uses for the old records it replaces.
 REPLACES_KEY = "replaces"
 # One replacement entry: an old repository's full name, one space, its four-digit number.
 # The names are assembled from two string pieces so the old-name scan cannot match this file.
@@ -46,9 +46,6 @@ OLD_NAMES = (
     re.compile(r"review-" + "change", re.IGNORECASE),
     re.compile(r"roles/" + r"[^/\s]+/skills"),
 )
-# True while the scan is opt-in; W6 flips this one line in the follow-up pull request.
-ACCEPTANCE_GATE = True
-
 # The decision checks skip template/ (the existing guard owns it), tests/ (they spell the patterns)
 # and binary assets. The old-name scan sees every tracked UTF-8 file, template/ included.
 _DECISION_SKIP = ("template/", "tests/", ".github/assets/")
@@ -161,10 +158,30 @@ def test_replaces_entries_are_well_formed():
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.skipif(
-    os.environ.get("ROAT_ACCEPTANCE") != "1" and ACCEPTANCE_GATE,
-    reason="acceptance scan: set ROAT_ACCEPTANCE=1",
-)
+# A breaking release no longer promises a Copier migration (docs/decisions/0019-...). Accepted records keep the old
+# wording as history, the release notes may say a release has no migration, and tests spell the pattern.
+_MIGRATION_PROMISE = re.compile(
+    r"\bships? (?:an? )?(?:appropriate )?(?:Copier )?migration\b"
+    r"|\bmigration and (?:an? |its )?(?:real )?(?:generated-project )?upgrade test", re.I)
+_MIGRATION_SKIP = ("docs/decisions/", "tests/", "tool-tests/")
+
+
+def test_no_doc_promises_a_migration_with_every_breaking_release():
+    for old in ("ships a Copier migration and an upgrade test", "ships an appropriate Copier migration",
+                "a release that moves files ships a migration", "the Copier migration and its real upgrade test"):
+        assert _MIGRATION_PROMISE.search(old), f"the pattern no longer sees the old wording: {old!r}"
+    files = _tracked_files()
+    assert len(files) > 50, f"the scan saw only {len(files)} tracked UTF-8 files"
+    bad = []
+    for rel, text in files:
+        if rel.startswith(_MIGRATION_SKIP):
+            continue
+        for match in _MIGRATION_PROMISE.finditer(text):
+            line = text.count("\n", 0, match.start()) + 1
+            bad.append(f"{rel}:{line}: {match.group(0)}")
+    assert not bad, "a doc still promises a migration:\n" + "\n".join(sorted(bad))
+
+
 def test_no_file_mentions_the_old_repositories():
     problems = set()
     for rel, text in _tracked_files():

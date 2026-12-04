@@ -1,7 +1,7 @@
 ---
 title: Delegate authority by grant
 type: decision
-status: proposed
+status: superseded
 summary: Bind delegated authority to a human grant and use the existing protocols and roles.
 date: 2026-11-16
 decision_makers: human

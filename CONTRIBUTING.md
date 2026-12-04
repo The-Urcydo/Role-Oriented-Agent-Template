@@ -18,10 +18,10 @@ Thanks for your interest. This repository is the Copier template; the projects i
    python3.13 -m venv .venv && . .venv/bin/activate
    python --version   # 3.13.x
    pip install -r requirements-dev.txt
-   python -m pytest tests -q
+   python -m pytest tests/test_repo_governance.py -q
    ```
 
-   Create the environment with Python 3.13: that is the fixed minimum for the project tools and for the interpreter that starts Copier. The suite generates real projects and takes about two minutes: `pytest.ini` runs it in parallel with `pytest-xdist` and limits a bare `pytest` to `tests/`. Use `-n0` when debugging one test in order. CI runs the suite twice on Python 3.13 — once with the newest Copier and once with the floor from `requirements-dev.txt` (`copier>=9.6`, matching the 9.6.0 minimum in `copier.yml`) — plus a required Python 3.14 leg and an informational 3.15 leg that cannot block the gate. Both 3.13 legs report as `template (3.13)`; `ci-gate` aggregates the matrix, so no new required check or ruleset edit was needed. See the CI section of `docs/maintainers/decisions.md`.
+   Create the environment with Python 3.13: that is the fixed minimum for the project tools and for the interpreter that starts Copier. The full suite generates real projects and runs in CI on your pull request; `tests/conftest.py` refuses a whole-suite run elsewhere. The escape `ROAT_ALLOW_FULL_SUITE=1` is only for a local full run explicitly requested by the owner. Locally, name the test files or tests you need; a local run is serial unless you add `-n 2`. CI runs the suite twice on Python 3.13 — once with the newest Copier and once with the floor from `requirements-dev.txt` (`copier>=9.6`, matching the 9.6.0 minimum in `copier.yml`) — plus a required Python 3.14 leg and an informational 3.15 leg that cannot block the gate. Both 3.13 legs report as `template (3.13)`; `ci-gate` aggregates the matrix, so no new required check or ruleset edit was needed. See the CI section of `docs/maintainers/decisions.md`.
 3. To try your branch by hand, always pass `--vcs-ref HEAD`:
 
    ```
@@ -34,9 +34,9 @@ Thanks for your interest. This repository is the Copier template; the projects i
 
 ## What happens next
 
-A reviewer who did not write the change runs the tests and checks the pull request against its description. Then the owner approves the exact latest head and it is merged with a merge commit. A push after an approval makes it stale, so say so on the pull request before you push. Keep one topic per pull request, branched from `main` and not stacked on another pull request. The owner decides; agents and contributors propose.
+A reviewer who did not write the change runs the tests and checks the pull request against its description. The review tier comes from the diff: Tier 0 is the builder's self-check, Tier 1 an independent reviewer in a fresh context, Tier 2 a reviewer from a different vendor plus a security lens. The reviewer posts the `agent-review` commit status on the exact head. A merge needs `ci-gate` and `agent-review` green, and the orchestrator merges through the guard with a merge commit. A push makes the status stale, so say so on the pull request before you push. Keep one topic per pull request, branched from `main` and not stacked on another pull request. The owner sets direction and policy; agents implement, review and merge under the rules.
 
-Changes to the agent harness need the owner's explicit approval. The list of protected paths is in rule 3 of [AGENTS.md](AGENTS.md).
+Changes to the agent harness are Tier 2. The list of protected paths is in rule 3 of [AGENTS.md](AGENTS.md).
 
 ## Supported Python versions
 
@@ -44,7 +44,7 @@ The floor is fixed at Python 3.13 by the accepted decision to require 3.13 for t
 
 A newer push to a pull request cancels that pull request's older CI run, and a test job that runs longer than 30 minutes is stopped; runs on `main` always finish.
 
-After the first release (`v0.1.0`), raising the floor is a breaking change: it ships a Copier migration and an upgrade test that updates a real generated project, and it is called out in that release's notes. Before the first tag there is no supported upgrade chain, so pre-release probes are disposable. See the [release decision](docs/decisions/0012-start-releases-at-v0-1-0.md).
+Raising the floor is a breaking change: its pull request carries the `breaking` label and the release notes list the manual steps for a released project. `copier update` stays the supported path, and a Copier migration is optional, written only when it is cheap and safe. See the [release decision](docs/decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md).
 
 ## Releasing
 

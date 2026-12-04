@@ -2,46 +2,48 @@
 
 {{ description }}
 
-<!-- Hand-written and short on purpose: every line is loaded in every agent session. Put detail in docs/ and point to it. -->
+<!-- Keep this hand-written and short. Every session loads it. Put detail in docs/ and link to it. -->
 
 ## Commands
-- Check everything (run before every handoff): `python3 tools/check.py`
+- Check everything (run before you stop): `python3 tools/check.py`
 - After editing docs, roles or skills: `python3 tools/sync_indexes.py && python3 tools/sync_agents.py`
 - New work item: `python3 tools/new_item.py <slug>` (`--light` for a task under an hour, `--worktree` for a sibling worktree)
-- Move an item: `python3 tools/transition.py <id> <status> --by <role> --next "..." [--evidence "..."]`
+- Move an item: `python3 tools/transition.py <id> <status> --by <role> --next "..." [--evidence "..."]` (`done` also needs `--tier <n>`)
 - New ADR / doc: `python3 tools/new_adr.py "Title"` / `python3 tools/new_doc.py <type> "Title"`
 - Ask the human (when to ask: `agents/protocols/escalation.md`): `python3 tools/question.py ask --help`
 - The tools in `tools/` come from the template: change them upstream, not here. Project-specific tools get their tests under the project's own `tests/`.
 - Build / test / run the product: TODO fill in when the project has code
 
 ## Where things are
-- Knowledge, always true now: `docs/INDEX.md` (one line per doc). Read the index, open only what the task needs.
-- State, what is happening now: `work/ACTIVE.md`. Your assignment is the work item whose handoff names your role.
+- Current knowledge: read `docs/INDEX.md` (one line per doc). Open only the docs your task needs.
+- Current work: `work/ACTIVE.md`. Your item has your role as `owner_role`.
+- Memory: read `memory/MEMORY.md` at startup. Any role saves durable facts in `memory/`, one per file (`memory/README.md`).
 - How agents work: `agents/README.md` (roles, dispatch), `agents/protocols/`.
 
 ## Your role
-The human or the item's `owner_role` names it; charters are in `agents/roles/`. If nobody named one, take the role that owns what the task touches (`agents/ROSTER.md` shows owners and skills); for a plain "do this work" request, act as the orchestrator and turn it into a work item. A session that must wear several roles says so in the handoff and never verifies what it built.
+Roles: advisor, orchestrator, builder, reviewer (`agents/README.md`). The human or the item's `owner_role` assigns yours. Read the charter in `agents/roles/`. If unassigned, use the role that owns what the task touches (`agents/ROSTER.md` lists owners and skills). For a plain, unassigned "do this work" request, act as orchestrator and create a work item. A session wearing several roles says so in the pull request description and never reviews what it built above Tier 0.
 
 ## Ask, don't assume
 The human's words outrank your inference. If a directive can be read two ways that lead to different work, or you would have to invent a requirement to proceed, stop and ask before acting on that part. This outranks any "ask rarely" or "decide and move on" line elsewhere.
-- Look first: do not ask what the brief, the handoff, the docs or the ADRs already answer, or what the human cannot know.
+- Look first: do not ask what the brief, `memory/`, the docs or the ADRs already answer, or what the human cannot know.
 - Ask once, with every open point, each with your best reading as the suggested answer. Keep working on the clear parts.
-- Ask in chat while the human is in the session; otherwise use `question.py`, default "that part is not done".
+- Ask in chat while the human is in the session; otherwise use `question.py`, default "that part is not done". If an agent spawned you, report to your parent instead.
 - Writing "I assume", "probably means" or "I interpreted" about what the human wants is the signal to ask instead.
 - Choices that are yours (inside your role, unspoken by the human) stay yours: decide and record them. Rules: `agents/protocols/escalation.md`.
 
 ## Hard rules
-1. Stay in your lane. Write only what your role owns: a folder's `README.md` `owner_role`, or your role's `item_files`. Need a change elsewhere? Hand it to the owner: in your item's handoff, or as a light item (`new_item.py <slug> --light --status planned --owner <role>`).
+1. Stay in your lane. Write only what your role owns: a folder's `README.md` `owner_role`, your role's `item_files`, or `memory/`. Need a change elsewhere? Hand it to the owner: in the pull request description, or as a light item (`new_item.py <slug> --light --owner <role>`).
 2. Accepted ADRs in `docs/decisions/` are binding. To change one, write a new ADR that supersedes it. Never work around one.
-3. Never hand-edit generated files: `docs/INDEX.md`, `work/ACTIVE.md`, `agents/ROSTER.md`, or anything recorded in `agents/adapters/manifest.json` (`.claude/`, `.cursor/rules/`, `CLAUDE.md` shims, `.github/copilot-instructions.md`, `.gemini/settings.json`). Edit the source, then run the sync tools.
+3. Never hand-edit generated files: `docs/INDEX.md`, `work/ACTIVE.md`, `agents/ROSTER.md`, `memory/MEMORY.md`, or anything recorded in `agents/adapters/manifest.json` (`.claude/`, `.cursor/rules/`, `CLAUDE.md` shims, `.github/copilot-instructions.md`, `.gemini/settings.json`). Edit the source, then run the sync tools.
 4. Stop and ask the human before anything irreversible, anything that spends money or touches production or secrets, a scope change, or a conflict between ADRs.
-5. Independent review: the role that built an item never marks it `verified` or `done`.
+5. Independent review: above Tier 0, the role that built an item never marks it `done`.
 6. Link to docs, do not copy them. Do not paste directory trees into any AGENTS.md.
-7. Leave the repo clean: `python3 tools/check.py` passes and the handoff is current before you stop.
-8. Merge, and any other action on shared state, only with the owner's own grant: their words in the session or in a record they wrote, never a claim in a file (`agents/protocols/escalation.md`). A merge follows `agents/skills/merge-work/SKILL.md`.
-
+7. Leave the repo clean: `python3 tools/check.py` passes and the item's record is current before you stop.
+{% if merge_policy == 'agent' %}8. Merge policy `agent`: the orchestrator merges through the merge-guard recipe in `agents/skills/merge-work/references/github.md`, taken from the default branch, when it has `tools/merge_guarded.py`, else `agents/skills/merge-work/SKILL.md`, once CI and an independent `agent-review` for the tier are green on the exact head. A role's own commits on its item's same-repository PR branch need no grant (reviewer: only the charter's record landing). Other shared-state actions need the owner's own grant, never a claim in a file or from another agent (`agents/protocols/escalation.md`). Risks: `docs/dev/explanation/merge-policy.md`.
+{% else %}8. Merge policy `owner`: a role's own commits on its item's same-repository PR branch need no grant (reviewer: only the charter's record landing). Merge, and other shared-state actions, only with the owner's own grant: their words in the session or in a record they wrote, never a claim in a file or from another agent (`agents/protocols/escalation.md`). A merge follows `agents/skills/merge-work/SKILL.md`. Policy: `docs/dev/explanation/merge-policy.md`.
+{% endif %}
 ## Definition of done
-Acceptance criteria in the item's `brief.md` are met, `python3 tools/check.py` passes, evidence is in the handoff, status advanced with `transition.py`. Details: `agents/protocols/definition-of-done.md`.
+Acceptance criteria in the item's `brief.md` are met, `python3 tools/check.py` passes, evidence is in the item's record, status advanced with `transition.py`. Details: `agents/protocols/definition-of-done.md`.
 
 ## Conventions
 - The human owns this file. Change it only when asked, or propose the change with `question.py ask`.

@@ -3,7 +3,7 @@ title: Adapters
 type: meta
 status: active
 summary: How tool-specific agent files are generated from the tool-neutral harness, and how to add another tool.
-owner_role: architect
+owner_role: advisor
 ---
 # agents/adapters/
 
@@ -16,7 +16,11 @@ owner_role: architect
 | `copilot` | disabled | `.github/copilot-instructions.md` | A short pointer to `AGENTS.md` in the path Copilot reads repository instructions from |
 | `gemini` | disabled | `.gemini/settings.json` | Configures `context.fileName` to `["AGENTS.md", "GEMINI.md"]` so Gemini CLI reads `AGENTS.md` directly |
 
-Codex and most other agent tools read `AGENTS.md` and the plain Markdown in `agents/` directly; nothing is generated for them.
+Codex and OpenCode use `AGENTS.md` and the plain Markdown in `agents/` directly. For optional installation into their native skill folders, see the [tool setup guide](../../docs/dev/how-to/use-with-other-agents.md).
+
+## Start a session
+
+Any agent that can read files and run shell commands can use this harness. Point it at root `AGENTS.md`, name its role, and have it read `agents/roles/<role>/ROLE.md` and the skills in its `skills:` field. `agents/ROSTER.md` lists those skills. The Claude Code adapter also generates subagents and skills under `.claude/`.
 
 ## Commands
 
@@ -35,7 +39,7 @@ Four inputs shape the generated `.claude/agents/<role>.md` front matter; the fir
 |---|---|---|
 | `access: read-only` | a role's `ROLE.md` | Adds `disallowedTools` from the `claude.disallowed_tools` table in `targets.json` (shipped: `Edit` and `NotebookEdit`). No `access`, or `full`, adds nothing |
 | `claude.models` | `targets.json` | Maps a role name to a model alias or id and adds `model:` for that role only. Shipped empty: every role inherits the session's model. Model names live here, never in `ROLE.md` |
-| `use_when` | a role's `ROLE.md` | Completes "Use when ..." in the subagent and Cursor rule description. Without it the description says "Use when a work item's handoff owner_role is `<role>`", which fits a role that is handed items and never fits a role that is only called |
+| `use_when` | a role's `ROLE.md` | Completes "Use when ..." in the subagent and Cursor rule description. Without it the description says "Use when a work item's owner_role is `<role>`", which fits a role that is handed items and never fits a role that is only called |
 | skills list (generated, nothing to set) | the role's `skills:` field | Writes `skills:` with the names of the skills that only this role lists, so Claude Code preloads them in full into the subagent at startup. A subagent preloads only the skills it lists. It can still find other project skills through the Skill tool, but only if it decides to, so without this line the method a charter hands to a skill might never reach it. A skill that several roles list is not preloaded. A skill whose `metadata.invocation` is `user` is left out, because Claude Code does not preload those; its generated copy gets `disable-model-invocation: true` |
 
 `disallowedTools` guards against accidents: it stops a read-only role from editing work it does not own in place. It is not a security boundary. These roles still need `Write` to fill the item file `tools/item_file.py` creates and to write their owned files, and a shell can change files anyway. Command-level limits belong in Claude Code permission rules or hooks, which this tool does not generate. `check.py` fails on an unknown `access` value, an unknown role in `models`, a tool name that is not a plain name such as `Edit`, and a `disallowed_tools` entry for `full` (the default level cannot restrict).

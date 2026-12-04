@@ -12,28 +12,29 @@ A [Copier](https://copier.readthedocs.io) template for one human and several AI 
 
 **Requires** Python 3.13+, Git and Copier 9.6+.
 
-The first release is `v0.1.0`. The owner authorizes it after the required checks pass and the golden eval evidence is accounted for. Until then, use the following command in a disposable directory to preview the committed `HEAD`. Start projects you plan to keep from a release tag. Once the release exists, omit `--vcs-ref HEAD` to use the latest release, or pass `--vcs-ref v0.1.0` to select the first.
+The command below uses the latest release tag. To pin a release, add `--vcs-ref <tag>`; the tags are on the [releases page](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/releases). To try an unreleased branch, see the [maintainer runbook](docs/maintainers/runbook.md).
 
 From an active Python 3.13+ virtual environment, run:
 
 ```bash
 python -m pip install 'copier>=9.6.0'
-python -m copier copy --trust --vcs-ref HEAD gh:The-Urcydo/Role-Oriented-Agent-Template projects/my-app/my-app
+python -m copier copy --trust gh:The-Urcydo/Role-Oriented-Agent-Template projects/my-app/my-app
 cd projects/my-app/my-app
 git init && git add -A && git commit -m "Initial commit from Role-Oriented-Agent-Template"
 python -B tools/check.py --strict
 python -B tools/check.py --stubs
 ```
 
-`--trust` lets Copier run the trusted template's tasks to build the indexes and agent adapters. Use the same environment's Python for Copier and the project tools. The initial commit gives Copier a pristine baseline. `--stubs` lists placeholders to fill or remove. Follow the [bootstrap guide](template/docs/dev/how-to/bootstrap-from-template.md) in your generated project.
+Copier asks a few questions: the project name and description, the profile, layout, Claude adapter, merge policy and license. `--trust` lets Copier run the trusted template's tasks to build the indexes and agent adapters. Use the same environment's Python for Copier and the project tools. The initial commit gives Copier a pristine baseline. `--stubs` lists placeholders to fill or remove. Follow the [bootstrap guide](template/docs/dev/how-to/bootstrap-from-template.md) in your generated project.
 
 ## What you get
 
 | Layer | Folder | Purpose |
 |---|---|---|
 | Documentation | `docs/` | Docs by audience and Diátaxis type, plus project decision records numbered from `0000` |
-| Work tracker | `work/` | Work items, handoffs, a generated board and human queue, with evidence and independent review required to mark work done |
-| Agent harness | `agents/` | Shared protocols, eight role charters in the full profile and one flat skill library |
+| Work tracker | `work/` | Work items with a six-state lifecycle and a machine-written record (who built, who reviewed, at which tier, with what evidence), a generated board and a human queue |
+| Repo memory | `memory/` | Durable facts that outlive a session or an item, one per file with a generated index; vendor-neutral |
+| Agent harness | `agents/` | Shared protocols, four role charters (advisor, orchestrator, builder, reviewer) and one flat skill library |
 | Tooling | `tools/` | Standard-library Python (3.13+) for health checks, sync, work tracking and other project tasks |
 | Code | Layout-dependent | Placeholder directories for your own stack |
 
@@ -57,16 +58,21 @@ Copier generates projects from `template/`. This repository maintains that sourc
 
 The [module cut guide](template/docs/dev/how-to/cut-a-module.md) shows how to remove a module and record the cut in `.copier-answers.yml` so later updates preserve it.
 
+## Merge policy
+
+The question `merge_policy` decides who merges. With `agent` (the default) the orchestrator merges once CI and an independent agent review are green on the exact head, so no human reads each change first. With `owner` the owner grants each merge. Read what the default trades away in the [merge policy page](template/docs/dev/explanation/merge-policy.md) before you keep it. Change the answer later with `python -m copier update --trust --data merge_policy=owner`.
+
 ## Supported tools
 
 - **Claude Code** uses generated `.claude/` adapters and `CLAUDE.md` shims, enabled by default.
 - **OpenCode** follows `AGENTS.md` and its pointers into the Markdown harness. The skill installer can copy portable skills to `.opencode/skills/`.
+- **Codex** discovers `AGENTS.md` and can load project skills from `.agents/skills/`. See [Use Codex](template/docs/dev/how-to/use-with-other-agents.md#use-codex).
 
 The Cursor, GitHub Copilot and Gemini CLI adapters ship disabled. See the [tool setup guide](template/docs/dev/how-to/use-with-other-agents.md) and [adapter reference](template/agents/adapters/README.md). Golden task fixtures verify the scenario setup and grading against reference outcomes. Live agent evaluations run separately with an agent CLI.
 
 ## Update a released project
 
-After `v0.1.0`, read the [release notes](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/releases), start with a clean Git project and run `python -m copier update --trust` from its root. Review the merged changes, resolve conflicts, resync and run the project checks. Recorded module cuts stay cut. Breaking updates of released projects ship a Copier migration and a test that upgrades a real generated project. See the [update guide](template/docs/dev/how-to/update-from-template.md) and [ADR 0012](docs/decisions/0012-start-releases-at-v0-1-0.md).
+Read the [release notes](https://github.com/The-Urcydo/Role-Oriented-Agent-Template/releases) first. A breaking release says so at the top and lists the affected paths and the exact manual steps; a Copier migration is not promised ([ADR 0019](docs/decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md)). Then start with a clean Git project and run `python -m copier update --trust` from its root: Copier asks the questions added since your version once, and recorded module cuts stay cut. Review the merged changes, resolve conflicts, do the manual steps, resync and run the project checks. See the [update guide](template/docs/dev/how-to/update-from-template.md).
 
 ## Maintain or contribute
 

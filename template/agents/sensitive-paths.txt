@@ -1,0 +1,49 @@
+# Paths whose change needs Tier 2 review. One pattern per line; edit it to fit this project.
+# `python3 tools/review_tier.py` reads it when the repository has no .github/sensitive-paths.txt;
+# the rules and the tiers are in agents/skills/orchestrate-work/references/review-tiers.md.
+# A name ending in "/" is a directory prefix. "*" matches within one path segment and "**" crosses
+# directories ("**/AGENTS.md" matches a nested file; the root file needs its own line). A name
+# without "*" is an exact path. Lines starting with "#" are comments.
+#
+# Agent instructions and the agent harness (this list is in agents/, so a change to it is Tier 2):
+AGENTS.md
+CLAUDE.md
+**/AGENTS.md
+**/CLAUDE.md
+agents/
+.claude/
+.cursor/
+.gemini/
+# CI, repository settings and the project's tooling:
+.github/
+tools/
+.copier-answers.yml
+justfile
+# Memory facts and ADRs: every session reads memory/, and an accepted ADR binds every agent, so an edit to either changes how agents behave:
+memory/
+docs/decisions/
+# Dependency manifests and lockfiles, at the root and in any folder:
+pyproject.toml
+**/pyproject.toml
+requirements*.txt
+**/requirements*.txt
+uv.lock
+**/uv.lock
+poetry.lock
+**/poetry.lock
+package.json
+**/package.json
+package-lock.json
+**/package-lock.json
+pnpm-lock.yaml
+**/pnpm-lock.yaml
+yarn.lock
+**/yarn.lock
+go.mod
+**/go.mod
+go.sum
+**/go.sum
+Cargo.toml
+**/Cargo.toml
+Cargo.lock
+**/Cargo.lock

@@ -2,12 +2,12 @@
 title: Front matter schema
 type: reference
 status: active
-summary: The required and optional front matter keys for docs, ADRs, handoffs, roles, skills and folder READMEs.
+summary: The required and optional front matter keys for docs, ADRs, work items, memory facts, roles, skills and folder READMEs.
 related_code: [tools/_lib.py, tools/check.py, tools/sync_agents.py]
 ---
 # Front matter schema
 
-Front matter is a small YAML subset at the top of a Markdown file between `---` lines. Use single-line `key: value` scalars, inline lists `[a, b]` or block lists (`- a`). Quote values that contain `: ` or ` #`. The only supported nested structure is the one-level skill `metadata` map below.
+Front matter is a small YAML subset at the top of a Markdown file between `---` lines. Use single-line `key: value` scalars (a line break or a control character other than a tab inside a line is an error), inline lists `[a, b]` or block lists (`- a`). Quote values that contain `: ` or ` #`. The only supported nested structure is the one-level skill `metadata` map below.
 
 ## Docs (`docs/**`, except folders starting with `_`)
 
@@ -27,19 +27,31 @@ In the type folders `tutorials/`, `how-to/`, `reference/` and `explanation/` (un
 
 Docs keys plus: `date` (required once `accepted`), `decision_makers`, `supersedes` (list of numbers), `superseded_by` (required when `superseded`).
 
-## Handoff (`work/items/<id>/handoff.md` or `<id>.md`)
+## Work item record (the top of `work/items/<id>/brief.md`, or of `<id>.md` for a light item)
 
 | Key | Required | Meaning |
 |---|---|---|
 | `id` | yes | Equals the folder or file name: `YYYY-MM-DD-kebab-slug` |
 | `title` | yes | Human title |
-| `status` | yes | `draft` `planned` `in-progress` `in-review` `verified` `done` `blocked` `stale` `canceled` |
+| `status` | yes | `todo` `doing` `review` `done` `blocked` `canceled` (idle is a note from `check.py`, not a status) |
 | `owner_role` | yes | The role that must act next; must exist in `agents/roles/` |
 | `next_action` | yes unless `done` | One sentence for the next role (or reason when `blocked` / `canceled`) |
 | `do_not` | no | List of things to avoid |
-| `evidence` | required from `in-review` on | List of commands run or links |
-| `built_by` `verified_by` | yes for `verified`/`done` | Roles recorded when `--by` is passed to `transition.py`; `built_by` is set once, and `verified_by` must not equal `built_by` |
+| `evidence` | required from `review` on | List of commands run or links |
+| `built_by` | yes from `review` on | Role recorded by `transition.py --by` when the item first enters `doing`; set once, never overwritten |
+| `built_agent` `reviewed_agent` | no | `<vendor>/<model>`, recorded with `--agent`; when both are set they must not be the same agent at Tier 1, and must come from different vendors (the part before the first `/`, compared without regard to case) at Tier 2 |
+| `reviewed_by` | yes for `done` | Role recorded by `transition.py --by` on `done`; at Tier 1 and 2 it must differ from `built_by` |
+| `review_tier` | yes for `done` | `0`, `1` or `2`, recorded with `--tier` on `done` |
 | `created` `updated` | yes | ISO dates |
+
+## Memory fact (`memory/<name>.md`)
+
+| Key | Required | Meaning |
+|---|---|---|
+| `name` | yes | Kebab-case, equal to the file name without `.md` |
+| `description` | yes | One line, shown in the generated `memory/MEMORY.md` |
+| `type` | yes | `project` `decision` `reference` `feedback` |
+| `updated` | yes | ISO date; bump it when the fact changes |
 
 ## Role charters
 
@@ -59,7 +71,7 @@ One charter lives at `agents/roles/<role>/ROLE.md`.
 | `access` | no | `full` (default) or `read-only` |
 | `use_when` | no | Nonempty phrase that completes “Use when …” for a callable role |
 
-A `read-only` role can write its declared item files and files in folders it owns. The [adapter guide](../../../agents/adapters/README.md) explains how Claude Code translates the hint to `disallowedTools` and where that control is limited. For a role handed items, omit `use_when` to generate the default description based on the item's `owner_role`. Roster groupings such as lifecycle, callable and optional describe the roles in prose. See [the generated roster](../../../agents/ROSTER.md) for each role's skill list.
+A `read-only` role can write its declared item files and files in folders it owns. The [adapter guide](../../../agents/adapters/README.md) explains how Claude Code translates the hint to `disallowedTools` and where that control is limited. For a role handed items, omit `use_when` to generate the default description based on the item's `owner_role`; for a role the owner starts or another role calls, such as the advisor, set it. See [the generated roster](../../../agents/ROSTER.md) for each role's skill list.
 
 ## Skills
 
@@ -76,8 +88,8 @@ All source skills use `agents/skills/<name>/SKILL.md` and share one namespace.
 
 ```yaml
 ---
-name: merge-work
-description: Merge reviewed work when the owner explicitly starts the procedure.
+name: publish-release
+description: Publish a release after the owner approves it.
 metadata:
   invocation: user
   requires: work-tracker

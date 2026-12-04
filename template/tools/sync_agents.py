@@ -35,7 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _lib import (  # noqa: E402
-    RESTRICTING_LEVELS, SKIP_DIRS, TOOL_NAME_RE, folder_owners, load_roles, load_targets, read_fm, read_text,
+    RESTRICTING_LEVELS, SKIP_DIRS, TOOL_NAME_RE, TargetsError, folder_owners, load_roles, load_targets, read_fm, read_text,
     claude_skill_text, read_skill_fm, repo_root, sha256_bytes, skill_folders, skill_listers, write_text, yaml_scalar,
 )
 
@@ -79,7 +79,7 @@ def _role_description(role: str, fm: dict) -> str:
     when = fm.get("use_when")
     if isinstance(when, str) and when.strip():
         return f"{mission} Use when {' '.join(when.split()).rstrip('. ')}."
-    return f"{mission} Use when a work item's handoff owner_role is {role}."
+    return f"{mission} Use when a work item's owner_role is {role}."
 
 
 def _preloadable_skills(root: Path) -> dict[str, list[str]]:
@@ -123,7 +123,12 @@ def _claude_extra_head(role: str, fm: dict, cfg: dict, skills: list[str] | None 
     models = cfg.get("models")
     model = models.get(role) if isinstance(models, dict) else None
     if isinstance(model, str) and model.strip():
-        lines.append(f"model: {yaml_scalar(model.strip())}")
+        try:
+            lines.append(f"model: {yaml_scalar(model.strip())}")
+        except ValueError:  # a line break or control character; check.py reports it too
+            raise ValueError(
+                f"agents/adapters/targets.json: claude.models['{role}'] must be one line without control characters"
+            ) from None
     level = fm.get("access")
     table = cfg.get("disallowed_tools")
     tools = table.get(level) if isinstance(table, dict) and level in RESTRICTING_LEVELS else None
@@ -146,7 +151,7 @@ def _role_brief(role: str, fm: dict, body: str, owned: list[str]) -> list[str]:
     return [
         f"You are the **{role}** role for this repository.",
         "",
-        f"Before acting, read `AGENTS.md`, your charter `agents/roles/{role}/ROLE.md`, and `agents/protocols/handoff.md`.",
+        f"Before acting, read `AGENTS.md`, your charter `agents/roles/{role}/ROLE.md`, and `agents/protocols/lifecycle.md`.",
         "",
         f"- Reads: {lst('reads')}",
         f"- Folders and files you exclusively own: {folders}",
@@ -322,14 +327,21 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{p}: metadata must hold indented `key: value` lines (invocation, requires), or be left out; "
                   f"run `python3 tools/check.py`")
         return 1
-    if args.check:
-        problems = drift(root)
-        for p in problems:
-            print(p)
-        return 1 if problems else 0
-    log = sync(root)
-    print("\n".join(log) if log else "adapters already up to date")
-    return 1 if any(line.startswith("SKIPPED") for line in log) else 0
+    try:
+        if args.check:
+            problems = drift(root)
+            for p in problems:
+                print(p)
+            return 1 if problems else 0
+        log = sync(root)
+        print("\n".join(log) if log else "adapters already up to date")
+        return 1 if any(line.startswith("SKIPPED") for line in log) else 0
+    except TargetsError as exc:
+        print(f"agents/adapters/targets.json: {exc}")
+        return 1
+    except ValueError as exc:
+        print(f"error: {exc}")
+        return 1
 
 
 if __name__ == "__main__":

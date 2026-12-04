@@ -7,8 +7,9 @@ Outputs (deterministic, so `--check` can detect drift):
                              SPLIT_THRESHOLD docs; it then lists every doc of that folder
   docs/dev/reference/repo-map.md top-level folders and workspace components, from each folder README `summary`
   docs/dev/reference/modules.md  installed modules and how to cut them
-  work/ACTIVE.md             board of in-flight work items, from handoff front matter
+  work/ACTIVE.md             board of work items, from each item's record (the front matter of brief.md or the item file)
   agents/ROSTER.md           roles, the skills each lists, ownership and item files, from agents/roles/<role>/ROLE.md
+  memory/MEMORY.md           one line per fact file in memory/, from each fact's front matter
 
 Usage: python3 tools/sync_indexes.py [--check]
 """
@@ -21,14 +22,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _lib import (  # noqa: E402
-    DOCS_FOLDER_AUDIENCE, GENERATED_BANNER, SKIP_DIRS, TYPE_FOLDERS, TYPED_AUDIENCE_DIRS, FrontMatterError,
-    doc_audience, doc_type_dir, folder_owners, iter_docs, iter_items, load_modules, load_roles,
-    parse_front_matter, read_fm, read_text, repo_root, write_text,
+    DOCS_FOLDER_AUDIENCE, GENERATED_BANNER, MEMORY_DIR, MEMORY_INDEX, MEMORY_TYPES, SKIP_DIRS, TYPE_FOLDERS,
+    TYPED_AUDIENCE_DIRS, FrontMatterError, doc_audience, doc_type_dir, folder_owners, iter_docs, iter_items,
+    load_modules, load_roles, parse_front_matter, read_fm, read_text, repo_root, write_text,
 )
 
 SPLIT_THRESHOLD = 40
 BOARD_LIMIT = 60
-STATUS_ORDER = ["blocked", "in-review", "in-progress", "planned", "draft", "stale", "verified", "done", "canceled"]
+STATUS_ORDER = ["blocked", "review", "doing", "todo", "done", "canceled"]
 AUDIENCE_ORDER = ["dev", "user", "product", "ops", "security"]
 AUDIENCE_TITLES = {
     "dev": "Contributors (dev)",
@@ -179,7 +180,7 @@ def build_docs_indexes(root: Path, virtual: dict[Path, str]) -> dict[Path, str]:
             feeders.setdefault(key, set()).add(group)
             title = f"{_section_title(section)} index ({group})"
             sub = [
-                _front(title, "index", f"Generated one-line-per-doc map of docs/{group}/.", "scribe"),
+                _front(title, "index", f"Generated one-line-per-doc map of docs/{group}/.", "orchestrator"),
                 f"# {title}",
                 "",
             ]
@@ -194,7 +195,7 @@ def build_docs_indexes(root: Path, virtual: dict[Path, str]) -> dict[Path, str]:
     lines = [
         _front("Docs index", "index",
                "Generated one-line-per-doc map of docs/. Read this first, then open only what the task needs.",
-               "scribe"),
+               "orchestrator"),
         "# Docs index",
         "",
         "Pick your audience, then what you need: learn, do a task, look up a fact, or understand why.",
@@ -268,7 +269,7 @@ def build_repo_map(root: Path) -> str:
             + "\n".join(ws_rows) + "\n"
         )
     return (
-        _front("Repo map", "reference", "Generated table of top-level folders, workspace components, and what each is for.", "scribe")
+        _front("Repo map", "reference", "Generated table of top-level folders, workspace components, and what each is for.", "orchestrator")
         + "# Repo map\n\n| Folder | Purpose |\n|---|---|\n" + "\n".join(rows) + "\n" + ws_section
     )
 
@@ -277,7 +278,7 @@ def build_modules_doc(root: Path) -> str:
     modules = load_modules(root)
     lines = [
         _front("Modules", "reference",
-               "Generated registry of the optional modules installed here and how to cut each one.", "scribe"),
+               "Generated registry of the optional modules installed here and how to cut each one.", "orchestrator"),
         "# Modules",
         "",
         "Optional capabilities live in self-contained paths. Core never links into them (`check.py` enforces it).",
@@ -303,9 +304,9 @@ def build_board(root: Path) -> str:
     rows = []
     for item in iter_items(root):
         fm = {}
-        if item.handoff.exists():
+        if item.record.exists():
             try:
-                fm, _ = parse_front_matter(read_text(item.handoff))
+                fm, _ = parse_front_matter(read_text(item.record))
             except FrontMatterError:
                 fm = {}
         fm = fm or {}
@@ -324,7 +325,7 @@ def build_board(root: Path) -> str:
                "Generated board of in-flight work items. The orchestrator dispatches from this.", "orchestrator"),
         "# Active work board",
         "",
-        "Dispatch rule: `agents/protocols/handoff.md`. Move items with `python3 tools/transition.py`.",
+        "Dispatch rule: `agents/README.md`; states and moves: `agents/protocols/lifecycle.md`. Move items with `python3 tools/transition.py`.",
         "",
     ]
     if not rows:
@@ -332,7 +333,7 @@ def build_board(root: Path) -> str:
     else:
         lines += ["| Item | Status | Owner | Next action | Updated |", "|---|---|---|---|---|"]
         for r in rows[:BOARD_LIMIT]:
-            link = f"items/{r['id']}.md" if r["light"] else f"items/{r['id']}/handoff.md"
+            link = f"items/{r['id']}.md" if r["light"] else f"items/{r['id']}/brief.md"
             lines.append(f"| [{r['id']}]({link}) | {r['status']} | {r['owner']} | {r['next']} | {r['updated']} |")
         if len(rows) > BOARD_LIMIT:
             lines.append(f"\n_{len(rows) - BOARD_LIMIT} more not shown. Archive finished work: `python3 tools/archive_item.py --sweep`._")
@@ -349,12 +350,12 @@ def build_roster(root: Path) -> str:
     lines = [
         _front("Agent roster", "reference",
                "Generated table of agent roles, the skills each lists, what each owns, and which work-item files each writes.",
-               "architect"),
+               "advisor"),
         "# Agent roster",
         "",
         "Ownership comes from each folder README's `owner_role` (nearest ancestor wins) plus each role's `ROLE.md` in `roles/<role>/`.",
         "A role's skills are the ones its charter lists in `skills:`; every skill lives in `skills/<name>/`.",
-        "Dispatch rule: `protocols/handoff.md`.",
+        "Dispatch rule: `README.md`; states and moves: `protocols/lifecycle.md`.",
         "",
         "| Role | Mission | Owns (exclusive writes) | Item files | Skills |",
         "|---|---|---|---|---|",
@@ -367,6 +368,33 @@ def build_roster(root: Path) -> str:
         listed = fm.get("skills")
         skills = ", ".join(f"[`{s}`](skills/{s}/SKILL.md)" for s in (listed if isinstance(listed, list) else [])) or "—"
         lines.append(f"| [`{name}`](roles/{name}/ROLE.md) | {fm.get('mission', '(missing)')} | {', '.join(own) or '—'} | {items} | {skills} |")
+    return "\n".join(lines) + "\n"
+
+
+# --------------------------------------------------------------------- memory
+def build_memory_index(root: Path) -> str:
+    """memory/MEMORY.md: one line per fact file, from its front matter. A malformed fact is listed as such, so the
+    index never hides it (check.py reports the reason)."""
+    facts: list[tuple[str, str, str]] = []
+    for p in sorted((root / MEMORY_DIR).glob("*.md")):
+        if p.name in ("README.md", MEMORY_INDEX):
+            continue
+        fm = read_fm(p)
+        kind = str(fm.get("type") or "").strip()
+        facts.append((p.stem, str(fm.get("description") or "").strip() or "(no description)", kind if kind in MEMORY_TYPES else "?"))
+    lines = [
+        "# Memory index",
+        "",
+        GENERATED_BANNER,
+        "",
+        "One line per fact, from each fact file's front matter. Read this at the start of a session, open only the facts the task needs."
+        " What belongs here and how to add or retire a fact: [README.md](README.md).",
+        "",
+    ]
+    if not facts:
+        lines.append("_No facts yet._")
+    else:
+        lines += [f"- [{name}]({name}.md) ({kind}): {description}" for name, description, kind in facts]
     return "\n".join(lines) + "\n"
 
 
@@ -385,6 +413,8 @@ def build_outputs(root: Path) -> dict[Path, str]:
         out[root / "work" / "ACTIVE.md"] = build_board(root)
     if (root / "agents" / "roles").is_dir():
         out[root / "agents" / "ROSTER.md"] = build_roster(root)
+    if (root / MEMORY_DIR).is_dir():
+        out[root / MEMORY_DIR / MEMORY_INDEX] = build_memory_index(root)
     return out
 
 

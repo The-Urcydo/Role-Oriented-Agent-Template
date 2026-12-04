@@ -19,7 +19,7 @@ _approve | changes requested | reject_, with one sentence on why.
 - [ ] No accepted ADR contradicted
 - [ ] No file changed outside its owner's remit
 - [ ] Generated files in sync
-- [ ] The builder's `Docs for the scribe:` line holds against the diff (the scribe runs unless this review routes the item to the orchestrator)
+- [ ] The builder's `Docs to update:` line holds against the diff, and the docs and changelog line it names are on the branch
 
 ## Findings
 
