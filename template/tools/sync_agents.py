@@ -182,6 +182,10 @@ def _claude_outputs(root: Path, cfg: dict) -> dict[str, bytes]:
         if (sk / "SKILL.md").exists():
             for f in sorted(sk.rglob("*")):
                 if f.is_file() and "__pycache__" not in f.parts:
+                    source = f.relative_to(root).as_posix()
+                    if not inside_root(root, source, resolve=True):
+                        print(f"warning: skipped skill source {source!r}: must resolve inside the repository", file=sys.stderr)
+                        continue
                     data = f.read_bytes()
                     if f == sk / "SKILL.md":
                         data = claude_skill_text(data.decode("utf-8")).encode("utf-8")
