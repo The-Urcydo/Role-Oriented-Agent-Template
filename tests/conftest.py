@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-ESCAPE = "ROAT_ALLOW_FULL_SUITE"
+ESCAPE = "WORKCHARTER_ALLOW_FULL_SUITE"
 
 
 def _whole_suite_args(config: pytest.Config) -> list[str]:

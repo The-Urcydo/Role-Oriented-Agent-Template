@@ -11,7 +11,7 @@ Please include:
 - the impact you believe it has;
 - any suggested fix or mitigation, if you have one.
 
-We will acknowledge your report as soon as we can and keep you informed while it is looked at. This is a small project, so there is no fixed response time. Access and merge boundaries are in [ADR 0013](docs/decisions/0013-single-owner-organization-access.md), [ADR 0014](docs/decisions/0014-protect-main-and-report-security-privately.md) and [ADR 0017](docs/decisions/0017-agent-review-replaces-owner-approval.md); the owner sets the ruleset, and agents merge only after the review gate passes.
+We will acknowledge your report as soon as we can and keep you informed while it is looked at. This is a small project, so there is no fixed response time. Access and merge boundaries are in [ADR 0025](docs/decisions/0025-move-the-repository-to-the-owners-personal-account.md), [ADR 0014](docs/decisions/0014-protect-main-and-report-security-privately.md) and [ADR 0017](docs/decisions/0017-agent-review-replaces-owner-approval.md); the owner sets the ruleset, and agents merge only after the review gate passes.
 
 ## What is in scope
 

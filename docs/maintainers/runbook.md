@@ -5,7 +5,7 @@ rules are in [AGENTS.md](../../AGENTS.md). Commands use `gh api` (the REST API) 
 
 ## Set up and test
 ```
-python3.13 -m venv ../roat-venv && . ../roat-venv/bin/activate
+python3.13 -m venv ../workcharter-venv && . ../workcharter-venv/bin/activate
 python -m pip install -r requirements-dev.txt
 export PYTHONDONTWRITEBYTECODE=1
 python -B -m pytest tests/test_repo_governance.py -q -p no:cacheprovider
@@ -14,7 +14,7 @@ The full suite runs in CI, not on a maintainer's machine. Open a draft PR early;
 merge with `main`. Read the result for the pushed head with `.github/scripts/ci_result.sh`: it waits for the run of
 that exact commit and reports `ci-gate` (exit 0 pass, 1 fail with the failing tests and log tail, 2 cancelled,
 3 no run). Do not use `gh pr checks --watch`: it also waits for `agent-review`. `tests/conftest.py` refuses a
-whole-suite run (a directory, or every test module) outside GitHub Actions; `ROAT_ALLOW_FULL_SUITE=1` overrides it only when the owner asks. It
+whole-suite run (a directory, or every test module) outside GitHub Actions; `WORKCHARTER_ALLOW_FULL_SUITE=1` overrides it only when the owner asks. It
 catches accidents, not a deliberate opt-out: `--noconftest` skips it like the escape, so do not use it.
 Locally, name the test files or tests you need. `pytest.ini` limits a bare `pytest` to `tests/` and sets no
 xdist flags, so a local run is serial; add `-n 2` at most. CI passes `-n auto --maxprocesses 8 --dist worksteal`
@@ -58,7 +58,7 @@ For a lean probe, use `--data profile=lean` and run the health and sync checks.
 - **`mergeable_state` reads `unknown` or null for a while** after `main` moves, and is null in the list endpoint.
   Read the single PR (`pulls/<N>`) and poll every 10 seconds, up to about 2 minutes.
 - **A push makes `agent-review` stale.** Say so on the PR first; a PR comment or a description edit does not make it current again.
-- **Reading Dependabot PR failures:** `gh api repos/The-Urcydo/Role-Oriented-Agent-Template/actions/jobs/<job id>/logs` shows
+- **Reading Dependabot PR failures:** `gh api repos/nguyenquocduyloc/workcharter/actions/jobs/<job id>/logs` shows
   the log of a failed job. A floor above the Python floor shows up as a `pip install` failure.
 
 ## Change a CI job name or the matrix
@@ -84,7 +84,7 @@ The PR is Tier 2: a reviewer from a different vendor than the builder, plus a se
 ## Review a PR
 Use a separate worktree, not your working folder.
 1. Read `AGENTS.md`, then the PR description. List the files with
-   `gh api repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N>/files --jq '.[].filename'`; they must match the description.
+   `gh api repos/nguyenquocduyloc/workcharter/pulls/<N>/files --jq '.[].filename'`; they must match the description.
 2. Check the head out in a worktree. Read the full-suite result from CI (`.github/scripts/ci_result.sh <head>`
    must exit 0); do not run the full suite locally. Run the governance test and any named tests the change needs
    there, and, if `template/` changed, the probe checks above, one probe at a time.
@@ -122,8 +122,8 @@ Only a head branch in this repository is eligible.
 
 The reviewer posts the status after the review its tier requires, naming the tier and the reviewer:
 ```
-head=$(gh api repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N> --jq .head.sha)
-gh api -X POST "repos/The-Urcydo/Role-Oriented-Agent-Template/statuses/$head" \
+head=$(gh api repos/nguyenquocduyloc/workcharter/pulls/<N> --jq .head.sha)
+gh api -X POST "repos/nguyenquocduyloc/workcharter/statuses/$head" \
   -f state=success -f context=agent-review \
   -f description="tier=<0|1|2> reviewer=<vendor>/<model>"
 ```
@@ -146,7 +146,7 @@ the tool, and GitHub gives the guard no line count for it, so the tool is the st
 
 The orchestrator merges through the guard:
 ```
-gh api --paginate repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N>/files --jq '.[].filename' | sort > /tmp/reviewed-files.txt
+gh api --paginate repos/nguyenquocduyloc/workcharter/pulls/<N>/files --jq '.[].filename' | sort > /tmp/reviewed-files.txt
 .github/scripts/merge_guarded.sh <N> <reviewed head sha> /tmp/reviewed-files.txt
 ```
 Run the guard from a verified checkout with the canonical remote and normal `origin/main` tracking. It
@@ -171,9 +171,9 @@ computed from the changed files; and `mergeable_state` is clean. Then it merges 
 
 Without the guard, the owner merges in the UI. For the manual API path, right before merging re-read the live PR:
 ```
-gh api repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N> --jq '{state,base:.base.ref,head:.head.sha,mergeable_state}'
-gh api --paginate repos/The-Urcydo/Role-Oriented-Agent-Template/commits/<head>/check-runs --jq '.check_runs[] | [.name,.conclusion] | @tsv'
-gh api repos/The-Urcydo/Role-Oriented-Agent-Template/commits/<head>/status \
+gh api repos/nguyenquocduyloc/workcharter/pulls/<N> --jq '{state,base:.base.ref,head:.head.sha,mergeable_state}'
+gh api --paginate repos/nguyenquocduyloc/workcharter/commits/<head>/check-runs --jq '.check_runs[] | [.name,.conclusion] | @tsv'
+gh api repos/nguyenquocduyloc/workcharter/commits/<head>/status \
   --jq '{state,statuses:[.statuses[]|{context,state,description}]}'
 ```
 Merge only if all of this holds: the PR is open on `main`; its head is the one you reviewed and the file list is
@@ -181,7 +181,7 @@ unchanged; `ci-gate` and `agent-review` are green on that head; every other chec
 skipped; `mergeable_state` is `clean`. Then merge with a merge commit pinned to the head, so the call fails if
 anything was pushed after the review:
 ```
-gh api -X PUT repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N>/merge -f merge_method=merge -f sha=<head>
+gh api -X PUT repos/nguyenquocduyloc/workcharter/pulls/<N>/merge -f merge_method=merge -f sha=<head>
 ```
 To record the review, add `-F commit_message=@<file>`. Afterwards check that the branch was deleted
 (`git ls-remote --exit-code --heads origin <branch>` exits 2) and that the `test` workflow on `main` succeeded.
@@ -189,14 +189,14 @@ To record the review, add `-F commit_message=@<file>`. Afterwards check that the
 ## Dependabot PRs
 Read the PR before posting `agent-review`. Check the changed file, `template (3.13)` and the package's `Requires-Python`
 against the floor. To close one the owner does not want: comment why (and that `@dependabot reopen` brings it
-back), then `gh api -X PATCH repos/The-Urcydo/Role-Oriented-Agent-Template/pulls/<N> -f state=closed`.
+back), then `gh api -X PATCH repos/nguyenquocduyloc/workcharter/pulls/<N> -f state=closed`.
 
 ## Check live rulesets
 
 Read the repository's rulesets, including inherited rulesets, before relying on a live control.
 
 ```bash
-gh api --paginate 'repos/The-Urcydo/Role-Oriented-Agent-Template/rulesets?includes_parents=true' \
+gh api --paginate 'repos/nguyenquocduyloc/workcharter/rulesets?includes_parents=true' \
   --jq '.[] | [.name, .target, .enforcement, ._links.self.href] | @tsv'
 ```
 

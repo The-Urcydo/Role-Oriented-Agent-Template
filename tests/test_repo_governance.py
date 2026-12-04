@@ -192,6 +192,10 @@ def check_codeowners_lines_share_one_owner_set(root: Path) -> list[str]:  # a
             for pattern, owners in entries if pattern != "*" and owners != catch_all[0]]
 
 
+def test_codeowners_names_only_the_current_owner():
+    assert codeowners_owners(ROOT) == {"nguyenquocduyloc"}
+
+
 @check
 def check_rule_3_lists_the_protected_paths(root: Path) -> list[str]:  # b
     from_codeowners = protected_paths(root)
@@ -239,7 +243,7 @@ def check_rule_1_does_not_name_accounts(root: Path) -> list[str]:  # d
     if not leaked:
         return []
     return [f"{RULES} rule 1 names the account(s) {leaked}; the rules must not pin an account, because "
-            f"who the owner is lives in the organization context. {CODEOWNERS} is the list of record."]
+            f"the owner and access model live in the access decision. {CODEOWNERS} is the list of record."]
 
 
 @check
@@ -311,11 +315,12 @@ def replace_once(root: Path, rel: str, old: str, new: str) -> None:
     (root / rel).write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
-def drop_an_owner_on_one_codeowners_line(root: Path) -> None:
+def change_owner_on_one_codeowners_line(root: Path) -> None:
     for raw in (root / CODEOWNERS).read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if line and not line.startswith("#") and not line.startswith("*"):
-            replace_once(root, CODEOWNERS, raw, " ".join(line.split()[:-1]))
+            pattern = line.split()[0]
+            replace_once(root, CODEOWNERS, raw, f"{pattern} @other-owner")
             return
     pytest.fail("no non-catch-all CODEOWNERS line to mutate")
 
@@ -351,7 +356,7 @@ def name_an_account_in_rule_1(root: Path) -> None:
 
 
 MUTATIONS = {
-    "one_codeowners_line_loses_an_owner": (drop_an_owner_on_one_codeowners_line, "a_codeowners_lines"),
+    "one_codeowners_line_has_a_different_owner": (change_owner_on_one_codeowners_line, "a_codeowners_lines"),
     "codeowners_gains_a_path": (add_a_path_to_codeowners, "b_rule_3_paths"),
     "rule_3_loses_a_path": (unbacktick_a_path_in_rule_3, "b_rule_3_paths"),
     "rule_3_gains_a_path": (add_a_path_to_rule_3, "b_rule_3_paths"),

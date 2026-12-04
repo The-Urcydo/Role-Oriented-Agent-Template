@@ -25,7 +25,7 @@ resolve from this directory. Shipped files cited here are under `../../template/
 | [0010](0010-curate-third-party-skill-imports.md) | Curate third-party skill imports |
 | [0011](0011-require-python-3-13.md) | Require Python 3.13 |
 | [0012](0012-start-releases-at-v0-1-0.md) | Start releases at v0.1.0 (migration and upgrade-test promise superseded by 0019; the start at v0.1.0 stands) |
-| [0013](0013-single-owner-organization-access.md) | Keep single-owner organization access |
+| [0013](0013-single-owner-organization-access.md) | Keep single-owner organization access (superseded by 0025) |
 | [0014](0014-protect-main-and-report-security-privately.md) | Protect main and report security privately |
 | [0015](0015-delegate-merges-under-a-guard.md) | Delegate merges to the orchestrator under a guard (superseded by 0017) |
 | [0016](0016-delegate-authority-by-grant.md) | Delegate authority by grant (superseded by 0018) |
@@ -37,12 +37,14 @@ resolve from this directory. Shipped files cited here are under `../../template/
 | [0022](0022-route-agent-merges-through-the-shipped-guard.md) | Route agent merges through the shipped guard (extends 0021) |
 | [0023](0023-define-who-asks-the-owner.md) | Define who asks the owner (supersedes 0018 only for the advisor-only rule; the rest of 0018 stands) |
 | [0024](0024-let-a-role-land-its-own-record.md) | Let a role land its own record on the item branch (clarifies rule 8; supersedes no accepted record) |
+| [0025](0025-move-the-repository-to-the-owners-personal-account.md) | Move the repository to the owner's personal account (supersedes 0013) |
 | [0026](0026-default-to-owner-merges-and-the-standard-profile-and-drop-unmaintained-adapters.md) | Default to owner merges and the standard profile, and drop unmaintained adapters (supersedes 0005 only for its adapter-support sentence and 0019 only for the default `merge_policy` answer) |
 
 Use the [guard audit instructions](0015-delegate-merges-under-a-guard.md#audit-across-the-cutover)
 to resolve a historical `Delegated-under: ADR-0015` trailer against the guard decision effective
 when the merge ran. New merges carry `Delegated-under: ADR-0017`. Record 0017 also replaces the
-owner-approval requirement in records 0013, 0014 and 0016; their other decisions stand. Record 0018
+owner-approval requirement in records 0013, 0014 and 0016; their other decisions stand unless later superseded.
+Record 0025 supersedes the remaining access model of 0013. Record 0018
 replaces the eight-role roster of 0006 and supersedes 0016; the admission test of 0006 stays in force.
 Record 0019 retires the migration and upgrade-test promise of 0012 (its start at v0.1.0 stands) and adds the
 `merge_policy` question that 0017 announced.
@@ -53,4 +55,6 @@ sentence of 0019 that says a generated project does not get the guard. It change
 merge, the ruleset stays the enforced gate, and this repository keeps its bash guard.
 Record 0022 extends 0021 and takes the routing decision it deferred: under `agent` the orchestrator merges through the shipped guard, run from the default branch's own commit, when the default branch has it, and under `owner` the guard stays optional. It supersedes nothing, and the guard's code does not change.
 Record 0023 defines who asks the owner: chat, by the advisor or any session the human started; a spawned agent reports to its parent; `work/HUMAN.md` is the record, not the channel. It supersedes only the sentence of 0018 that makes the advisor the only role that talks to the owner.
-Record 0024 treats a role's own commits on its item's same-repository pull-request branch as briefed work, and limits the reviewer to one checked record-landing procedure. It changes neither merge authority nor grant delegation. Record 0026 sets new-project defaults and removes three unmaintained adapters, with only the partial supersessions listed in its body.
+Record 0024 treats a role's own commits on its item's same-repository pull-request branch as briefed work, and limits the reviewer to one checked record-landing procedure. It changes neither merge authority nor grant delegation.
+Record 0025 moves the repository to the owner's personal account. ADR 0017's merge gate and review tiers stand; the organization access context no longer applies.
+Record 0026 sets new-project defaults and removes three unmaintained adapters, with only the partial supersessions listed in its body.

@@ -15,7 +15,7 @@ REFUSAL = "the full suite runs in CI"
 
 def _local_env(**extra: str) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items()
-           if k not in ("GITHUB_ACTIONS", "ROAT_ALLOW_FULL_SUITE") and not k.startswith("PYTEST_")}
+           if k not in ("GITHUB_ACTIONS", "WORKCHARTER_ALLOW_FULL_SUITE") and not k.startswith("PYTEST_")}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env.update(extra)
     return env
@@ -47,7 +47,7 @@ def test_named_test_files_run_locally():
     assert REFUSAL not in r.stdout + r.stderr
 
 
-@pytest.mark.parametrize("extra", [{"GITHUB_ACTIONS": "true"}, {"ROAT_ALLOW_FULL_SUITE": "1"}])
+@pytest.mark.parametrize("extra", [{"GITHUB_ACTIONS": "true"}, {"WORKCHARTER_ALLOW_FULL_SUITE": "1"}])
 def test_ci_and_the_escape_variable_allow_the_whole_suite(extra):
     r = _collect("tests", **extra)
     assert r.returncode == 0, r.stdout + r.stderr

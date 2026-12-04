@@ -10,11 +10,10 @@ scaffold described in [ADR 0004](../decisions/0004-organize-docs-by-audience-and
 
 ## Standing rules
 
-- **Access.** [ADR 0013](../decisions/0013-single-owner-organization-access.md) and the organization
-  context describe the single human owner and how their accounts are used.
-  [CODEOWNERS](../../.github/CODEOWNERS) names the accounts that satisfy the repository check. The
-  owner keeps the ruleset, repository settings and every irreversible action; agents do not approve
-  and do not change settings.
+- **Access.** [ADR 0025](../decisions/0025-move-the-repository-to-the-owners-personal-account.md)
+  describes the single owner account and shared agent credentials. [CODEOWNERS](../../.github/CODEOWNERS)
+  names the owner account. The owner keeps the ruleset, repository settings and every irreversible
+  action; agents do not approve and do not change settings.
 - **Main and security.** [ADR 0014](../decisions/0014-protect-main-and-report-security-privately.md)
   records merge commits, pinned workflows and private reporting. [ADR 0017](../decisions/0017-agent-review-replaces-owner-approval.md)
   replaces its owner-approval and Code Owner review requirements. The required gates are `ci-gate`
