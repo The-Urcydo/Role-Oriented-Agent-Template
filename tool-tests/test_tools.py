@@ -1870,7 +1870,7 @@ class BriefTemplateTests(unittest.TestCase):
             self.assertIn("`agent`", policy, name)
             self.assertIn("`owner`", policy, name)
             self.assertIn("owner's own grant", policy, name)
-            self.assertIn("read it from the default branch as step 1 of `agents/skills/merge-work/SKILL.md` says", policy, name)
+            self.assertIn("Read the merge policy from the default branch as step 1 of `agents/skills/merge-work/SKILL.md` says", policy, name)
             # an unreadable policy fails closed, with no grant exception; the owner's grant belongs to a verified `owner` policy
             unreadable = re.search(r"If you cannot read it there, post nothing and return your (?:verdict|self-check)[^.]*\.", policy)
             self.assertIsNotNone(unreadable, name)
