@@ -1871,7 +1871,11 @@ class BriefTemplateTests(unittest.TestCase):
             self.assertIn("`owner`", policy, name)
             self.assertIn("owner's own grant", policy, name)
             self.assertIn("read it from the default branch as step 1 of `agents/skills/merge-work/SKILL.md` says", policy, name)
-            self.assertIn("cannot read the policy", policy, name)  # an unreadable policy fails closed: nothing is posted
+            # an unreadable policy fails closed, with no grant exception; the owner's grant belongs to a verified `owner` policy
+            unreadable = re.search(r"If you cannot read it there, post nothing and return your (?:verdict|self-check)[^.]*\.", policy)
+            self.assertIsNotNone(unreadable, name)
+            self.assertNotIn("grant", unreadable.group(0), name)
+            self.assertRegex(policy, r"Under `owner`[^.]*owner's own grant", name)
         self.assertIn("A light item cannot hold `security-review.md`", block)
 
     def test_the_builder_template_and_the_dispatch_rule(self) -> None:
@@ -1879,8 +1883,18 @@ class BriefTemplateTests(unittest.TestCase):
         self.assertIn("record the reviewed-files manifest as \"The status\" in `agents/skills/orchestrate-work/references/review-tiers.md`", builder)
         self.assertIn("reviewed-files manifest path if you posted a Tier 0 status", builder)
         self.assertIn("Decide a reversible, low-cost choice inside your role", builder)
-        briefs = (ROOT / "agents" / "skills" / "orchestrate-work" / "references" / "briefs.md").read_text(encoding="utf-8")
-        self.assertIn("never from a branch under work", briefs)  # the one rule for where a dispatcher reads the templates
+
+    def test_the_dispatch_entry_points_name_a_trusted_source_for_the_templates(self) -> None:
+        # the dispatcher opens its skill first, so the rule must sit there, before any reference or template is read
+        for rel in ("agents/skills/orchestrate-work/SKILL.md", "agents/skills/advisor-partner/references/spawning.md"):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            with self.subTest(entry=rel):
+                self.assertIn("references/briefs.md", text)
+                self.assertIn("`git show origin/<default>:<path>`", text)
+                self.assertIn("never from a branch under work", text)
+                self.assertRegex(text, r"(?i)dispatch (?:nobody|no builder or reviewer)")
+        reference = (ROOT / "agents" / "skills" / "orchestrate-work" / "references" / "briefs.md").read_text(encoding="utf-8")
+        self.assertIn("`SKILL.md` step 3", reference)  # the reference points at the rule instead of repeating it
 
 
 class QueueTests(RepoTestCase):
