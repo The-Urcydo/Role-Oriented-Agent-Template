@@ -47,7 +47,7 @@ Set `"enabled"` to `true` or `false` for `claude` in `targets.json`, then run `p
 
 Custom `claude.agents_dir` and `claude.skills_dir` values must be non-empty strings naming relative paths inside the repository, without backslashes or `..` segments. While the Claude target is enabled, symlinks must resolve inside the repository too. Both sync modes and `check.py` reject unsafe paths with a `targets.json` error; the sync also checks each generated destination before writing.
 
-Skill source files must resolve inside the repository too. A source symlink that resolves outside is skipped with a one-line warning naming its path; in-repository source symlinks are still copied. Both sync modes and `check.py` use the same source selection, so a skipped file does not cause generated-file drift.
+Skill source files must resolve inside the repository too. A source symlink that resolves outside the repository or into `.git/` is skipped with a one-line warning naming its path; other in-repository source symlinks are still copied. Both sync modes and `check.py` use the same source selection, so a skipped file does not cause generated-file drift.
 
 Older projects may have target entries for tools that this release no longer generates. Remove those entries from
 `targets.json` before running the sync tool; it reports each unsupported target name in one actionable line and leaves

@@ -684,6 +684,7 @@ def test_retired_adapter_files_are_preserved_in_a_generated_project(tmp_path):
         "test_disabled_claude_target_ignores_a_claude_folder_outside_the_repository",
         "test_disabled_claude_target_still_rejects_unsafe_lexical_directories",
         "test_sync_skips_skill_source_symlinks_that_leave_the_repository",
+        "test_sync_skips_skill_source_symlinks_into_git_metadata",
         "test_in_repository_skill_source_symlinks_still_sync",
         "test_sync_refuses_generated_file_symlinks_that_leave_the_repository",
         "test_malformed_manifest_shapes_do_not_crash_sync",

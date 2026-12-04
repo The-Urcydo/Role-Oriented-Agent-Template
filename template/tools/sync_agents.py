@@ -184,7 +184,13 @@ def _claude_outputs(root: Path, cfg: dict) -> dict[str, bytes]:
                 if f.is_file() and "__pycache__" not in f.parts:
                     source = f.relative_to(root).as_posix()
                     if not inside_root(root, source, resolve=True):
-                        print(f"warning: skipped skill source {source!r}: must resolve inside the repository", file=sys.stderr)
+                        problem = "must resolve inside the repository"
+                    elif f.resolve().relative_to(root.resolve()).parts[:1] == (".git",):
+                        problem = "must not resolve into .git/"  # git metadata can hold credentials
+                    else:
+                        problem = ""
+                    if problem:
+                        print(f"warning: skipped skill source {source!r}: {problem}", file=sys.stderr)
                         continue
                     data = f.read_bytes()
                     if f == sk / "SKILL.md":

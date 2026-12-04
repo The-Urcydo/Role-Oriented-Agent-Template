@@ -2757,6 +2757,22 @@ class AdapterTests(RepoTestCase):
                 self.assertNotIn(canary.decode().strip(), out)
                 self.assertNotIn("Traceback", out)
 
+    def test_sync_skips_skill_source_symlinks_into_git_metadata(self) -> None:
+        (self.repo / ".git").mkdir(exist_ok=True)
+        config = self.repo / ".git/config"
+        config.write_bytes(b"[http]\n\textraheader = AUTHORIZATION: basic git-canary\n")
+        source = self.repo / "agents/skills/review-work/cfg"
+        source.symlink_to("../../../.git/config")
+        warning = f"warning: skipped skill source {source.relative_to(self.repo).as_posix()!r}: must not resolve into .git/"
+        for tool, args in (("sync_agents", ()), ("sync_agents", ("--check",)), ("check", ("--strict",))):
+            with self.subTest(tool=tool, args=args):
+                result = self.sh(tool, *args)
+                out = result.stdout + result.stderr
+                self.assertEqual(result.returncode, 0, out)
+                self.assertFalse((self.repo / ".claude/skills/review-work/cfg").exists())
+                self.assertEqual([line for line in out.splitlines() if "warning:" in line], [warning])
+                self.assertNotIn("git-canary", out)
+
     def test_in_repository_skill_source_symlinks_still_sync(self) -> None:
         source = self.repo / "agents/skills/review-work/inside.txt"
         source.write_bytes(b"inside skill content\n")
