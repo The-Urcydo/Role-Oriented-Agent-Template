@@ -161,7 +161,7 @@ Anything else: stop (step 7). Under `agent`, when the default branch has `tools/
 
 ## Policy `owner`
 
-The floor of `merge-work` steps 1 and 2 applies here too: run the merge-policy check through the bootstrap with `HEAD_SHA` set to the reviewed head, and compare the floor it prints with the item's `review_tier`. After the owner's grant and steps 2 to 6, merge with the pinned merge commit above. Running the merge-guard recipe with `OWNER_GRANTED=1` is an optional extra machine check: the guard refuses under a trusted `owner` policy unless it is told the grant exists, and it cannot check the grant itself.
+The floor of `merge-work` steps 1 and 2 applies here too: run the merge-policy check through the bootstrap with `HEAD_SHA` set to the reviewed head, and compare the floor it prints with the item's `review_tier` or, with no item, with the tier of the review you can name. After the owner's grant and steps 2 to 6, merge with the pinned merge commit above. Running the merge-guard recipe with `OWNER_GRANTED=1` is an optional extra machine check: the guard refuses under a trusted `owner` policy unless it is told the grant exists, and it cannot check the grant itself.
 
 ## The merge guard
 

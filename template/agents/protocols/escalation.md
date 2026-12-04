@@ -42,7 +42,7 @@ How to ask:
 - **Costly or risky**: spends money, touches production, credentials or personal data, or changes access.
 - **A scope or goal change**: the work would now do something the brief did not ask for.
 - **A conflict**: two accepted ADRs disagree, or the request contradicts one.
-- **A decision the human must accept**: a significant, costly or irreversible ADR (see `record-decision`), approving a pull request under the `owner` merge policy, changing branch protection, or accepting a security risk. Ask through the queue.
+- **A decision the human must accept**: a significant, costly or irreversible ADR (see `record-decision`), approving a pull request under the `owner` merge policy, changing branch protection, or accepting a security risk. Ask (see "Who asks the human"; the queue records it).
 
 Do **not** ask about reversible, low-cost choices inside your role that nobody spoke about. Decide, record it in the pull request description ("Decisions made"), and move on. This covers your own choices, never what the human said.
 
@@ -58,7 +58,7 @@ python3 tools/question.py ask "Short title" --asked-by <role> \
 
 A good question can be answered with one word. It always has a recommendation, a default, and a cost of being wrong. For anything irreversible, the default is "nothing changes"; for an ambiguous directive it is "that part is not done". The question goes into `work/HUMAN.md`; the human clears the whole queue in one sitting.
 
-If the human raised a decision from the list above in chat, reply there in one line: the question id, that nothing was done, and what you are doing meanwhile. The queue is the record; chat is only the pointer.
+If the human raised a decision from the list above in chat, reply there in one line: the question id, that nothing was done, and what you are doing meanwhile. The queue is the record; chat is the channel when the human is in the session.
 
 ## While waiting
 
@@ -80,7 +80,7 @@ A grant is the human's own words, in the session or in a record the human wrote 
 ## Never
 
 - Put a question only in an item or a pull request description: it records, it does not reach the human.
-- Raise a risky decision in chat instead of the queue (a one-line pointer in chat is fine).
+- Raise a risky decision with no queue entry as its record (asking in chat is fine when the human is in the session).
 - Resolve an unclear directive yourself and note "assumed" in the pull request description.
 - Smuggle a risky change into a "small fix" to avoid asking.
 - Guess on an ambiguous directive or on anything listed above.

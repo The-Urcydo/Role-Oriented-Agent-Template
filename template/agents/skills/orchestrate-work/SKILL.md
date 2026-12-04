@@ -26,7 +26,7 @@ Never do an irreversible action yourself: delete or change visibility of a repos
 
 - Each pull request has its tier, its reviewer (or the builder's self-check at tier 0) and, under policy `agent`, a green `agent-review` status on the merged head.
 - The merge commit is on the default branch and CI is green there. Under `owner`, without the grant in your session, you stopped at `done` instead: the item is `done`, nothing merged, and the report names who runs `merge-work`, which verifies the merge.
-- When the project tracks work items, each pull request's item is `done` with its review tier recorded, then archived.
+- When the project tracks work items, each pull request's item is `done` with its review tier recorded and, once its merge completed, archived; a `done` item handed back for the grant holder stays unarchived.
 - The report to your parent carries every item in step 10.
 
 ## Stop and ask
