@@ -690,7 +690,12 @@ def check_generated(root: Path, rep: Report, adapters_ok: bool = True) -> None:
     for p in orphans:
         rep.error("generated-drift", rel(root, p), "orphan generated index: run `python3 tools/sync_indexes.py`")
     if adapters_ok:
-        for problem in sync_agents.drift(root):
+        try:
+            problems = sync_agents.drift(root)
+        except TargetsError as exc:
+            rep.error("adapters", "agents/adapters/targets.json", str(exc))
+            return
+        for problem in problems:
             rep.error("adapter-drift", "agents/adapters/", f"{problem}: run `python3 tools/sync_agents.py`")
 
 

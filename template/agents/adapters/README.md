@@ -26,7 +26,7 @@ python3 tools/sync_agents.py            # regenerate
 python3 tools/sync_agents.py --check    # fail if generated files differ from their source (CI runs this via check.py)
 ```
 
-`manifest.json` records a hash of every current generated file. The sync tool refuses to overwrite a file it did not generate and removes stale files only when they resolve inside the repository and are in Claude output locations. Other stale manifest entries are dropped from the manifest, but their files remain on disk; retired adapter files are no longer tracked or maintained.
+`manifest.json` records a hash of every current generated file. The sync tool refuses to overwrite a file it did not generate and removes stale regular files or symlinks only when they resolve inside the repository and are in Claude output locations. Directories and other stale manifest entries are dropped from the manifest and left on disk; retired adapter files are no longer tracked or maintained.
 
 ## Claude Code: tool limits, models, skills and descriptions
 
@@ -44,6 +44,8 @@ Four inputs shape the generated `.claude/agents/<role>.md` front matter; the fir
 ## Turn a target on or off
 
 Set `"enabled"` to `true` or `false` for `claude` in `targets.json`, then run `python3 tools/sync_agents.py`. Turning it off removes the files it generated (and any folder left empty). To manage Claude Code files yourself, copy what you need from `agents/` first (each `agents/roles/<role>/ROLE.md` and every skill folder of `agents/skills/` into `.claude/`), then set `enabled` to false so the sync tool leaves them alone. The sync tool never overwrites a file it did not generate: it reports `SKIPPED` and exits 1.
+
+Custom `claude.agents_dir` and `claude.skills_dir` values must be non-empty strings naming relative paths inside the repository, without backslashes or `..` segments. Symlinks must resolve inside the repository too. Both sync modes and `check.py` reject unsafe paths with a `targets.json` error; the sync also checks each generated destination before writing.
 
 Older projects may have target entries for tools that this release no longer generates. Remove those entries from
 `targets.json` before running the sync tool; it reports each unsupported target name in one actionable line and leaves

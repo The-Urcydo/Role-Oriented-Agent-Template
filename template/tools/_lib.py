@@ -131,6 +131,17 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def inside_root(root: Path, rel: str) -> bool:
+    """A plain relative path that resolves inside the repository (no `..`, no symlink out)."""
+    if not rel or "\\" in rel or Path(rel).is_absolute() or ".." in rel.split("/"):
+        return False
+    try:
+        (root / rel).resolve().relative_to(root.resolve())
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 @contextlib.contextmanager
 def file_lock(root: Path, name: str, timeout: float = 15.0) -> Iterator[None]:
     """Cross-process lock via O_EXCL file; stale locks (>60s) are reclaimed."""
@@ -681,7 +692,7 @@ def apply_tokens(text: str, mapping: dict[str, str]) -> str:
 
 
 class TargetsError(ValueError):
-    """agents/adapters/targets.json is invalid JSON or has the wrong shape."""
+    """agents/adapters/targets.json is invalid or would generate files outside the repository."""
 
 
 def targets_shape_problem(targets: Any) -> str | None:
@@ -711,6 +722,14 @@ def load_targets(root: Path) -> dict[str, dict[str, Any]]:
         raise TargetsError(
             f"unsupported targets {', '.join(map(repr, extra))}: remove them; sync_agents.py supports only 'claude'"
         )
+    claude = targets.get("claude", {})
+    for key, default in (("agents_dir", ".claude/agents"), ("skills_dir", ".claude/skills")):
+        value = claude.get(key, default)
+        if not isinstance(value, str) or not inside_root(root, value):
+            raise TargetsError(
+                f"claude.{key} must be a non-empty relative path inside the repository "
+                f"(no backslashes or '..' segments), got {value!r}"
+            )
     return targets
 
 
