@@ -74,6 +74,10 @@ The Cursor, GitHub Copilot and Gemini CLI adapters ship disabled. See the [tool 
 
 Read the [release notes](https://github.com/nguyenquocduyloc/workcharter/releases) first. A breaking release says so at the top and lists the affected paths and the exact manual steps; a Copier migration is not promised ([ADR 0019](docs/decisions/0019-retire-the-migration-promise-and-add-a-merge-policy.md)). Then start with a clean Git project and run `python -m copier update --trust` from its root: Copier asks the questions added since your version once, and recorded module cuts stay cut. Review the merged changes, resolve conflicts, do the manual steps, resync and run the project checks. See the [update guide](template/docs/dev/how-to/update-from-template.md).
 
+## Built with
+
+This project was built by one human working with AI models and agent harnesses as collaborators, not tools. [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) names each of them and the part they played.
+
 ## Maintain or contribute
 
 [AGENTS.md](AGENTS.md) holds the standing rules. The [maintainer runbook](docs/maintainers/runbook.md) covers branch testing and releases. Read [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md), the [security policy](SECURITY.md) for private vulnerability reports and the [MIT License](LICENSE).
