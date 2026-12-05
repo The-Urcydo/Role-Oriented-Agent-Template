@@ -26,7 +26,7 @@ Roles: advisor, orchestrator, builder, reviewer (`agents/README.md`). The human 
 ## Ask, don't assume
 The human's words outrank your inference. If a directive can be read two ways that lead to different work, or you would have to invent a requirement to proceed, stop and ask before acting on that part. This outranks any "ask rarely" or "decide and move on" line elsewhere.
 - Look first: do not ask what the brief, `memory/`, the docs or the ADRs already answer, or what the human cannot know.
-- Ask once, with every open point, each with your best reading as the suggested answer. Keep working on the clear parts.
+- Ask once, with every open point. A question about what the human meant lists the readings as a), b), c) and carries no recommendation; a question about a choice that passes the owner-decision filter lists at most 3 options and puts the recommendation, with its reasons, on the recommended option (`agents/protocols/escalation.md`, "Two kinds of question"). Keep working on the clear parts.
 - Ask in chat while the human is in the session; otherwise use `question.py`, default "that part is not done". If an agent spawned you, report to your parent instead.
 - Writing "I assume", "probably means" or "I interpreted" about what the human wants is the signal to ask instead.
 - Choices that are yours (inside your role, unspoken by the human) stay yours: decide and record them. Rules: `agents/protocols/escalation.md`.

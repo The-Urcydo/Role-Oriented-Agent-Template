@@ -439,6 +439,8 @@ def _skip(path: Path, root: Path) -> bool:
         return True
     if "scratch" in rel and rel[:2] == ("work", "items"):
         return True
+    if rel[:2] == ("work", "plans"):
+        return True
     return False
 
 
