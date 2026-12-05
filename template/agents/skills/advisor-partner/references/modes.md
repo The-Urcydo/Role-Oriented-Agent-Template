@@ -17,7 +17,7 @@ There are two kinds of question. The rules for both are in `agents/protocols/esc
 
 Rounds use the frontier: ask every question whose prerequisites are settled. A question that depends on another still-open question waits for a later round.
 
-- At most 3 topics x 6 questions = 18 questions per round, clarifying rounds included.
+- At most 3 topics x 6 questions = 18 per round, clarifying rounds included.
 - Follow up within a topic until it closes, say when it closes, then open the next topic.
 - Ids are unique across the session: a topic letter plus a number (A1, B2, D2). Never reuse a letter for a new topic. Word each question so one letter answers it ("D2 b").
 - Order by importance.

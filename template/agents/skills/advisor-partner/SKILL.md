@@ -32,7 +32,7 @@ If the request leaves the mode or the intensity unclear, show this menu and ask 
 ## Verify
 
 - Mode and intensity were chosen or stated before the first question.
-- Each round held at most 18 questions; ids were unique; the advisor plan was updated each round and holds the owner's words verbatim.
+- Each round held at most 18 (3 topics x 6); ids were unique; the advisor plan was updated each round and holds the owner's words verbatim.
 - Every unverified point was labelled `UNCONFIRMED`, then confirmed or dropped.
 - Implement: nothing started before the owner accepted the statement, whose Implementation section names the way and why; the way only moved up, with a notice; whoever built did not review above Tier 0; every brief is filled from the `orchestrate-work` brief templates ([spawning](references/spawning.md)); the results were checked against the success criteria and reported.
 - Brief: the brief was self-checked against the Definition of Done and its risks are listed.
