@@ -77,16 +77,6 @@ def _constant(name: str):
 
 
 
-@pytest.fixture(scope="module")
-def agent_project(tmp_path_factory) -> Path:
-    return generate(tmp_path_factory.mktemp("guard-agent") / "p", profile="full", merge_policy="agent")
-
-
-@pytest.fixture(scope="module")
-def owner_project(tmp_path_factory) -> Path:
-    return generate(tmp_path_factory.mktemp("guard-owner") / "p", profile="full", merge_policy="owner")
-
-
 # ---------------------------------------------------------------- shipping
 
 def test_the_guard_ships_with_the_github_module_under_both_policies(agent_project, owner_project):
@@ -100,15 +90,6 @@ def test_the_guard_ships_with_the_github_module_under_both_policies(agent_projec
     assert not (TOOLS / "merge_guarded.py.jinja").exists()
     r = py(agent_project, "tools/merge_guarded.py", "--help")
     assert r.returncode == 0 and "Merged-under: merge_policy=<policy>" in r.stdout, r.stderr
-
-
-def test_the_guard_source_check_is_named_with_its_limit(agent_project):
-    guard = (agent_project / "tools/merge_guarded.py").read_text(encoding="utf-8")
-    adr = next((TEMPLATE / "docs/decisions").glob("0021-*.md")).read_text(encoding="utf-8")
-    for name, text in (("guard", guard), ("ADR 0021", adr)):
-        assert "source consistency check" in text.lower(), name
-        assert "guard code: equal" not in text and "compares its own code" not in text, name
-    assert "isolation comes from the fresh trusted" in guard
 
 
 def test_the_commands_row_says_what_the_guard_checks_and_what_it_does_not_grant(agent_project):
@@ -331,6 +312,7 @@ def test_the_source_check_is_named_with_its_limit(agent_project):
     for name, text in (("guard", guard), ("github.md", github), ("ADR 0021", adr)):
         assert "source consistency check" in text.lower(), name
         assert "guard code: equal" not in text and "compares its own code" not in text, name
+    assert "isolation comes from the fresh trusted" in guard
     assert "the fresh checkout of the trusted commit and `-I` are what keep a pull request's code out" in github
 
 
@@ -670,8 +652,8 @@ def _run_manifest(project: Path, repo: Path, base: str, head: str, out_dir: Path
     return r, Path(printed[0]) if printed else None
 
 
-def test_the_documented_manifest_keeps_odd_names_literal_and_the_guard_accepts_it(tmp_path):
-    project = generate(tmp_path / "p", profile="full")
+def test_the_documented_manifest_keeps_odd_names_literal_and_the_guard_accepts_it(agent_project, tmp_path):
+    project = shutil.copytree(agent_project, tmp_path / "p")
     base, head = _git_repo(tmp_path / "repo", ODD_NAMES)
     # A benign module in the reviewed checkout that shadows `subprocess`: `python3 -I` must not import it.
     (tmp_path / "repo" / "subprocess.py").write_text("RAN = True  # defines no run()\n")
@@ -1296,8 +1278,8 @@ def test_the_docs_separate_the_local_floor_from_the_enforced_one(agent_project):
     assert "head branches are kept after a merge (when the token can read that setting)" in row
 
 
-def test_the_shipped_guard_tests_pass_in_a_generated_project(tmp_path):
-    project = generate(tmp_path / "p", profile="full")
+def test_the_shipped_guard_tests_pass_in_a_generated_project(agent_project, tmp_path):
+    project = shutil.copytree(agent_project, tmp_path / "p")
     target = project / "tools" / "tests"
     target.mkdir(parents=True)
     shutil.copyfile(SHIPPED_TESTS, target / SHIPPED_TESTS.name)
@@ -1318,8 +1300,8 @@ def test_a_project_without_the_github_module_has_no_guard(tmp_path, answers):
     assert py(project, "tools/check.py", "--strict").returncode == 0
 
 
-def test_cutting_the_github_module_removes_the_guard_and_its_rows(tmp_path):
-    project = generate(tmp_path / "p", profile="full")
+def test_cutting_the_github_module_removes_the_guard_and_its_rows(agent_project, tmp_path):
+    project = shutil.copytree(agent_project, tmp_path / "p")
     dry = py(project, "tools/remove_module.py", "github")
     assert "would remove: tools/merge_guarded.py" in dry.stdout, dry.stdout
     r = py(project, "tools/remove_module.py", "github", "--apply")

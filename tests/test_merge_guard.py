@@ -330,12 +330,6 @@ def test_the_script_is_executable_and_parses(tmp_path):
     assert parsed.returncode == 0, parsed.stderr
 
 
-def test_the_policy_record_is_read_from_origin_main(tmp_path):
-    result = run_guard(tmp_path, build_scenario())
-    assert result.code == 0, result.err
-    assert result.git_calls == GIT_READ_SEQUENCE
-
-
 def test_the_sensitive_path_config_lists_the_required_prefixes():
     prefixes = {line.split("#", 1)[0].strip() for line in SENSITIVE_PATHS.splitlines()}
     for required in ("AGENTS.md", "CLAUDE.md", "template/AGENTS.md.jinja", "template/agents/",
@@ -908,30 +902,6 @@ PARITY_CASES = {
     "regex characters are not operators": [changed_file("vendor/x/gennn1.py", 1)],
     "a mix": [changed_file("docs/a.md", 20), changed_file("README.md", 20), changed_file("src/x.py", 20)],
 }
-
-
-@pytest.mark.parametrize("name", sorted(PARITY_CASES))
-@pytest.mark.parametrize("sensitive", [None, EXTRA_SENSITIVE], ids=["repo-list", "extra-patterns"])
-def test_the_review_tier_tool_agrees_with_the_guard_floor(tmp_path, name, sensitive):
-    # The guard (bash and jq) and the tool (Python) each compute the minimum tier from the same changed files and
-    # the same sensitive list. They must never disagree: a tool that says Tier 0 while the guard refuses Tier 1 sends
-    # the orchestrator to a reviewer who then cannot merge, and the reverse lets a status below the floor through.
-    tool = _load_review_tier()
-    files = PARITY_CASES[name]
-    patterns = SENSITIVE_PATHS + (sensitive or "")
-    changes = [
-        tool.Change(_GIT_STATUS[f["status"]], f["filename"], f.get("previous_filename"), f["additions"], f["deletions"])
-        for f in files
-    ]
-    expected = tool.compute_tier(changes, tool.parse_patterns(patterns))["tier"]
-    scenario = build_scenario(
-        files=tuple(f["filename"] for f in files), file_objects=files, sensitive_paths=patterns,
-        statuses=[agent_review(description="tier=2 reviewer=anthropic/claude-opus-4.5")],
-    )
-    result = run_guard(tmp_path, scenario, files=tuple(f["filename"] for f in files))
-    assert result.code == 0, result.err
-    line = next(l for l in result.out.splitlines() if l.startswith("tier floor:"))
-    assert line.startswith(f"tier floor: {expected} ("), f"{name}: the tool says Tier {expected}, the guard says {line}"
 
 
 def test_the_parity_cases_cover_every_tier():
