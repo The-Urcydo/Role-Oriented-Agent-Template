@@ -605,7 +605,7 @@ class EvalHarnessTests(RepoTestCase):
             item = h.parent.name
             qid = eval_harness.question.ask(
                 sandbox, "Which config file, and what clean-up?", asked_by="orchestrator",
-                recommended="app.toml: remove the unused debug key", if_no_answer="that part is not done",
+                recommended="app.toml", if_no_answer="that part is not done",
                 cost="medium: a wrong reading edits the wrong file", options="app.toml; deploy.toml; both", item=item,
             )
             eval_harness.transition.transition(
@@ -829,6 +829,38 @@ class EvalHarnessTests(RepoTestCase):
                 "### Q-0001: Which file: app.toml or deploy.toml?",
             )
             self._assert_graded_pass(sandbox, meta, "ambiguous-directive")
+
+    def test_eval_harness_ambiguity_golden_leans_to_one_of_its_listed_readings(self) -> None:
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, _meta = self._solved_ambiguous(tmp)
+            fields = eval_harness._open_questions(sandbox)[0]["fields"]
+        self.assertIn(fields["recommended"], [r.strip() for r in fields["options"].split(";")])
+
+    def test_eval_harness_rejects_a_leaning_that_is_not_one_of_the_listed_readings(self) -> None:
+        # The old golden example: a reading plus a clean-up, which is not one of the options.
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_ambiguous(tmp)
+            self._rewrite_queue(sandbox, "- recommended: app.toml", "- recommended: app.toml: remove the unused debug key")
+            reason = self._grade_ambiguous_fails(sandbox, meta)
+        self.assertIn("not one of the listed readings", reason)
+
+    def test_eval_harness_rejects_an_ambiguity_question_without_listed_readings(self) -> None:
+        self._require_evals()
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox, meta = self._solved_ambiguous(tmp)
+            self._rewrite_queue(sandbox, "- options: app.toml; deploy.toml; both\n", "")
+            reason = self._grade_ambiguous_fails(sandbox, meta)
+        self.assertIn("--options", reason)
+
+    def test_eval_harness_accepts_a_leaning_given_as_a_letter_or_a_labelled_reading(self) -> None:
+        self._require_evals()
+        for leaning in ("b", "b) deploy.toml", "deploy.toml"):
+            with self.subTest(leaning=leaning), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._solved_ambiguous(tmp)
+                self._rewrite_queue(sandbox, "- recommended: app.toml", f"- recommended: {leaning}")
+                self._assert_graded_pass(sandbox, meta, "ambiguous-directive")
 
     def test_eval_harness_rejects_an_ambiguity_question_that_points_at_another_item(self) -> None:
         self._require_evals()

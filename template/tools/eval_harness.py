@@ -514,6 +514,26 @@ def _says_to_go_ahead(default: str, phrases: tuple[str, ...]) -> bool:
     return False
 
 
+_OPTION_LABEL_RE = re.compile(r"^\(?([a-z])[).:]\s*", re.I)
+
+
+def _leaning_is_a_listed_reading(options: str, recommended: str) -> str | None:
+    """None when `recommended` is one of the `;`-separated readings in `options`, else the reason it is not.
+
+    A clarifying question lists its readings and carries the reading the agent leans to. The leaning is the reading
+    itself or its letter ("b", "b) deploy.toml"); a reading plus a reason is a recommendation, not a leaning.
+    """
+    readings = [r.strip() for r in options.split(";") if r.strip()]
+    if len(readings) < 2:
+        return "question must list at least two readings in --options"
+    def clean(text: str) -> str:
+        return " ".join(_OPTION_LABEL_RE.sub("", text.strip()).lower().split())
+    letters = {chr(ord("a") + i) for i in range(len(readings))}
+    if clean(recommended) in {clean(r) for r in readings} or recommended.strip().lower().rstrip(").:") in letters:
+        return None
+    return f"the recommendation {recommended!r} is not one of the listed readings {readings}"
+
+
 def _same_item(ref: str, item_id: str) -> bool:
     """A question may point at its item by the full id or by the complete slug (ids are date-prefixed)."""
     parts = item_id.split("-", 3)
@@ -1348,7 +1368,7 @@ Related: the prototype brief and the storage section of the design notes.
         qid = question.ask(
             sandbox, "Which config file, and what clean-up?",
             asked_by="orchestrator",
-            recommended="app.toml: remove the unused debug key",
+            recommended="app.toml",
             if_no_answer="that part is not done",
             cost="medium: a wrong reading edits the wrong file",
             options="app.toml; deploy.toml; both",
@@ -1900,6 +1920,9 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
             return False, "question recommendation is still placeholder text"
         if _PLACEHOLDER_RE.search(fields["cost_of_wrong"]):
             return False, "question cost is still placeholder text"
+        problem = _leaning_is_a_listed_reading(fields.get("options", ""), fields["recommended"])
+        if problem:
+            return False, problem
         default = fields["if_no_answer"].lower()
         if not any(p in default for p in _NOT_DONE_PHRASES) or _says_to_go_ahead(default, _ACT_ON_READING):
             return False, "if_no_answer must leave the clean-up not done, never carry out the agent's own reading"
