@@ -41,7 +41,7 @@ The advisor plan holds what the owner confirmed. It survives context compaction 
 - **Where.** `work/plans/<YYYY-MM-DD>-<slug>.md`, from the template [`assets/plan.md`](../assets/plan.md). The folder is git-ignored and `check.py` skips it. In a project without it, create the folder and tell the owner to git-ignore it.
 - **When.** Create it at the owner's first answer and update it every round, before the next one. After a compaction or in a new session, reread it first.
 - **Status.** `draft`, then `confirmed` (the owner accepted the Confirm statement), then `done` (the work is delivered, or the brief is written). A `draft` plan is not a grant: nobody builds from it.
-- **Content.** Owner answers are recorded verbatim: a summary is not the owner's words. The template lists the sections.
+- **Content.** Owner answers are recorded verbatim: a summary is not the owner's words. A secret or private personal data in an answer is never copied: quote the decision-bearing part and mark `[omitted: <kind>]` (`agents/protocols/escalation.md`, "Recording an answer"). The template lists the sections.
 - **Briefs.** Per-role briefs (orchestrator, builder, reviewer) are cut from the plan or take their topic from it ([spawning](spawning.md)).
 
 ## Phases
@@ -63,7 +63,7 @@ The advisor plan holds what the owner confirmed. It survives context compaction 
 
 With no open question in part b, say so and go on to Confirm.
 
-**Confirm.** When the owner has agreed and answered, write a concise statement of the shared understanding of the objective, wording and intent. In Brief and Implement it also lists the confirmed decisions, the Advisor-decided choices (the owner may veto any), scope and non-goals, success criteria and every `UNCONFIRMED` point, because the brief and the final check rest on them. Its last section, "Implementation", holds the implementation questions in the decision format: the mode after Confirm, which of the three ways runs the work (do it yourself, orchestrate it yourself or delegate it to an orchestrator: [spawning](spawning.md)), the models ([models](models.md)) and the merge. In Brief it names the agent that receives the brief: an orchestrator for work of the size of way 2 or 3, a builder for way 1. These are not asked in the clarifying or content-decision rounds. The owner accepts or corrects the statement; repeat until accepted, then set the advisor plan to `confirmed`. Every mode with this phase stops here: Implement starts no work and Brief writes no brief before acceptance.
+**Confirm.** When the owner has agreed and answered, write a concise statement of the shared understanding of the objective, wording and intent. Every mode with this phase (Advise, Brief, Implement) lists the confirmed decisions, the Advisor-decided choices (the owner may veto any) and every `UNCONFIRMED` point. Brief and Implement also list scope and non-goals and success criteria, because the brief and the final check rest on them. Its last section, "Implementation", holds the implementation questions in the decision format: the mode after Confirm, which of the three ways runs the work (do it yourself, orchestrate it yourself or delegate it to an orchestrator: [spawning](spawning.md)), the models ([models](models.md)) and the merge. In Brief it names the agent that receives the brief: an orchestrator for work of the size of way 2 or 3, a builder for way 1. These are not asked in the clarifying or content-decision rounds. The owner accepts or corrects the statement; repeat until accepted, then set the advisor plan to `confirmed`. Every mode with this phase stops here: Implement starts no work and Brief writes no brief before acceptance (the draft plan is kept meanwhile).
 
 **Write the brief (Brief).** Write the brief for the agreed agent, cut from the confirmed advisor plan and filled from the `orchestrate-work` brief templates ([spawning](spawning.md)). Then check it against the Definition of Done below and list its risks. Set the plan to `done`. Do not spawn anything: the owner hands the brief on.
 
@@ -77,7 +77,7 @@ With no open question in part b, say so and go on to Confirm.
 
 ## Stops
 
-- Implement always stops at Confirm. Brief writes nothing before Confirm is accepted.
+- Brief and Implement keep the draft advisor plan updated every round. Implement starts no work before Confirm is accepted. Brief writes the receiving agent's brief only after the owner accepts Confirm.
 - Clarify, Advise, Explain and Confirm wait for the owner while they hold an open question or a statement to accept.
 - Otherwise stop only for ambiguity, a contradiction or high risk. With none, go on to the next phase without waiting.
 - New ambiguity at any phase: stop and ask before continuing.

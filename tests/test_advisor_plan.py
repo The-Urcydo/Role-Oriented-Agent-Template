@@ -130,6 +130,28 @@ def test_every_file_that_restates_how_to_ask_points_to_the_one_statement():
     assert "best reading" not in eval_task
 
 
+def test_sensitive_answers_are_never_copied_and_every_copy_point_points_to_the_one_exception():
+    protocol = flat("template/agents/protocols/escalation.md")
+    has(protocol, r"Recording an answer.*one exception is sensitive content.*secret.*credential, token or key.*"
+                  r"private personal data.*only the part that carries the decision.*\[omitted: <kind>\].*"
+                  r"never copy the sensitive value into the advisor plan, a brief, the queue or a pull request description")
+    for path in (SKILL + "references/modes.md", SKILL + "references/spawning.md", SKILL + "assets/plan.md"):
+        has(flat(path), r"\[omitted: <kind>\].*Recording an answer")
+
+
+def test_stops_and_confirm_let_the_draft_plan_exist_before_confirm_and_list_unconfirmed_in_every_mode():
+    modes = flat(SKILL + "references/modes.md")
+    skill = flat(SKILL + "SKILL.md")
+    has(modes, r"Brief and Implement keep the draft advisor plan updated every round.*Implement starts no work before "
+               r"Confirm is accepted.*Brief writes the receiving agent's brief only after the owner accepts Confirm")
+    assert "Brief writes nothing before Confirm" not in modes
+    has(skill, r"Brief and Implement keep the draft plan updated every round.*Implement starts no work.*Brief writes "
+               r"the receiving agent's brief.*only after the owner accepts")
+    has(modes, r"Every mode with this phase \(Advise, Brief, Implement\) lists the confirmed decisions, the "
+               r"Advisor-decided choices.*every `UNCONFIRMED` point")
+    has(modes, r"Brief and Implement also list scope and non-goals and success criteria")
+
+
 def test_adr_0028_records_the_rework():
     adrs = sorted((ROOT / "docs/decisions").glob("0028-*.md"))
     assert len(adrs) == 1, adrs

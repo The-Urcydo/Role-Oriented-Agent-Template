@@ -9,7 +9,7 @@ items: []
 ---
 # Advisor plan: <short title>
 
-The advisor plan is the advisor's record of what the owner confirmed. It is not an item's `plan.md` (the orchestrator's plan for that item). Status `draft` is not a grant: nobody builds from it. Set `confirmed` when the owner accepts the Confirm statement and `done` when the confirmed work is delivered. Write owner answers word for word: a summary is not the owner's words. File: `work/plans/<YYYY-MM-DD>-<slug>.md`.
+The advisor plan is the advisor's record of what the owner confirmed. It is not an item's `plan.md` (the orchestrator's plan for that item). Status `draft` is not a grant: nobody builds from it. Set `confirmed` when the owner accepts the Confirm statement and `done` when the confirmed work is delivered. Write owner answers word for word: a summary is not the owner's words. Never copy a secret or private personal data: quote the decision-bearing part and mark `[omitted: <kind>]` (`agents/protocols/escalation.md`, "Recording an answer"). File: `work/plans/<YYYY-MM-DD>-<slug>.md`.
 
 ## Objective
 <The owner's words, quoted.>
