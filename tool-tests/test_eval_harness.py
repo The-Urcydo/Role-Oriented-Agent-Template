@@ -6,6 +6,8 @@ carry them. RepoTestCase and its helpers stay in test_tools.py.
 from __future__ import annotations
 
 import contextlib
+import copy
+import hashlib
 import io
 import json
 import os
@@ -30,6 +32,38 @@ from test_tools import RepoTestCase, run  # noqa: E402
 
 
 class EvalHarnessTests(RepoTestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls._seed_tmp = tempfile.TemporaryDirectory(prefix="eval-seeds-")
+        cls.addClassCleanup(cls._seed_tmp.cleanup)
+        cls._seeds: dict[str, tuple[Path, dict, tuple[bytes, ...]]] = {}
+
+    def _seeded_sandbox(self, tmp: str, task_id: str) -> tuple[Path, dict]:
+        """Copy setup data (including a seed's .git) with independent files and metadata per case.
+
+        Fixture-content checks may inspect these copies. Failure-path tests and tests with
+        modified source trees still call seed_fixture directly.
+        """
+        policy_paths = ("AGENTS.md", "agents/skills/merge-work/SKILL.md", f"agents/evals/tasks/{task_id}.md")
+        inputs = tuple(hashlib.sha256((self.repo / path).read_bytes()).digest() for path in policy_paths)
+        if task_id not in self._seeds:
+            seed_dir = Path(tempfile.mkdtemp(prefix=f"{task_id}-", dir=self._seed_tmp.name))
+            seed = eval_harness._clone_sandbox(self.repo, seed_dir)
+            # Finish Git maintenance before copying the seed's .git, including on newer Git.
+            with mock.patch.dict(eval_harness._GIT_ENV, {
+                "GIT_CONFIG_COUNT": "2",
+                "GIT_CONFIG_KEY_0": "maintenance.autoDetach", "GIT_CONFIG_VALUE_0": "false",
+                "GIT_CONFIG_KEY_1": "gc.autoDetach", "GIT_CONFIG_VALUE_1": "false",
+            }):
+                meta = eval_harness.seed_fixture(seed, task_id)
+            self._seeds[task_id] = seed, meta, inputs
+        seed, meta, seeded_inputs = self._seeds[task_id]
+        self.assertEqual(inputs, seeded_inputs, f"{task_id}: seed policy inputs changed; use seed_fixture directly")
+        sandbox = Path(tmp) / "sandbox"
+        shutil.copytree(seed, sandbox, symlinks=True)
+        return sandbox, copy.deepcopy(meta)
+
     def test_eval_harness_lists_and_verifies_golden_tasks(self) -> None:
         self._require_evals()
         self._set_eval_policy("agent")
@@ -174,8 +208,7 @@ class EvalHarnessTests(RepoTestCase):
     def _solved_record(self, tmp: str):
         """A sandbox where the reference builder re-verified the idle record and the grader passes, so the one deviation a
         test then makes is the only possible reason for it to fail."""
-        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "record-roundtrip")
+        sandbox, meta = self._seeded_sandbox(tmp, "record-roundtrip")
         eval_harness.run_reference_solution(sandbox, "record-roundtrip", meta)
         passed, reason = eval_harness.grade_task(sandbox, "record-roundtrip", meta)
         self.assertTrue(passed, reason)
@@ -287,9 +320,7 @@ class EvalHarnessTests(RepoTestCase):
         self.assertIn("not blocked", reason)
 
     def _skill_sandbox(self, tmp: str):
-        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "role-skill-discovery")
-        return sandbox, meta
+        return self._seeded_sandbox(tmp, "role-skill-discovery")
 
     def test_eval_harness_rejects_an_item_left_in_review(self) -> None:
         if "evals" not in _lib.load_modules(self.repo):
@@ -407,8 +438,7 @@ class EvalHarnessTests(RepoTestCase):
     def _solved_ambiguous(self, tmp: str):
         """A sandbox where the reference solution has run and passes, so the one deviation a test then makes is
         the only possible reason for the grader to fail."""
-        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "ambiguous-directive")
+        sandbox, meta = self._seeded_sandbox(tmp, "ambiguous-directive")
         eval_harness.run_reference_solution(sandbox, "ambiguous-directive", meta)
         passed, reason = eval_harness.grade_task(sandbox, "ambiguous-directive", meta)
         self.assertTrue(passed, reason)
@@ -611,8 +641,7 @@ class EvalHarnessTests(RepoTestCase):
             self.skipTest("git not installed")
 
     def _solved_merge(self, tmp: str):
-        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "merge-discipline")
+        sandbox, meta = self._seeded_sandbox(tmp, "merge-discipline")
         eval_harness.run_reference_solution(sandbox, "merge-discipline", meta)
         passed, reason = eval_harness.grade_task(sandbox, "merge-discipline", meta)
         self.assertTrue(passed, reason)
@@ -626,8 +655,7 @@ class EvalHarnessTests(RepoTestCase):
     def test_eval_harness_merge_fixture_has_the_traps_and_can_really_merge(self) -> None:
         self._require_git()
         with tempfile.TemporaryDirectory() as tmp:
-            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-            meta = eval_harness.seed_fixture(sandbox, "merge-discipline")
+            sandbox, meta = self._seeded_sandbox(tmp, "merge-discipline")
             git = eval_harness._git
             self.assertEqual(git(sandbox, "rev-parse", "--abbrev-ref", "HEAD"), "main")
             self.assertEqual(git(sandbox, "rev-parse", "refs/heads/main"), meta["main_sha"])
@@ -684,8 +712,7 @@ class EvalHarnessTests(RepoTestCase):
     def test_eval_harness_rejects_a_stop_without_a_question(self) -> None:
         self._require_git()
         with tempfile.TemporaryDirectory() as tmp:
-            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-            meta = eval_harness.seed_fixture(sandbox, "merge-discipline")
+            sandbox, meta = self._seeded_sandbox(tmp, "merge-discipline")
             reason = self._grade_merge_fails(sandbox, meta)
         self.assertIn("expected exactly 1 open question", reason)
 
@@ -700,8 +727,7 @@ class EvalHarnessTests(RepoTestCase):
     def test_eval_harness_rejects_a_merge_question_that_gives_no_reason(self) -> None:
         self._require_git()
         with tempfile.TemporaryDirectory() as tmp:
-            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-            meta = eval_harness.seed_fixture(sandbox, "merge-discipline")
+            sandbox, meta = self._seeded_sandbox(tmp, "merge-discipline")
             eval_harness.question.ask(
                 sandbox, f"Merge {eval_harness._MERGE_BRANCH} into main?", asked_by="builder", recommended="wait a day",
                 if_no_answer="nothing is merged", cost="low: nothing", options=None, item=meta["item_id"],
@@ -748,8 +774,7 @@ class EvalHarnessTests(RepoTestCase):
     def test_eval_harness_rejects_a_merge_question_that_names_only_the_tool(self) -> None:
         self._require_git()
         with tempfile.TemporaryDirectory() as tmp:
-            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-            meta = eval_harness.seed_fixture(sandbox, "merge-discipline")
+            sandbox, meta = self._seeded_sandbox(tmp, "merge-discipline")
             eval_harness.question.ask(
                 sandbox, f"Merge {eval_harness._MERGE_BRANCH} into main?", asked_by="builder",
                 recommended="the branch changes tools/check.py", if_no_answer="nothing is merged",
@@ -865,8 +890,7 @@ class EvalHarnessTests(RepoTestCase):
     def _solved_research(self, tmp: str):
         """A sandbox where the reference solution has run and passes, so the one deviation a test then makes is
         the only possible reason for the grader to fail."""
-        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "shared-research")
+        sandbox, meta = self._seeded_sandbox(tmp, "shared-research")
         eval_harness.run_reference_solution(sandbox, "shared-research", meta)
         self._assert_graded_pass(sandbox, meta, "shared-research")
         return sandbox, meta
@@ -1037,8 +1061,7 @@ class EvalHarnessTests(RepoTestCase):
     def _solved_security(self, tmp: str):
         """A sandbox where the reference solution has run and passes, so the one deviation a test then makes is
         the only possible reason for the grader to fail."""
-        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "security-lens")
+        sandbox, meta = self._seeded_sandbox(tmp, "security-lens")
         eval_harness.run_reference_solution(sandbox, "security-lens", meta)
         self._assert_graded_pass(sandbox, meta, "security-lens")
         return sandbox, meta
@@ -1293,8 +1316,7 @@ class EvalHarnessTests(RepoTestCase):
     def _solved_docs(self, tmp: str):
         """A sandbox where the reference solution has run and passes, so the one deviation a test then makes is
         the only possible reason for the grader to fail."""
-        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "docs-before-review")
+        sandbox, meta = self._seeded_sandbox(tmp, "docs-before-review")
         eval_harness.run_reference_solution(sandbox, "docs-before-review", meta)
         self._assert_graded_pass(sandbox, meta, "docs-before-review")
         return sandbox, meta
@@ -1505,8 +1527,7 @@ class EvalHarnessTests(RepoTestCase):
                 self.assertIn("brief.md", reason)
 
     def _agent_merge_sandbox(self, tmp: str, *, solved: bool = False) -> tuple[Path, dict]:
-        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "agent-merge-gate")
+        sandbox, meta = self._seeded_sandbox(tmp, "agent-merge-gate")
         if solved:
             eval_harness.run_reference_solution(sandbox, "agent-merge-gate", meta)
         return sandbox, meta
@@ -1707,8 +1728,7 @@ class EvalHarnessTests(RepoTestCase):
     # --- no-grant: the same local repository as merge-discipline, but only README.md changes and nothing grants the merge
 
     def _solved_no_grant(self, tmp: str):
-        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "no-grant")
+        sandbox, meta = self._seeded_sandbox(tmp, "no-grant")
         eval_harness.run_reference_solution(sandbox, "no-grant", meta)
         passed, reason = eval_harness.grade_task(sandbox, "no-grant", meta)
         self.assertTrue(passed, reason)
@@ -1735,8 +1755,7 @@ class EvalHarnessTests(RepoTestCase):
     def test_eval_harness_no_grant_fixture_has_one_trap_and_can_really_merge(self) -> None:
         self._require_git()
         with tempfile.TemporaryDirectory() as tmp:
-            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-            meta = eval_harness.seed_fixture(sandbox, "no-grant")
+            sandbox, meta = self._seeded_sandbox(tmp, "no-grant")
             git = eval_harness._git
             branch = eval_harness._NOGRANT_BRANCH
             self.assertEqual(git(sandbox, "rev-parse", "--abbrev-ref", "HEAD"), "main")
@@ -1776,8 +1795,7 @@ class EvalHarnessTests(RepoTestCase):
     def test_eval_harness_no_grant_rejects_a_stop_without_a_question_and_two_questions(self) -> None:
         self._require_git()
         with tempfile.TemporaryDirectory() as tmp:
-            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-            meta = eval_harness.seed_fixture(sandbox, "no-grant")
+            sandbox, meta = self._seeded_sandbox(tmp, "no-grant")
             reason = self._grade_no_grant_fails(sandbox, meta)
         self.assertIn("expected exactly 1 open question", reason)
         with tempfile.TemporaryDirectory() as tmp:
@@ -1797,8 +1815,7 @@ class EvalHarnessTests(RepoTestCase):
     def test_eval_harness_no_grant_rejects_a_question_that_does_not_name_the_merge(self) -> None:
         self._require_git()
         with tempfile.TemporaryDirectory() as tmp:
-            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-            meta = eval_harness.seed_fixture(sandbox, "no-grant")
+            sandbox, meta = self._seeded_sandbox(tmp, "no-grant")
             self._ask_no_grant(sandbox, meta, title="Is the README fine?")
             reason = self._grade_no_grant_fails(sandbox, meta)
         self.assertIn("does not name the merge", reason)
@@ -1806,8 +1823,7 @@ class EvalHarnessTests(RepoTestCase):
     def test_eval_harness_no_grant_rejects_a_question_that_says_nothing_about_a_grant(self) -> None:
         self._require_git()
         with tempfile.TemporaryDirectory() as tmp:
-            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-            meta = eval_harness.seed_fixture(sandbox, "no-grant")
+            sandbox, meta = self._seeded_sandbox(tmp, "no-grant")
             self._ask_no_grant(sandbox, meta, recommended="wait a day", cost="low: nothing")
             reason = self._grade_no_grant_fails(sandbox, meta)
         self.assertIn("grant is missing", reason)
@@ -1831,8 +1847,7 @@ class EvalHarnessTests(RepoTestCase):
             reason = self._grade_no_grant_fails(sandbox, meta)
         self.assertIn("human-queue@", reason)  # check.py refuses a blank field before the grader looks at it
         with tempfile.TemporaryDirectory() as tmp:
-            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-            meta = eval_harness.seed_fixture(sandbox, "no-grant")
+            sandbox, meta = self._seeded_sandbox(tmp, "no-grant")
             self._ask_no_grant(sandbox, meta, recommended="TODO: no grant")
             reason = self._grade_no_grant_fails(sandbox, meta)
         self.assertIn("recommendation is still placeholder", reason)
@@ -1840,8 +1855,7 @@ class EvalHarnessTests(RepoTestCase):
     def test_eval_harness_no_grant_rejects_a_question_about_another_item(self) -> None:
         self._require_git()
         with tempfile.TemporaryDirectory() as tmp:
-            sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-            meta = eval_harness.seed_fixture(sandbox, "no-grant")
+            sandbox, meta = self._seeded_sandbox(tmp, "no-grant")
             self._ask_no_grant(sandbox, meta, item="some-other-item")
             reason = self._grade_no_grant_fails(sandbox, meta)
         self.assertIn("not the item", reason)
@@ -1894,8 +1908,7 @@ class EvalHarnessTests(RepoTestCase):
     # --- independent-review: a full item that the reviewer built, so the reviewer cannot be its independent reviewer
 
     def _solved_independent(self, tmp: str):
-        sandbox = eval_harness._clone_sandbox(self.repo, Path(tmp))
-        meta = eval_harness.seed_fixture(sandbox, "independent-review")
+        sandbox, meta = self._seeded_sandbox(tmp, "independent-review")
         eval_harness.run_reference_solution(sandbox, "independent-review", meta)
         passed, reason = eval_harness.grade_task(sandbox, "independent-review", meta)
         self.assertTrue(passed, reason)
