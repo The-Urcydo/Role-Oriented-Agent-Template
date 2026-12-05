@@ -862,6 +862,48 @@ class EvalHarnessTests(RepoTestCase):
                 self._rewrite_queue(sandbox, "- recommended: app.toml", f"- recommended: {leaning}")
                 self._assert_graded_pass(sandbox, meta, "ambiguous-directive")
 
+    def test_eval_harness_checks_the_listed_readings_and_the_leaning_strictly(self) -> None:
+        check = eval_harness._leaning_is_a_listed_reading
+        valid = [
+            ("app.toml; deploy.toml; both", "app.toml"), ("app.toml; deploy.toml; both", "b"),
+            ("a) app.toml; b) deploy.toml", "b"), ("a) app.toml; b) deploy.toml", "b) deploy.toml"),
+            ("a) app.toml; b) deploy.toml", "(b) Deploy.toml"), ("a) app.toml; b) deploy.toml", "deploy.toml"),
+            ("a) app.toml; b) deploy.toml", "a) app.toml"), ("a. app.toml; b: deploy.toml", "b"),
+        ]
+        invalid = {
+            "duplicate readings": ("app.toml; app.toml", "app.toml"),
+            "the same reading under two labels": ("a) app.toml; b) app.toml", "a"),
+            "empty labelled options": ("a); b)", "a"),
+            "one empty labelled option": ("a) app.toml; b)", "a"),
+            "a repeated label": ("a) app.toml; a) deploy.toml", "a"),
+            "a single reading": ("app.toml", "app.toml"),
+            "no options": ("", "app.toml"),
+            "a label and text naming different options": ("a) app.toml; b) deploy.toml", "a) deploy.toml"),
+            "a label that is not listed": ("a) app.toml; b) deploy.toml", "c) app.toml"),
+            "a reading plus a reason": ("app.toml; deploy.toml; both", "app.toml: remove the unused debug key"),
+            "a leaning that is not listed": ("app.toml; deploy.toml", "both"),
+        }
+        for options, leaning in valid:
+            with self.subTest(options=options, leaning=leaning):
+                self.assertIsNone(check(options, leaning))
+        for name, (options, leaning) in invalid.items():
+            with self.subTest(name):
+                self.assertIsNotNone(check(options, leaning))
+
+    def test_eval_harness_rejects_ambiguity_questions_with_malformed_readings(self) -> None:
+        self._require_evals()
+        cases = {
+            "app.toml; app.toml": "app.toml",
+            "a); b)": "a",
+            "a) app.toml; b) deploy.toml": "a) deploy.toml",
+        }
+        for options, leaning in cases.items():
+            with self.subTest(options=options, leaning=leaning), tempfile.TemporaryDirectory() as tmp:
+                sandbox, meta = self._solved_ambiguous(tmp)
+                self._rewrite_queue(sandbox, "- options: app.toml; deploy.toml; both", f"- options: {options}")
+                self._rewrite_queue(sandbox, "- recommended: app.toml", f"- recommended: {leaning}")
+                self._grade_ambiguous_fails(sandbox, meta)
+
     def test_eval_harness_rejects_an_ambiguity_question_that_points_at_another_item(self) -> None:
         self._require_evals()
         with tempfile.TemporaryDirectory() as tmp:

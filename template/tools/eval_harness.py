@@ -514,24 +514,40 @@ def _says_to_go_ahead(default: str, phrases: tuple[str, ...]) -> bool:
     return False
 
 
-_OPTION_LABEL_RE = re.compile(r"^\(?([a-z])[).:]\s*", re.I)
+_OPTION_LABEL_RE = re.compile(r"^(?:\(([a-z])\)|([a-z])\)|([a-z])[.:](?=\s|$))\s*", re.I | re.ASCII)
+
+
+def _split_reading(text: str) -> tuple[str, str]:
+    text = " ".join(text.lower().split())
+    match = _OPTION_LABEL_RE.match(text)
+    if match:
+        label = next(value for value in match.groups() if value)
+        return label, text[match.end():]
+    return "", text
 
 
 def _leaning_is_a_listed_reading(options: str, recommended: str) -> str | None:
-    """None when `recommended` is one of the `;`-separated readings in `options`, else the reason it is not.
-
-    A clarifying question lists its readings and carries the reading the agent leans to. The leaning is the reading
-    itself or its letter ("b", "b) deploy.toml"); a reading plus a reason is a recommendation, not a leaning.
-    """
-    readings = [r.strip() for r in options.split(";") if r.strip()]
-    if len(readings) < 2:
-        return "question must list at least two readings in --options"
-    def clean(text: str) -> str:
-        return " ".join(_OPTION_LABEL_RE.sub("", text.strip()).lower().split())
-    letters = {chr(ord("a") + i) for i in range(len(readings))}
-    if clean(recommended) in {clean(r) for r in readings} or recommended.strip().lower().rstrip(").:") in letters:
-        return None
-    return f"the recommendation {recommended!r} is not one of the listed readings {readings}"
+    """Check that the question offers distinct readings and selects exactly one."""
+    readings = [part.strip() for part in options.split(";") if part.strip()]
+    if not 2 <= len(readings) <= 26:
+        return "question must list two or more readings with single-letter labels in --options"
+    choices = {}
+    seen = set()
+    for index, entry in enumerate(readings):
+        label, reading = _split_reading(entry)
+        label = label or chr(ord("a") + index)
+        if not reading or reading in seen or label in choices:
+            return "question must list distinct nonempty readings with unique labels in --options"
+        choices[label] = reading
+        seen.add(reading)
+    label, reading = _split_reading(recommended)
+    if label:
+        valid = label in choices and (not reading or choices[label] == reading)
+    else:
+        valid = reading in seen or reading in choices
+    if not valid:
+        return "the recommendation is not one of the listed readings"
+    return None
 
 
 def _same_item(ref: str, item_id: str) -> bool:
