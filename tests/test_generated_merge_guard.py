@@ -104,38 +104,44 @@ def test_the_guard_ships_with_the_github_module_under_both_policies(agent_projec
 def test_the_commands_row_says_what_the_guard_checks_and_what_it_does_not_grant(agent_project):
     commands = (agent_project / "docs/dev/reference/commands.md").read_text(encoding="utf-8")
     row = next(line for line in commands.splitlines() if "`merge_guarded.py" in line)
-    _anchor(row, r"floor.*guard.*GitHub.*file records")
-    _anchor(row, r"head branches.*kept after a merge.*token")
-    assert "python3 -I -B tools/merge_guarded.py" in row and "fresh checkout" in row
-    _anchor(row, r"grants no authority")
-    _anchor(row, r"records.*grant.*caller")
-    _anchor(row, r"reviewed-files manifest.*never.*live file list")
-    assert "agents/skills/merge-work/references/github.md" in row
-    _anchor(row, r"merge-guard recipe.*bootstrap.*`agent`.*`owner`.*grant")
-    _anchor(row, r"(?:whether a merge.*decided by the merge procedure|merge procedure.*decision)")
-    _anchor(row, r"binary file.*0 lines.*lower.*`review_tier\.py`")
-    _anchor(row, r"latest run.*check.*success.*neutral.*skipped.*job `check`.*success")
+    _anchor(row, r"not below the floor the guard computes from GitHub's file records")
+    _anchor(row, r"head branches are kept after a merge \(when the token can read that setting\)")
+    _anchor(row, r"from a fresh checkout of the default branch's head")
+    _anchor(row, r"Running it grants no authority")
+    _anchor(row, r"which the guard cannot check")
+    _anchor(row, r"never made from the pull request's live file list")
+    _anchor(row, r"Run it only through the merge-guard recipe in `agents/skills/merge-work/references/github\.md`")
+    _anchor(row, r"taken from the default branch by its bootstrap")
+    _anchor(row, r"whether a merge may happen is still decided by the merge procedure")
+    _anchor(row, r"a binary file counts as 0 lines there")
+    _anchor(row, r"this floor can be lower than the local `review_tier\.py` floor")
+    _anchor(row, r"which the review procedure still requires separately")
+    _anchor(row, r"the latest run of every check is success, neutral or skipped")
+    _anchor(row, r"the GitHub Actions job `check` is success")
     assert "every check is green" not in row
-    _anchor(row, r"missing final line feed.*read")
-    _anchor(row, r"2 refused.*nothing merged.*`merged: false`")
-    _anchor(row, r"1.*read or call failed.*merge call itself")
-    _anchor(row, r"After 1.*merge call and after 3.*read the PR before doing anything else.*never retry after 3")
-    _anchor(row, r"3.*outcome.*uncertain")
-    _anchor(row, r"branch.*default.*startup")
+    _anchor(row, r"a missing final line feed is also read")
+    _anchor(row, r"2 refused, nothing merged \(also when GitHub answers `merged: false`\)")
+    _anchor(row, r"1 a read or call failed, including the merge call itself")
+    _anchor(row, r"After 1 from the merge call and after 3, read the PR before doing anything else")
+    _anchor(row, r"never retry after 3")
+    _anchor(row, r"3 the merge call went through but the outcome is uncertain")
+    _anchor(row, r"based on the branch identified as the default at startup")
     assert "based on the default branch" not in row and "when the default branch is not" not in row
-    _anchor(row, r"reads `merge_policy`.*sensitive-path list.*branch's head.*never from the PR")
-    _anchor(row, r"branch's head.*never from the PR")
-    _anchor(row, r"change of default.*not detected.*branch.*`main`")
+    _anchor(row, r"It reads `merge_policy` and the sensitive-path list from that branch's head, never from the PR")
+    _anchor(row, r"a change of default during the run is not detected")
+    _anchor(row, r"when that branch is not `main`")
 
 
 def test_the_commands_page_introduction_claims_only_what_every_command_does(agent_project, owner_project):
     for project in (agent_project, owner_project):
         text = (project / "docs/dev/reference/commands.md").read_text(encoding="utf-8")
         intro = next(line for line in text.splitlines() if line.startswith("Run `python3 tools/<name>.py`"))
-        _anchor(intro, r"unless.*command's own row.*invocation")
-        _anchor(intro, r"Exit 0.*success.*other exit.*failed or refused.*message")
-        assert "usage error" not in intro and "failed check" not in intro
-        assert "command-specific" not in intro
+        _anchor(intro, r"unless the command's own row gives another invocation")
+        _anchor(intro, r"Exit 0 means success; any other exit means the command failed or refused, and its message says why")
+        _anchor(intro, r"Where a row documents its exit codes, that row gives their meaning")
+        for claim in ("exit 2 a usage error", "exit 2 means a usage error", "exit 1 a failed check",
+                      "a command-specific condition", "that row decides"):
+            assert claim not in intro, claim
         row = next(line for line in text.splitlines() if "`merge_guarded.py" in line)
         assert "python3 -I -B tools/merge_guarded.py" in row and "2 refused, nothing merged" in row
 
@@ -159,47 +165,70 @@ def test_a_command_that_refuses_exits_non_zero_with_a_message_as_the_commands_pa
 def test_the_tools_readme_row_stands_alone(agent_project):
     readme = (agent_project / "tools/README.md").read_text(encoding="utf-8")
     row = next(line for line in readme.splitlines() if line.startswith("| `merge_guarded.py`"))
-    _anchor(row, r"tier floor.*GitHub.*file records")
-    _anchor(row, r"lower.*local `review_tier\.py` floor.*binary file.*review procedure")
-    assert "reviewed-files manifest" in row and "fresh checkout" in row and "python3 -I -B" in row
-    _anchor(row, r"pinned to the reviewed head.*grants no authority")
-    _anchor(row, r"only records a grant.*caller already has")
+    _anchor(row, r"the tier floor the guard computes from GitHub's file records")
+    _anchor(row, r"can be lower than the local `review_tier\.py` floor \(a binary file\), which the review procedure still requires separately")
+    _anchor(row, r"reviewed-files manifest")
+    _anchor(row, r"from a fresh checkout of the default branch's head")
+    _anchor(row, r"python3 -I -B")
+    _anchor(row, r"its one write is a merge commit pinned to the reviewed head")
+    _anchor(row, r"Running it grants no authority")
+    _anchor(row, r"`--owner-granted` only records a grant the caller already has")
     assert "the policy's tier floor" not in row
     assert "agents/skills/merge-work/references/github.md" in row
-    _anchor(row, r"`agent`.*merge-work.*merge-guard recipe.*default branch.*`owner`.*grant")
-    _anchor(row, r"grants no authority.*merge procedure.*decides")
+    _anchor(row, r"Under `agent`, `merge-work` runs it through the merge-guard recipe")
+    _anchor(row, r"when the default branch has it")
+    _anchor(row, r"optional under `owner`, after the grant")
+    _anchor(row, r"the merge procedure still decides whether a merge may happen")
 
 
 def test_adr_0021_states_what_the_guard_does_and_does_not_do():
     raw = next((TEMPLATE / "docs/decisions").glob("0021-*.md")).read_text(encoding="utf-8")
     adr = " ".join(raw.split())
-    _anchor(adr, rf"GitHub Actions app id {_constant('GITHUB_ACTIONS_APP_ID')}.*no host check")
+    consequences = _section(raw, "### Consequences")
+    app_id = _constant("GITHUB_ACTIONS_APP_ID")
+    _anchor(consequences, r"supported configuration is github\.com")
+    _anchor(consequences, rf"accepts the required check only from the GitHub Actions app id {app_id}")
+    _anchor(consequences, r"with the job name `check`")
+    _anchor(consequences, r"has no host check of its own")
     assert "`remove_module.py github --apply` removes it" in adr
-    _anchor(adr, r"does not detect.*default branch.*own run")
-    _anchor(adr, r"parity.*tier floor")
-    _anchor(adr, r"`merged: false`.*read the pull request before retrying")
-    _anchor(adr, r"After 3.*reads the pull request before anything else.*does not retry")
-    _anchor(adr, r"two guards.*exit codes.*not identical.*parity.*only.*tier floor")
-    assert not re.search(r"on another GitHub host.*refuses", adr, re.I)
+    _anchor(adr, r"does not detect a change of the default branch during its own run")
+    _anchor(adr, r"parity is claimed only for the tier floor")
+    _anchor(adr, r"2 refused, nothing merged \(also when GitHub answers `merged: false`\)")
+    _anchor(adr, r"1 a read or call failed, including the merge call itself")
+    _anchor(adr, r"read the pull request before retrying: it may have merged")
+    _anchor(adr, r"After 3 the caller reads the pull request before anything else")
+    _anchor(adr, r"does not retry")
+    _anchor(adr, r"the bash guard exits 1 on the malformed response")
+    _anchor(adr, r"the two guards' exit codes are not identical in that case")
+    assert "Exit codes match the bash guard" not in adr
+    assert "on another GitHub host it refuses" not in adr
     decision = _section(raw, "## Decision outcome")
-    _anchor(decision, r"decision 3.*required under `agent`.*optional under `owner`")
-    _anchor(decision, r"This repository keeps.*bash guard")
+    _anchor(decision, r"3\. \*\*Deferred, not decided here: required under `agent`, optional under `owner`\.\*\*")
+    _anchor(decision, r"This repository keeps its bash guard\*\* unchanged")
     supersedes = _section(raw, "### What this record supersedes")
-    _anchor(supersedes, r"ruleset.*only machine check")
-    _anchor(supersedes, r"ruleset.*enforced gate.*guard.*further check")
+    _anchor(supersedes, r"the description of the ruleset as the only machine check available to a project")
+    _anchor(supersedes, r"The ruleset remains the enforced gate; the guard is a further check a project may run")
 
 
 def test_adr_0022_takes_the_routing_decision_that_adr_0021_deferred():
     raw = next((TEMPLATE / "docs/decisions").glob("0022-*.md")).read_text(encoding="utf-8")
     adr = " ".join(raw.split())
     assert "supersedes: []" in adr
-    _anchor(adr, r"extends ADR 0021.*supersedes nothing")
-    _anchor(adr, r"required under `agent`.*optional under `owner`.*2026-12-02")
-    _anchor(adr, r"default branch.*`tools/merge_guarded\.py`.*`merge-work`.*otherwise")
-    _anchor(adr, r"guard's code.*does not change")
-    assert len(re.findall(r"running the guard.*grants no authority", adr, re.I)) == 1
+    decision = _section(raw, "## Decision outcome")
+    _anchor(decision, r"It extends ADR 0021")
+    _anchor(decision, r"supersedes nothing")
+    _anchor(decision, r"required under `agent`, optional under `owner`")
+    _anchor(decision, r"the owner confirmed it on 2026-12-02")
+    _anchor(decision, r"Rule 8 under `agent`")
+    _anchor(decision, r"when the default branch has `tools/merge_guarded\.py`")
+    _anchor(decision, r"and through `merge-work` otherwise")
+    _anchor(decision, r"Rule 8 under `owner` is unchanged")
+    _anchor(decision, r"recipe with `OWNER_GRANTED=1` is optional after it")
+    _anchor(decision, r"The guard's code does not change")
+    _anchor(decision, r"bootstrap, kept short enough to read before it runs")
+    assert len(re.findall(r"running the guard grants no authority", adr, re.I)) == 1
     old = " ".join(next((TEMPLATE / "docs/decisions").glob("0021-*.md")).read_text(encoding="utf-8").split())
-    _anchor(old, r"Deferred.*required under `agent`.*optional under `owner`")
+    _anchor(_section(old, "## Decision outcome"), r"Deferred, not decided here: required under `agent`, optional under `owner`")
     index = (TEMPLATE / "docs/decisions/README.md").read_text(encoding="utf-8")
     assert "0022-route-agent-merges-through-the-shipped-guard.md" in index
 
@@ -227,31 +256,34 @@ def test_the_guard_help_states_its_prerequisites(agent_project):
 
 def test_the_guard_prerequisite_in_the_workflow_is_documented():
     workflow = (TEMPLATE / "template/.github/workflows/check.yml").read_text(encoding="utf-8")
-    _anchor(workflow, r"tools/merge_guarded\.py.*push CI.*CI_PUSH_BRANCH")
-    _anchor(workflow, r"REQUIRED_CHECK.*tools/merge_guarded\.py.*rename.*together")
+    _anchor(workflow, r"tools/merge_guarded\.py waits for push CI here: keep this branch equal to its CI_PUSH_BRANCH")
+    _anchor(workflow, r"rename all three together")
 
 
 # ---------------------------------------------------------------- routing: rule 8, merge-work and its recipe
 
 def test_rule_8_names_the_guard_under_agent_and_keeps_the_owner_rule(agent_project, owner_project):
     agent, owner = _rule8(agent_project), _rule8(owner_project)
-    _anchor(agent, r"merge-guard recipe.*agents/skills/merge-work/references/github\.md.*default branch.*tools/merge_guarded\.py.*else.*merge-work/SKILL\.md")
-    _anchor(owner, r"merge.*shared-state actions.*only.*owner's own grant")
+    _anchor(agent, r"the orchestrator merges through the merge-guard recipe in `agents/skills/merge-work/references/github\.md`, taken from the default branch")
+    _anchor(agent, r"when it has `tools/merge_guarded\.py`, else `agents/skills/merge-work/SKILL\.md`")
+    _anchor(owner, r"Merge, and other shared-state actions, only with the owner's own grant")
     for rule in (agent, owner):
-        _anchor(rule, r"own commits.*same-repository PR branch.*no grant")
-        _anchor(rule, r"reviewer: only.*charter.*record landing")
+        _anchor(rule, r"a role's own commits on its item's same-repository PR branch need no grant")
+        _anchor(rule, r"reviewer: only the charter's record landing")
     assert "merge_guarded" not in owner, "the owner rule keeps its meaning; merge-work says the guard is optional"
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
-    _anchor(skill, r"merge only through.*merge-guard recipe.*`references/github\.md`.*bootstrap")
-    _anchor(skill, r"bootstrap.*`merge`.*verified default-branch commit.*never.*item branch")
-    _anchor(skill, r"`OWNER_GRANTED=1`.*optional")
+    _anchor(skill, r"when the default branch has `tools/merge_guarded\.py`, merge only through the merge-guard recipe")
+    _anchor(skill, r"through its bootstrap \(`merge`\)")
+    _anchor(skill, r"recipe from the verified default-branch commit, never the item branch's copy")
+    _anchor(skill, r"Under `owner`, after the grant")
+    _anchor(skill, r"`OWNER_GRANTED=1` is optional")
 
 
 def test_merge_work_reads_the_policy_from_the_default_branch(agent_project):
     # A PR that flips `owner` to `agent` in its own checkout must not pick the grant-free route for itself.
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
     policy = skill.split("**Policy.**", 1)[1].split("\n", 1)[0]
-    _anchor(policy, r"trusted default branch.*git.*never.*item branch.*checkout")
+    _anchor(policy, r"Read it from the trusted default branch with git, never from the item branch's checkout")
     assert "`<default>`" in policy and "git symbolic-ref --short refs/remotes/origin/HEAD" in policy
     fetch = "git fetch origin \"refs/heads/<default>\""
     captured = "FETCH_HEAD^{commit}"
@@ -262,11 +294,13 @@ def test_merge_work_reads_the_policy_from_the_default_branch(agent_project):
     policy_without_ref_name = policy.replace("`git symbolic-ref --short refs/remotes/origin/HEAD`", "")
     assert "refs/remotes/origin" not in policy_without_ref_name, "the tracking ref can be stale after a narrow fetch"
     assert policy.count("git fetch") == 1 and "origin/<default>:" not in policy, "fetch once, read by the captured sha"
-    _anchor(policy, r"pull request.*changes the policy.*does not change.*merged")
+    _anchor(policy, r"A pull request that changes the policy does not change how it is merged")
     # Forge-neutral: git alone; the GitHub check lives in the GitHub reference and applies only on GitHub.
     assert "gh " not in policy.replace("through", "") and "gh api" not in policy, policy
-    _anchor(policy, r"On GitHub.*`github` module.*`references/github\.md`.*bootstrap.*`check`.*verified default-branch.*never.*checkout")
-    _anchor(policy, r"under `agent`.*`guard: absent`.*merge without the guard")
+    _anchor(policy, r"On GitHub \(the `github` module or a GitHub remote\)")
+    _anchor(policy, r"run the merge-policy check in `references/github\.md` instead, only through its bootstrap \(`check`\)")
+    _anchor(policy, r"which takes the check from the verified default-branch commit, never your checkout's copy")
+    _anchor(policy, r"under `agent` only its `guard: absent` allows a merge without the guard")
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
     check = github.split("## Check origin before reading the policy", 1)[1].split("\n## ", 1)[0]
     block = _block(github, POLICY_MARK)
@@ -280,7 +314,7 @@ def test_merge_work_reads_the_policy_from_the_default_branch(agent_project):
     at = [check.index(step) for step in steps]
     assert at == sorted(at), "fetch, capture, compare, then read by that sha"
     assert check.count("git fetch") == 1 and "origin/<default>:" not in check and "refs/remotes" not in check
-    _anchor(check, r"synchronized fork.*compares commits")
+    _anchor(check, r"A synchronized fork passes this check, because it compares commits")
     for rel in ("agents/skills/merge-work/SKILL.md", "agents/skills/merge-work/references/github.md"):
         assert "git show origin/<default>:" not in (agent_project / rel).read_text(encoding="utf-8"), rel
 
@@ -291,9 +325,9 @@ def test_every_instruction_points_to_the_one_recipe(agent_project):
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
     how_to = (agent_project / "docs/dev/how-to/protect-the-repo.md").read_text(encoding="utf-8")
     commands = (agent_project / "docs/dev/reference/commands.md").read_text(encoding="utf-8")
-    assert "agents/skills/merge-work/references/github.md" in how_to
-    assert "agents/skills/merge-work/references/github.md" in commands
-    _anchor(github, r"default branch.*decides.*guard.*never.*item branch")
+    for text in (how_to, commands):
+        _anchor(text, r"only through the merge-guard recipe in `agents/skills/merge-work/references/github\.md`, taken from the default branch")
+    _anchor(_section(github, "## The merge guard"), r"The default branch decides whether the project has the guard, never the item branch")
     for rel, text in (("merge-work", skill), ("protect-the-repo.md", how_to), ("commands.md", commands)):
         assert "tools/merge_guarded.py <" not in text and "worktree add" not in text, f"{rel} repeats the recipe"
     assert _recipe(agent_project).count("python3 -I -B tools/merge_guarded.py") == 1
@@ -302,28 +336,30 @@ def test_every_instruction_points_to_the_one_recipe(agent_project):
 def test_the_raw_merge_command_is_only_for_a_project_without_the_guard_or_under_owner(agent_project):
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
     raw = [line for line in github.splitlines() if "-X PUT" in line]
-    assert raw and all(re.search(r"under `agent`.*default branch.*no `tools/merge_guarded\.py`.*under `owner`.*grant",
+    assert raw and all(re.search(r"under `agent` only when the default branch has no `tools/merge_guarded\.py`, under `owner` after the grant",
                                 " ".join(line.split()), re.I) for line in raw), raw
     gate = github.split("## The gate under policy `agent`", 1)[1].split("## Policy `owner`", 1)[0]
-    _anchor(gate, r"merge-guard recipe.*only merge route")
-    _anchor(gate, r"Only without the guard.*merge")
+    _anchor(gate, r"Under `agent`, when the default branch has `tools/merge_guarded\.py`, the merge-guard recipe below is the only merge route, never the merge command above")
+    _anchor(gate, r"Only without the guard, merge with the pinned merge commit above")
     owner = github.split("## Policy `owner`", 1)[1].split("## The merge guard", 1)[0]
-    _anchor(owner, r"merge.*pinned merge commit")
-    _anchor(owner, r"optional extra machine check")
+    _anchor(owner, r"After the owner's grant and steps 2 to 6, merge with the pinned merge commit above")
+    _anchor(owner, r"Running the merge-guard recipe with `OWNER_GRANTED=1` is an optional extra machine check")
 
 
 def test_the_docs_say_which_prerequisites_the_guard_sees_before_the_write(agent_project):
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
-    _anchor(github, r"Automatically delete head branches.*off.*token.*read.*setting")
-    _anchor(github, r"cannot see.*deletion setting.*disabled or edited push workflow")
+    _anchor(github, r"when \*\*Automatically delete head branches\*\* is off and the token can read that setting")
+    _anchor(github, r"It cannot see a hidden deletion setting or a disabled or edited push workflow")
+    _anchor(github, r"those show up only after the merge, as exit 3")
     how_to = (agent_project / "docs/dev/how-to/protect-the-repo.md").read_text(encoding="utf-8")
-    _anchor(how_to, r"push workflow.*disabled or edited.*skip `check`.*only after the merge")
+    _anchor(how_to, r"The guard cannot see a push workflow that is disabled or edited to skip `check`")
+    _anchor(how_to, r"that shows up only after the merge, as exit 3")
 
 
 def test_the_merge_policy_page_does_not_overstate_binary_files(agent_project):
     page = (agent_project / "docs/dev/explanation/merge-policy.md").read_text(encoding="utf-8")
-    _anchor(page, r"guard enforces.*floor.*GitHub's file records")
-    _anchor(page, r"guard's floor.*lower.*local tool.*Tier 1.*Tier 0.*`\.md`")
+    _anchor(page, r"enforces the floor it can compute from GitHub's file records")
+    _anchor(page, r"for one the guard's floor can be lower than the local tool's: Tier 1, or Tier 0 for a file named `\.md`")
 
 
 def test_the_source_check_is_named_with_its_limit(agent_project):
@@ -333,8 +369,8 @@ def test_the_source_check_is_named_with_its_limit(agent_project):
     for name, text in (("guard", guard), ("github.md", github), ("ADR 0021", adr)):
         assert re.search(r"source consistency check", text, re.I), name
         assert "guard code: equal" not in text and "compares its own code" not in text, name
-    _anchor(guard, r"isolation.*fresh trusted")
-    _anchor(github, r"fresh checkout.*trusted commit.*`-I`.*pull request.*code out")
+    _anchor(guard, r"the isolation comes from the fresh trusted checkout and `-I`")
+    _anchor(github, r"the fresh checkout of the trusted commit and `-I` are what keep a pull request's code out")
 
 
 # ---------------------------------------------------------------- the merge-guard recipe
@@ -512,10 +548,11 @@ def test_the_bootstrap_is_short_and_says_so(agent_project):
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
     bootstrap = _block(github, BOOTSTRAP_MARK)
     assert len(bootstrap.splitlines()) <= 30
-    _anchor(github, r"bootstrap.*executable part.*trusted commit.*short.*read before")
+    _anchor(github, r"one executable part you do not take from the trusted commit")
+    _anchor(github, r"kept short enough to read before you run it")
     assert "/tmp/merge-guard.sh" not in github, "the old fixed-path launcher must be gone"
     adr = " ".join(next((TEMPLATE / "docs/decisions").glob("0022-*.md")).read_text(encoding="utf-8").split())
-    _anchor(adr, r"synchronized fork.*commit comparison")
+    _anchor(adr, r"A synchronized fork passes the commit comparison")
     assert not re.search(r"a fork `origin` stops it", adr, re.I)
 
 
@@ -1140,10 +1177,12 @@ def test_the_floor_comes_from_the_default_branchs_tool_and_list_never_the_checko
     github = (agent_project / REFERENCE).read_text(encoding="utf-8")
     gate = github.split("## The gate under policy `agent`", 1)[1].split("\n## ", 1)[0]
     assert "`python3 tools/review_tier.py" not in gate, "the gate must not send you to your checkout's tool"
-    _anchor(gate, r"floor.*merge-policy check.*`HEAD_SHA`.*reviewed head")
+    _anchor(gate, r"the floor the merge-policy check prints with `HEAD_SHA` set to the reviewed head")
+    _anchor(gate, r"the default branch's own `tools/review_tier\.py` and sensitive list")
+    _anchor(gate, r"Never use your checkout's copies")
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
     assert "`python3 tools/review_tier.py" not in skill
-    _anchor(skill, r"sensitive list.*`<base sha>`.*never.*checkout")
+    _anchor(skill, r"the `tools/review_tier\.py` and the sensitive list of `<base sha>`, never your checkout's copies")
 
 
 def test_the_floor_ignores_a_repo_root_that_points_at_the_item_checkout(agent_project, tmp_path):
@@ -1189,11 +1228,15 @@ def test_a_moved_default_branch_voids_the_route_and_the_gate_checks_again(agent_
     assert f"guard: present at {moved}" in again.stdout and shas["main"] not in again.stdout, again.stdout
     github = (agent_project / REFERENCE).read_text(encoding="utf-8")
     gate = github.split("## The gate under policy `agent`", 1)[1].split("\n## ", 1)[0]
-    _anchor(gate, r"before a merge without the guard.*check.*bootstrap.*`HEAD_SHA`.*same `<base sha>`.*`merge_policy: agent`.*`guard: absent`.*floor.*reviewed tier")
-    _anchor(gate, r"route.*void.*`merge-work`.*Policy.*step 1")
+    _anchor(gate, r"Immediately before a merge without the guard, run the check again through the bootstrap with `HEAD_SHA` set")
+    _anchor(gate, r"merge only if it prints the same `<base sha>`, `merge_policy: agent`, `guard: absent` and a floor not above the reviewed tier")
+    _anchor(gate, r"if the sha, the policy or the guard's presence changed, the route you chose is void")
+    _anchor(gate, r"restart at `merge-work`'s Policy step and step 1")
     skill = (agent_project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
     step5 = skill.split("5. **Main.**", 1)[1].split("\n", 1)[0]
-    _anchor(step5, r"`FETCH_HEAD`.*`<base sha>`.*default branch moved.*route.*authority.*void.*Policy step.*restart at step 1.*new `<base sha>`")
+    _anchor(step5, r"If `FETCH_HEAD` is no longer `<base sha>`, the default branch moved: the route and authority you chose are void")
+    _anchor(step5, r"run the Policy step again")
+    _anchor(step5, r"restart at step 1 with the new `<base sha>`")
 
 
 def test_step_5_merges_a_default_branch_the_item_lacks_even_if_it_did_not_move(agent_project, tmp_path):
@@ -1233,15 +1276,21 @@ def test_the_policy_paragraph_limits_the_absence_rule_to_agent(agent_project, ow
     for project in (agent_project, owner_project):
         skill = (project / "agents/skills/merge-work/SKILL.md").read_text(encoding="utf-8")
         policy = skill.split("**Policy.**", 1)[1].split("\n", 1)[0]
-        _anchor(policy, r"under `agent`.*`guard: absent`.*merge without the guard")
+        _anchor(policy, r"under `agent` only its `guard: absent` allows a merge without the guard")
         assert "and only its `guard: absent`" not in policy
-        _anchor(skill, r"under `owner`.*grant.*`OWNER_GRANTED=1`.*optional")
+        _anchor(skill, r"Under `owner`, after the grant")
+        _anchor(skill, r"`OWNER_GRANTED=1` is optional")
 
 
 def test_the_manual_status_read_says_the_newest_agent_review_counts(agent_project):
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
-    _anchor(github, r"only.*newest.*context.*`agent-review`.*case.*failure.*older `success`")
-    _anchor(github, r"newest `agent-review`.*head.*`success`")
+    commands = github.split("## Commands", 1)[1].split("\n## ", 1)[0]
+    _anchor(commands, r"only the newest line whose context is `agent-review`")
+    _anchor(commands, r"compared without regard to case")
+    _anchor(commands, r"counts, even when it is a failure and an older `success` is still listed below it")
+    _anchor(commands, r"The `<sha>` must be the PR's current head")
+    gate = github.split("## The gate under policy `agent`", 1)[1].split("\n## ", 1)[0]
+    _anchor(gate, r"the newest `agent-review` status on that head is `success`")
 
 
 def test_the_recipe_refuses_a_default_branch_that_moved_since_the_bootstrap(agent_project, tmp_path):
@@ -1264,30 +1313,31 @@ def test_the_bootstrap_and_the_recipe_use_the_fetched_commit(agent_project, tmp_
 
 def test_the_reviewer_records_the_manifest_on_the_landed_head(agent_project):
     tiers = (agent_project / "agents/skills/orchestrate-work/references/review-tiers.md").read_text(encoding="utf-8")
-    _anchor(tiers, r"reviewer.*records.*reviewed-files manifest.*command below")
-    _anchor(tiers, r"`git diff --name-only -z`.*quotes.*backslashes.*tabs.*literal")
-    _anchor(tiers, r"reconcile step.*only use.*live list.*never.*manifest")
+    _anchor(tiers, r"After landing, the reviewer also records the reviewed-files manifest with the command below")
+    _anchor(tiers, r"It reads `git diff --name-only -z`, so quotes, backslashes and tabs in a name stay literal")
+    _anchor(tiers, r"This reconcile step is the only use of the live list: never make the manifest from it")
     assert 'python3 -I -B - "$work" "$HEAD" <<\'PY\' | diff - "$MANIFEST"' in tiers
-    _anchor(tiers, r"set it.*outside the checkout")
-    _anchor(tiers, r"hand off.*exact path")
-    _anchor(tiers, r"reconcile block.*differ.*read fails")
-    _anchor(tiers, r"two shas.*file name.*never in the file")
-    _anchor(tiers, r"differ.*read fails.*reviews.*difference first.*does not post")
-    _anchor(tiers, r"nobody.*merge time")
+    _anchor(tiers, r"if you set it, it must be outside the checkout")
+    _anchor(tiers, r"hand off that exact path")
+    _anchor(tiers, r"if they differ or the read fails, it reviews the difference first or does not post")
+    _anchor(tiers, r"The two shas go in the file name, never in the file")
+    _anchor(tiers, r"nobody makes it at merge time")
     review = (agent_project / "agents/skills/review-work/SKILL.md").read_text(encoding="utf-8")
-    _anchor(review, r"landing procedure.*Land the record, then post the status.*`orchestrate-work`.*`references/review-tiers\.md`.*reviewed-files manifest.*landed head.*live list.*`agent-review`")
+    _anchor(review, r'The landing procedure \("Land the record, then post the status"\) in `orchestrate-work`\'s `references/review-tiers\.md`')
+    _anchor(review, r"records the reviewed-files manifest on the landed head")
+    _anchor(review, r"reconciles it with the live list and posts `agent-review` where the policy allows")
     _anchor(review, r"do neither here")
 
 
 def test_the_docs_separate_the_local_floor_from_the_enforced_one(agent_project):
     policy = (agent_project / "docs/dev/explanation/merge-policy.md").read_text(encoding="utf-8")
     row = next(line for line in policy.splitlines() if line.startswith("| `agent` |"))
-    _anchor(row, r"floor.*reviewer computes locally.*`python3 tools/review_tier\.py`")
-    _anchor(row, r"enforces.*floor.*GitHub's file records")
+    _anchor(row, r"floor the reviewer computes locally with `python3 tools/review_tier\.py`")
+    _anchor(row, r"enforces the floor it can compute from GitHub's file records")
     commands = (agent_project / "docs/dev/reference/commands.md").read_text(encoding="utf-8")
     row = next(line for line in commands.splitlines() if "`merge_guarded.py" in line)
-    _anchor(row, r"not below.*floor.*guard.*GitHub's file records")
-    _anchor(row, r"head branches.*kept after a merge.*token")
+    _anchor(row, r"not below the floor the guard computes from GitHub's file records")
+    _anchor(row, r"head branches are kept after a merge \(when the token can read that setting\)")
 
 
 def test_the_shipped_guard_tests_pass_in_a_generated_project(agent_project, tmp_path):
