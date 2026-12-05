@@ -6,7 +6,7 @@ This is the template repository's decision sequence. A generated project has its
 
 Follow [ADR 0000](0000-use-madr-for-decision-records.md) when writing a root decision. Take the
 next number from `main` and check open pull requests for the same number first. The next number
-after this sequence is 0027. An accepted outcome changes through a new numbered record that
+after this sequence is 0028. An accepted outcome changes through a new numbered record that
 supersedes it. The `replaces` list records the origin of consolidated decisions. Local links
 resolve from this directory. Shipped files cited here are under `../../template/`.
 
@@ -39,6 +39,7 @@ resolve from this directory. Shipped files cited here are under `../../template/
 | [0024](0024-let-a-role-land-its-own-record.md) | Let a role land its own record on the item branch (clarifies rule 8; supersedes no accepted record) |
 | [0025](0025-move-the-repository-to-the-owners-personal-account.md) | Move the repository to the owner's personal account (supersedes 0013) |
 | [0026](0026-default-to-owner-merges-and-the-standard-profile-and-drop-unmaintained-adapters.md) | Default to owner merges and the standard profile, and drop unmaintained adapters (supersedes 0005 only for its adapter-support sentence and 0019 only for the default `merge_policy` answer) |
+| [0027](0027-publish-the-skills-through-a-generated-mirror-repository.md) | Publish the skills through a generated mirror repository (relates to 0002, 0005 and 0009; supersedes none) |
 
 Use the [guard audit instructions](0015-delegate-merges-under-a-guard.md#audit-across-the-cutover)
 to resolve a historical `Delegated-under: ADR-0015` trailer against the guard decision effective

@@ -54,6 +54,27 @@ python3 tools/install_skills.py --target opencode --all --project ../my-app
 | `opencode` | `.opencode/skills/<name>/` |
 | `agents` | `.agents/skills/<name>/` |
 
-With the shipped full skill set, `--all` selects `record-decision`, `write-doc` and `write-skill`. The installer selects from the source skill metadata. Use a repeatable `--skill NAME` to copy specific skills, including a tracker-bound skill if the destination has what it needs. Use `--all --include-tracker-bound` only when you intend to copy that whole set. The [skill schema](../reference/front-matter.md#skills) explains the dependency.
+With the shipped full skill set, `--all` selects `advisor-partner`, `orchestrate-work`, `record-decision`, `write-doc` and `write-skill`. The installer includes every skill without `metadata.requires`; add `--include-tracker-bound` to `--all` to include the dependent skills, or use a repeatable `--skill NAME` to copy a specific skill. A tracker-bound skill still needs a project with the work tracker. The [skill schema](../reference/front-matter.md#skills) explains the dependency.
 
 The installer copies whole folders. An existing destination is skipped with exit 1 unless you pass `--force`, which replaces the folder. A dry run writes nothing and gives the same exit for a would-be skip. Confirm the expected folders after copying and start a fresh client session to try a skill. The [command reference](../reference/commands.md) lists every flag.
+
+## Install the published skill bundle
+
+The [generated workcharter-skills mirror](https://github.com/nguyenquocduyloc/workcharter-skills) publishes the skills for direct installation. Its contents follow the newest workcharter release tag, with tool-specific metadata generated for the target tools. Tracker-bound skills are included in the bundle, but still need a workcharter-generated project; the mirror does not make them standalone.
+
+Install with `npx skills` for Codex, OpenCode and other supported tools. Pass `--skill '*'` to select every skill (or omit it to choose interactively), and add `-g` for a global installation:
+
+```bash
+npx skills add nguyenquocduyloc/workcharter-skills
+npx skills add nguyenquocduyloc/workcharter-skills --skill '*'
+npx skills add nguyenquocduyloc/workcharter-skills --skill '*' -g
+```
+
+In Claude Code, add the marketplace and install its plugin instead:
+
+```text
+/plugin marketplace add nguyenquocduyloc/workcharter-skills
+/plugin install workcharter@workcharter
+```
+
+These are alternative installation routes. Do not install both the `npx skills` copy and the plugin into Claude Code.

@@ -67,6 +67,7 @@ The question `merge_policy` decides who merges. With `owner` (the default), the 
 - **Claude Code** uses generated `.claude/` adapters and `CLAUDE.md` shims, enabled by default.
 - **OpenCode** follows `AGENTS.md` and its pointers into the Markdown harness. The skill installer can copy portable skills to `.opencode/skills/`.
 - **Codex** discovers `AGENTS.md` and can load project skills from `.agents/skills/`. See [Use Codex](template/docs/dev/how-to/use-with-other-agents.md#use-codex).
+- Install skills for Claude Code, Codex, OpenCode and other tools from the [generated workcharter-skills mirror](https://github.com/nguyenquocduyloc/workcharter-skills); see [ADR 0027](docs/decisions/0027-publish-the-skills-through-a-generated-mirror-repository.md).
 
 Other tools can compile `AGENTS.md` into native configuration with a dedicated compiler such as rulesync or ruler. Golden task fixtures verify the scenario setup and grading against reference outcomes. Live agent evaluations run separately with an agent CLI.
 
