@@ -16,6 +16,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from tool_test_fixtures import ROOT_TOOL_TESTS, install_tool_tests
 
 TEMPLATE = Path(__file__).resolve().parents[1]
 ALL_MODULES = {"product", "operations", "security", "release", "infra", "evals", "github"}
@@ -44,20 +45,8 @@ def generate(dest: Path, src: Path = TEMPLATE, *extra: str, **answers: str) -> P
 
 
 def py(project: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, *args], cwd=project, capture_output=True, text=True, timeout=300,
+    return subprocess.run([sys.executable, "-B", *args], cwd=project, capture_output=True, text=True, timeout=300,
                           env={**os.environ, "REPO_ROOT": str(project)})
-
-
-ROOT_TOOL_TESTS = Path(__file__).resolve().parents[1] / "tool-tests"
-
-
-def install_tool_tests(project: Path) -> None:
-    """Copy the template-owned tests into a generated project before running or counting them."""
-    target = project / "tools" / "tests"
-    target.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT_TOOL_TESTS / "test_tools.py", target / "test_tools.py")
-    if (project / "agents" / "evals").is_dir():
-        shutil.copyfile(ROOT_TOOL_TESTS / "test_eval_harness.py", target / "test_eval_harness.py")
 
 
 def suite_size(project: Path, pattern: str = "test_*.py") -> int:
@@ -106,13 +95,6 @@ def test_copier_floor_agrees_between_copier_yml_and_requirements():
         f"copier.yml says {min_version.group(1)}, requirements-dev.txt says {requirement.group(1)}")
 
 
-@pytest.fixture(scope="module")
-def full(tmp_path_factory) -> Path:
-    # Most tests need every optional module; opt into the agent policy explicitly so this fixture
-    # does not accidentally stand in for the new-project default.
-    return generate(tmp_path_factory.mktemp("full") / "p", profile="full", merge_policy="agent")
-
-
 @pytest.mark.parametrize("layout", ["single", "workspace", "data-ml", "minimal"])
 @pytest.mark.parametrize("profile", ["lean", "standard", "full"])
 def test_profile_generates_a_healthy_repo(tmp_path, profile, layout):
@@ -134,6 +116,9 @@ def test_profile_generates_a_healthy_repo(tmp_path, profile, layout):
     # a layout's folder excludes must never reach into tools/, and no layout ships the tool tests
     assert not (p / "tools" / "tests").exists(), f"{layout}: generated projects must not ship tool tests"
     assert (p / "tools" / "check.py").is_file(), layout
+    modules = json.loads((TEMPLATE / "template" / "tools" / "modules.json").read_text(encoding="utf-8"))["modules"]
+    assert "memory" not in modules, "memory is core, not an optional module"
+    assert "/memory" not in (TEMPLATE / "copier.yml").read_text(encoding="utf-8"), "no profile may exclude memory/"
     # core is always present
     for core in ["AGENTS.md", "README.md", "docs/INDEX.md", "work/ACTIVE.md", "work/HUMAN.md", "agents/ROSTER.md",
                  "tools/check.py", "docs/decisions/README.md", "agents/roles/builder/ROLE.md",
@@ -144,10 +129,18 @@ def test_profile_generates_a_healthy_repo(tmp_path, profile, layout):
     for type_folder in ("tutorials", "how-to", "reference", "explanation"):
         assert (p / "docs" / "dev" / type_folder).is_dir(), type_folder
         assert not (p / "docs" / type_folder).exists(), f"docs/{type_folder}/ must not exist at the top level"
+    agents = (p / "AGENTS.md").read_text(encoding="utf-8")
+    repo_map = (p / "docs" / "dev" / "reference" / "repo-map.md").read_text(encoding="utf-8")
+    assert "memory/MEMORY.md" in agents and "memory/README.md" in agents
+    assert "memory/" in repo_map
+    assert py(p, "tools/sync_indexes.py", "--check").returncode == 0
+    changelog = (p / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert changelog == PRISTINE_CHANGELOG, f"{profile}/{layout}: {changelog!r}"
+    assert not re.search(r"^## \[[0-9]+\.[0-9]+", changelog, re.M), "a release heading leaked into a new project"
 
 
-def test_new_projects_default_to_standard_profile_and_owner_merges(tmp_path):
-    p = generate(tmp_path / "default")
+def test_new_projects_default_to_standard_profile_and_owner_merges(default_project):
+    p = default_project
     answers = _answers(p)
     assert "profile: standard" in answers
     assert "merge_policy: owner" in answers
@@ -237,6 +230,8 @@ def test_every_role_is_a_charter_without_a_skills_folder(full):
 def _charter_skills_with_repo_parser(project: Path) -> dict[str, list[str]]:
     """Each generated charter's `skills:` list, parsed by that project's own `_lib` (the repo parser)."""
     previous = sys.modules.pop("_lib", None)
+    previous_bytecode_setting = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
     sys.path.insert(0, str(project / "tools"))
     try:
         import _lib
@@ -253,6 +248,7 @@ def _charter_skills_with_repo_parser(project: Path) -> dict[str, list[str]]:
         sys.modules.pop("_lib", None)
         if previous is not None:
             sys.modules["_lib"] = previous
+        sys.dont_write_bytecode = previous_bytecode_setting
 
 
 def test_roster_skills_column_follows_each_charter(full):
@@ -468,13 +464,6 @@ def test_github_module_registers_dependabot():
     assert ".github/dependabot.yml" in modules["modules"]["github"]["paths"]
 
 
-def test_agents_md_lists_every_generated_adapter_output():
-    for rel in ("AGENTS.md.jinja", "agents/AGENTS.md"):
-        text = (TEMPLATE / "template" / rel).read_text(encoding="utf-8")
-        for token in (".claude/", "CLAUDE.md"):
-            assert token in text, f"{rel} does not mention {token}"
-
-
 def test_every_tool_is_documented_in_tools_readme_and_commands_ref():
     tools_dir = TEMPLATE / "template" / "tools"
     tools_readme = (tools_dir / "README.md.jinja").read_text(encoding="utf-8")
@@ -497,19 +486,20 @@ def test_template_ships_no_hardcoded_last_verified_date():
     assert not bad, bad
 
 
-def test_generation_is_deterministic(tmp_path):
-    a = tree(generate(tmp_path / "a", profile="full"))
+def test_generation_is_deterministic(tmp_path, full_owner):
+    a = tree(full_owner)
     b = tree(generate(tmp_path / "b", profile="full"))
     answers = ".copier-answers.yml"
     a.pop(answers), b.pop(answers)
     assert a == b
 
 
-def test_sync_is_idempotent(full):
-    before = tree(full)
+def test_sync_is_idempotent(full, tmp_path):
+    project = shutil.copytree(full, tmp_path / "p")
+    before = tree(project)
     for tool in ("tools/sync_indexes.py", "tools/sync_agents.py"):
-        assert py(full, tool).returncode == 0
-    assert tree(full) == before
+        assert py(project, tool).returncode == 0
+    assert tree(project) == before
 
 
 def test_tier0_is_small(full):
@@ -550,22 +540,24 @@ def test_every_documented_command_and_flag_exists(full):
     assert not problems, "\n".join(sorted(set(problems)))
 
 
-def test_tutorial_runs_end_to_end(full):
+def test_tutorial_runs_end_to_end(full, tmp_path):
+    project = shutil.copytree(full, tmp_path / "p")
+
     def run(*args: str) -> str:
-        r = py(full, *args)
+        r = py(project, *args)
         assert r.returncode == 0, f"{args}\n{r.stdout}\n{r.stderr}"
         return r.stdout.strip()
 
     def refuses(*args: str) -> None:
-        assert py(full, *args).returncode != 0, f"expected refusal: {args}"
+        assert py(project, *args).returncode != 0, f"expected refusal: {args}"
 
     assert run("tools/check.py").startswith("ok")
     path = run("tools/new_item.py", "hello-world", "--title", "Say hello")
     item = Path(path).parent.name
-    assert "todo" in (full / "work/ACTIVE.md").read_text()
+    assert "todo" in (project / "work/ACTIVE.md").read_text()
     run("tools/transition.py", item, "--owner", "builder", "--next", "Builder: create the greeting file and verify it exists")
     run("tools/transition.py", item, "doing", "--next", "Creating the file", "--by", "builder")
-    assert "built_by: builder" in (full / "work/items" / item / "brief.md").read_text()
+    assert "built_by: builder" in (project / "work/items" / item / "brief.md").read_text()
     run("tools/transition.py", item, "review", "--next", "Reviewer: verify criterion 1", "--evidence", "python3 tools/check.py", "--by", "builder")
     refuses("tools/transition.py", item, "done")  # no review tier
     refuses("tools/transition.py", item, "done", "--by", "builder", "--tier", "1", "--evidence", "x")  # no review.md yet
@@ -573,7 +565,7 @@ def test_tutorial_runs_end_to_end(full):
     refuses("tools/transition.py", item, "done", "--by", "builder", "--tier", "1", "--evidence", "x")  # the builder is not independent
     run("tools/transition.py", item, "done", "--next", "Orchestrator: merge as the policy allows, then archive", "--evidence", "criterion 1 checked",
         "--by", "reviewer", "--tier", "1")
-    record = (full / "work/items" / item / "brief.md").read_text()
+    record = (project / "work/items" / item / "brief.md").read_text()
     assert "reviewed_by: reviewer" in record and "review_tier: 1" in record
     run("tools/archive_item.py", item)
     assert run("tools/check.py").startswith("ok")
@@ -616,23 +608,8 @@ def test_nothing_that_ships_names_the_removed_handoff_or_a_removed_status():
         assert (TEMPLATE / rel).is_file(), f"{rel} is allowed to name handoff.md, so it must exist"
 
 
-def test_memory_is_core_and_ships_in_every_profile_and_layout(tmp_path):
-    modules = json.loads((TEMPLATE / "template" / "tools" / "modules.json").read_text(encoding="utf-8"))["modules"]
-    assert "memory" not in modules, "memory is not an optional module"
-    assert "/memory" not in (TEMPLATE / "copier.yml").read_text(encoding="utf-8"), "no profile may exclude memory/"
-    for profile, layout in (("lean", "minimal"), ("standard", "workspace"), ("full", "data-ml")):
-        p = generate(tmp_path / f"{profile}-{layout}", profile=profile, layout=layout)
-        assert (p / "memory" / "README.md").is_file() and (p / "memory" / "MEMORY.md").is_file(), (profile, layout)
-        agents = (p / "AGENTS.md").read_text(encoding="utf-8")
-        assert "memory/MEMORY.md" in agents and "memory/README.md" in agents, (profile, layout)
-        assert "memory/" in (p / "docs" / "dev" / "reference" / "repo-map.md").read_text(encoding="utf-8"), (profile, layout)
-        assert py(p, "tools/sync_indexes.py", "--check").returncode == 0
-        assert py(p, "tools/check.py", "--strict").returncode == 0
-
-
-def test_memory_is_vendor_neutral(tmp_path):
-    p = generate(tmp_path / "p", profile="full")
-    for path in (p / "memory").glob("*.md"):
+def test_memory_is_vendor_neutral(full):
+    for path in (full / "memory").glob("*.md"):
         text = path.read_text(encoding="utf-8")
         for token in (".claude", ".cursor", ".gemini", "copilot", "~/", "CLAUDE.md"):
             assert token not in text, (path.name, token)
@@ -655,24 +632,87 @@ def test_eval_harness_verifies_all_golden_tasks(full, full_owner, policy, skippe
     assert actual == expected, r.stdout
 
 
-def test_tool_tests_pass_in_a_project_with_its_own_data(tmp_path):
-    """The one test that executes the moved tool tests. A project in use has work items, open questions
-    and code; none of that may break them. Every other test loads them with TestLoader instead."""
-    p = generate(tmp_path / "p", profile="full")
-    q = ["tools/question.py", "ask", "Real question?", "--asked-by", "builder", "--recommended", "yes",
-         "--if-no-answer", "nothing changes", "--cost", "high: data"]
-    assert py(p, *q).returncode == 0
-    assert py(p, "tools/new_item.py", "real-work", "--title", "Real work").returncode == 0
-    (p / "src" / "big.txt").write_text("x" * 1_000_000)
-    install_tool_tests(p)
-    r = py(p, "-m", "unittest", "discover", "-s", "tools/tests")
-    assert r.returncode == 0, r.stderr[-3000:]
+TOOL_TEST_SHARDS = {
+    **{f"eval-harness-{bucket}": {"eval_bucket": bucket, "bucket_count": 10}
+       for bucket in range(10)},
+    "work-lifecycle-0": {"classes": ["WorkLifecycleTests"], "class_bucket": 0, "bucket_count": 2},
+    "work-lifecycle-1": {"classes": ["WorkLifecycleTests"], "class_bucket": 1, "bucket_count": 2},
+    "adapters-0": {"classes": ["AdapterTests"], "class_bucket": 0, "bucket_count": 2},
+    "adapters-1": {"classes": ["AdapterTests"], "class_bucket": 1, "bucket_count": 2},
+    "health": {"classes": ["HealthTests"]},
+    "module-worktree": {"classes": ["ModuleTests", "WorktreeTests"]},
+    "skills": {"classes": ["InstallSkillsTests"]},
+    "review-tier": {"classes": ["ReviewTierPureTests", "ReviewTierCliTests"]},
+    "front-matter": {"classes": ["FrontMatterTests"]},
+    "catch-all": {"catch_all": True},
+}
+TOOL_TEST_RUNNER = r"""
+import hashlib, json, sys, unittest
+
+shards, shard = json.loads(sys.argv[1])
+named_classes = {"EvalHarnessTests"} | {name for spec in shards.values() for name in spec.get("classes", [])}
+loader = unittest.TestLoader()
+suite = loader.discover("tools/tests", pattern="test_*.py")
+if loader.errors:
+    raise SystemExit("\n".join(loader.errors))
+
+def cases(s):
+    for test in s:
+        if isinstance(test, unittest.TestSuite):
+            yield from cases(test)
+        else:
+            yield test
+
+def selected(test, spec):
+    class_name = test.id().split(".")[-2]
+    digest = hashlib.sha256(test.id().encode("utf-8")).digest()[0]
+    if "eval_bucket" in spec:
+        return class_name == "EvalHarnessTests" and digest % spec["bucket_count"] == spec["eval_bucket"]
+    if spec.get("catch_all"):
+        return class_name not in named_classes
+    if "class_bucket" in spec:
+        return class_name in spec["classes"] and digest % spec["bucket_count"] == spec["class_bucket"]
+    return class_name in spec["classes"]
+
+discovered = list(cases(suite))
+partitions = {name: [test for test in discovered if selected(test, spec)] for name, spec in shards.items()}
+if shard is None:
+    print(json.dumps({"discovered": [test.id() for test in discovered],
+                      "shards": {name: [test.id() for test in tests] for name, tests in partitions.items()}}))
+    raise SystemExit(0)
+if not partitions[shard]:
+    raise SystemExit("empty tool-test shard: " + shard)
+result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(partitions[shard]))
+raise SystemExit(0 if result.wasSuccessful() else 1)
+"""
 
 
-def test_retired_adapter_files_are_preserved_in_a_generated_project(tmp_path):
-    project = generate(tmp_path / "p")
+@pytest.mark.parametrize("shard", TOOL_TEST_SHARDS, ids=TOOL_TEST_SHARDS)
+def test_tool_tests_pass_in_a_project_with_its_own_data(seeded_tool_project, shard):
+    """A project in use has work items, open questions and code; none of that may break them."""
+    result = py(seeded_tool_project, "-c", TOOL_TEST_RUNNER,
+                json.dumps([TOOL_TEST_SHARDS, shard]))
+    assert result.returncode == 0, f"shard {shard}:\n{result.stdout}\n{result.stderr[-3000:]}"
+
+
+def test_tool_test_shards_cover_every_discovered_case_once(seeded_tool_project):
+    """Discover without execution; catch-all includes any class not given a dedicated shard."""
+    result = py(seeded_tool_project, "-c", TOOL_TEST_RUNNER,
+                json.dumps([TOOL_TEST_SHARDS, None]))
+    assert result.returncode == 0, f"tool-test discovery failed:\n{result.stdout}\n{result.stderr}"
+    discovery = json.loads(result.stdout)
+    ids = discovery["discovered"]
+    assert ids and len(ids) == len(set(ids)), "discovery must return unique unittest ids"
+    assert all(discovery["shards"].values()), "every shard must contain discovered tests"
+    all_shards = [test_id for selected in discovery["shards"].values() for test_id in selected]
+    assert len(all_shards) == len(set(all_shards)), "a discovered unittest id appears in more than one shard"
+    assert set(all_shards) == set(ids), f"unassigned: {set(ids) - set(all_shards)}; unknown: {set(all_shards) - set(ids)}"
+
+
+def test_retired_adapter_files_are_preserved_in_a_generated_project(default_project, tmp_path):
+    project = shutil.copytree(default_project, tmp_path / "p")
     install_tool_tests(project)
-    for test in (
+    tests = (
         "test_removed_adapter_targets_are_rejected_without_touching_generated_files",
         "test_retired_adapter_files_survive_after_old_target_entries_are_removed",
         "test_custom_retired_adapter_paths_survive_sync",
@@ -693,9 +733,11 @@ def test_retired_adapter_files_are_preserved_in_a_generated_project(tmp_path):
         "test_unusable_claude_directories_do_not_traceback",
         "test_crafted_adapter_json_reports_without_tracebacks",
         "test_files_under_dot_cursor_are_not_checked_as_documentation",
-    ):
-        result = py(project, "-m", "unittest", f"tools.tests.test_tools.AdapterTests.{test}", "-q")
-        assert result.returncode == 0, f"{test}:\n{result.stdout}\n{result.stderr}"
+    )
+    test_ids = [f"tools.tests.test_tools.AdapterTests.{test}" for test in tests]
+    result = py(project, "-m", "unittest", *test_ids, "-q")
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+    assert "Ran 20 tests" in result.stderr, result.stderr[-1000:]
 
 
 EVAL_TESTS = Path("tools") / "tests" / "test_eval_harness.py"
@@ -720,17 +762,17 @@ def test_lean_project_carries_no_eval_harness_tests(tmp_path):
     assert suite_size(lean) == tools, "a lean project must discover exactly the tools tests"
 
 
-def test_full_project_keeps_the_same_eval_harness_tests(tmp_path):
-    full = generate(tmp_path / "full", profile="full")
-    assert not (full / "tools" / "tests").exists(), "a generated project must not ship tool tests"
-    install_tool_tests(full)
-    assert (full / EVAL_TESTS).is_file(), "a full project keeps the eval-harness tests"
-    assert (full / "tools/eval_harness.py").is_file(), "a full project keeps the harness itself"
-    assert "eval_harness.py" in (full / "justfile").read_text(encoding="utf-8"), "the full project keeps the recipe"
-    tools = suite_size(full, "test_tools.py")
-    evals = suite_size(full, "test_eval_harness.py")
+def test_full_project_keeps_the_same_eval_harness_tests(full, tmp_path):
+    project = shutil.copytree(full, tmp_path / "full")
+    assert not (project / "tools" / "tests").exists(), "a generated project must not ship tool tests"
+    install_tool_tests(project)
+    assert (project / EVAL_TESTS).is_file(), "a full project keeps the eval-harness tests"
+    assert (project / "tools/eval_harness.py").is_file(), "a full project keeps the harness itself"
+    assert "eval_harness.py" in (project / "justfile").read_text(encoding="utf-8"), "the full project keeps the recipe"
+    tools = suite_size(project, "test_tools.py")
+    evals = suite_size(project, "test_eval_harness.py")
     assert tools > 0 and evals > 0
-    assert suite_size(full) == tools + evals, "discovery must find the tools tests and the evals tests, and nothing else"
+    assert suite_size(project) == tools + evals, "discovery must find the tools tests and the evals tests, and nothing else"
 
 
 def test_just_interpolations_survive_jinja_rendering(full, tmp_path):
@@ -747,10 +789,10 @@ def test_just_interpolations_survive_jinja_rendering(full, tmp_path):
     assert "eval_harness.py" not in lean_just
 
 
-def test_eval_harness_tests_run_as_a_module_from_the_project_root(tmp_path):
+def test_eval_harness_tests_run_as_a_module_from_the_project_root(full, tmp_path):
     # One case is enough to prove the module entrypoint still imports; use a private project so
     # the shared `full` fixture stays unmodified for other tests.
-    p = generate(tmp_path / "p", profile="full")
+    p = shutil.copytree(full, tmp_path / "p")
     install_tool_tests(p)
     r = py(p, "-m", "unittest", "tools.tests.test_eval_harness",
            "-k", "test_eval_harness_fails_closed_on_unknown_task", "-q")
@@ -758,8 +800,8 @@ def test_eval_harness_tests_run_as_a_module_from_the_project_root(tmp_path):
     assert "Ran 1 test" in r.stderr, r.stderr[-1000:]
 
 
-def test_cutting_evals_removes_the_eval_harness_tests(tmp_path):
-    p = generate(tmp_path / "p", profile="full")
+def test_cutting_evals_removes_the_eval_harness_tests(full, tmp_path):
+    p = shutil.copytree(full, tmp_path / "p")
     r = py(p, "tools/remove_module.py", "evals", "--apply")
     assert r.returncode == 0, r.stdout + r.stderr
     assert not (p / "tools/eval_harness.py").exists(), "cutting evals must remove the harness itself"
@@ -919,6 +961,8 @@ def test_front_matter_parser_agrees_with_a_real_yaml_parser(full):
     `agents/skills/` get the one-level `metadata:` map keys; charters stay strict."""
     yaml = pytest.importorskip("yaml")
     import datetime
+    previous_bytecode_setting = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
     sys.path.insert(0, str(full / "tools"))
     try:
         import _lib
@@ -952,6 +996,7 @@ def test_front_matter_parser_agrees_with_a_real_yaml_parser(full):
     finally:
         sys.path.remove(str(full / "tools"))
         sys.modules.pop("_lib", None)
+        sys.dont_write_bytecode = previous_bytecode_setting
 
 
 def test_copy_without_trust_fails_with_a_clear_message(tmp_path):
@@ -982,6 +1027,10 @@ def test_pre_commit_hook_ships_in_every_profile_executable_and_never_switched_on
 
 
 def test_only_the_claude_adapter_is_shipped(full):
+    for rel in ("AGENTS.md.jinja", "agents/AGENTS.md"):
+        text = (TEMPLATE / "template" / rel).read_text(encoding="utf-8")
+        for token in (".claude/", "CLAUDE.md"):
+            assert token in text, f"{rel} does not mention {token}"
     targets = json.loads((full / "agents" / "adapters" / "targets.json").read_text(encoding="utf-8"))
     assert set(targets) == {"claude"}
     assert targets["claude"]["enabled"] is True
@@ -1052,11 +1101,6 @@ PULL_REQUEST_PARAMS = {  # the parameters of a live ruleset's `pull_request` rul
     "require_extra_approval_for_unattributed_changes", "allowed_merge_methods",
 }
 HOW_TO = "docs/dev/how-to/protect-the-repo.md"
-
-
-@pytest.fixture(scope="module")
-def full_owner(tmp_path_factory) -> Path:
-    return generate(tmp_path_factory.mktemp("full-owner") / "p", profile="full", merge_policy="owner")
 
 
 def _ruleset(project: Path, name: str) -> dict:
@@ -1153,13 +1197,12 @@ def _rule8(project: Path) -> str:
     return lines[0]
 
 
-def test_merge_policy_is_a_question_that_defaults_to_owner(tmp_path):
+def test_merge_policy_is_a_question_that_defaults_to_owner(default_project):
     yaml = pytest.importorskip("yaml")
     question = yaml.safe_load((TEMPLATE / "copier.yml").read_text(encoding="utf-8"))["merge_policy"]
     assert question["type"] == "str" and question["default"] == "owner"
     assert list(question["choices"].values()) == ["agent", "owner"]
-    default = generate(tmp_path / "default", profile="full")
-    assert "merge_policy: owner" in _answers(default), "the default is recorded in the answers file"
+    assert "merge_policy: owner" in _answers(default_project), "the default is recorded in the answers file"
 
 
 @pytest.mark.parametrize("policy", ["agent", "owner"])
@@ -1206,9 +1249,8 @@ def test_the_merge_skills_stay_policy_neutral_text_for_both_policies(full, full_
     assert "metadata:\n  requires: work-tracker\n" in skill and "invocation" not in skill.split("\n---\n", 1)[0]
 
 
-def test_the_two_policies_differ_only_in_the_files_that_carry_the_policy(full_owner, tmp_path):
-    agent = generate(tmp_path / "agent", profile="full", merge_policy="agent")
-    before, after = tree(agent), tree(full_owner)
+def test_the_two_policies_differ_only_in_the_files_that_carry_the_policy(full, full_owner):
+    before, after = tree(full), tree(full_owner)
     differing = {path for path in before.keys() | after.keys() if before.get(path) != after.get(path)}
     assert differing == POLICY_FILES, differing ^ POLICY_FILES
 
@@ -1376,8 +1418,8 @@ def _answers(project: Path) -> str:
     return (project / ".copier-answers.yml").read_text(encoding="utf-8")
 
 
-def test_license_defaults_to_no_file_and_locks_the_year(tmp_path):
-    p = generate(tmp_path / "p")
+def test_license_defaults_to_no_file_and_locks_the_year(default_project):
+    p = default_project
     assert not (p / "LICENSE").exists()
     assert "## License" not in (p / "README.md").read_text()
     answers = _answers(p)
@@ -1385,6 +1427,9 @@ def test_license_defaults_to_no_file_and_locks_the_year(tmp_path):
     assert "copyright_holder" not in answers
     assert f"copyright_year: {date.today().year}" in answers
     assert py(p, "tools/check.py", "--strict").returncode == 0
+    changelog = (p / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert changelog == PRISTINE_CHANGELOG
+    assert not re.search(r"^## \[[0-9]+\.[0-9]+", changelog, re.M), "a release heading leaked into a new project"
 
 
 @pytest.mark.parametrize("choice,marker", [("mit", "MIT License"), ("apache-2.0", "Apache License")])
@@ -1396,14 +1441,14 @@ def test_spdx_license_is_generated_with_holder_and_year(tmp_path, choice, marker
     assert "## License" in (p / "README.md").read_text()
     assert "](LICENSE)." in (p / "README.md").read_text()
     assert py(p, "tools/check.py", "--strict").returncode == 0
-
-
-def test_apache_license_keeps_the_full_text_and_a_filled_appendix(tmp_path):
-    p = generate(tmp_path / "p", license="apache-2.0", copyright_holder="Ada Lovelace")
-    lic = (p / "LICENSE").read_text()
-    assert "END OF TERMS AND CONDITIONS" in lic
-    assert f"Copyright {date.today().year} Ada Lovelace" in lic
-    assert "Copyright [yyyy] [name of copyright owner]" not in lic
+    changelog = (p / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert changelog == PRISTINE_CHANGELOG
+    assert not re.search(r"^## \[[0-9]+\.[0-9]+", changelog, re.M), "a release heading leaked into a new project"
+    if choice == "apache-2.0":
+        license_text = (p / "LICENSE").read_text(encoding="utf-8")
+        assert "END OF TERMS AND CONDITIONS" in license_text
+        assert f"Copyright {date.today().year} Ada Lovelace" in license_text
+        assert "Copyright [yyyy] [name of copyright owner]" not in license_text
 
 
 def test_other_license_records_the_name_without_shipping_a_file(tmp_path):
@@ -1416,6 +1461,9 @@ def test_other_license_records_the_name_without_shipping_a_file(tmp_path):
     assert "license_other: BSD-3-Clause" in answers
     assert "copyright_holder" not in answers
     assert py(p, "tools/check.py", "--strict").returncode == 0
+    changelog = (p / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert changelog == PRISTINE_CHANGELOG
+    assert not re.search(r"^## \[[0-9]+\.[0-9]+", changelog, re.M), "a release heading leaked into a new project"
 
 
 # A generated project's changelog belongs to that project. Maintainer changelog entries and release
@@ -1432,18 +1480,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: de
 """
 
 
-@pytest.mark.parametrize("profile,layout", [
-    ("full", "single"), ("full", "workspace"), ("full", "data-ml"), ("full", "minimal"),
-    ("lean", "single"), ("standard", "single"),
-])
-@pytest.mark.parametrize("license_choice", ["none", "mit", "apache-2.0", "other"])
-def test_generated_changelog_is_pristine_in_every_profile_layout_and_license(
-    tmp_path, profile, layout, license_choice,
-):
-    answers = {"profile": profile, "layout": layout, "license": license_choice}
-    if license_choice == "other":
-        answers["license_other"] = "BSD-3-Clause"
-    p = generate(tmp_path / "p", **answers)
-    changelog = (p / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert changelog == PRISTINE_CHANGELOG, f"{profile}/{layout}/{license_choice}: {changelog!r}"
-    assert not re.search(r"^## \[[0-9]+\.[0-9]+", changelog, re.M), "a release heading leaked into a new project"
+def test_changelog_source_is_pristine_and_copier_never_names_it():
+    source = TEMPLATE / "template" / "CHANGELOG.md"
+    assert source.read_text(encoding="utf-8") == PRISTINE_CHANGELOG
+    assert not source.with_suffix(".md.jinja").exists()
+    assert not re.search(r"CHANGELOG\.md", (TEMPLATE / "copier.yml").read_text(encoding="utf-8"), re.I)
