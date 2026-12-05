@@ -16,6 +16,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from tool_test_fixtures import ROOT_TOOL_TESTS, install_tool_tests
 
 TEMPLATE = Path(__file__).resolve().parents[1]
 ALL_MODULES = {"product", "operations", "security", "release", "infra", "evals", "github"}
@@ -46,18 +47,6 @@ def generate(dest: Path, src: Path = TEMPLATE, *extra: str, **answers: str) -> P
 def py(project: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, "-B", *args], cwd=project, capture_output=True, text=True, timeout=300,
                           env={**os.environ, "REPO_ROOT": str(project)})
-
-
-ROOT_TOOL_TESTS = Path(__file__).resolve().parents[1] / "tool-tests"
-
-
-def install_tool_tests(project: Path) -> None:
-    """Copy the template-owned tests into a generated project before running or counting them."""
-    target = project / "tools" / "tests"
-    target.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT_TOOL_TESTS / "test_tools.py", target / "test_tools.py")
-    if (project / "agents" / "evals").is_dir():
-        shutil.copyfile(ROOT_TOOL_TESTS / "test_eval_harness.py", target / "test_eval_harness.py")
 
 
 def suite_size(project: Path, pattern: str = "test_*.py") -> int:
@@ -644,20 +633,23 @@ def test_eval_harness_verifies_all_golden_tasks(full, full_owner, policy, skippe
 
 
 TOOL_TEST_SHARDS = {
-    "eval-harness-0": {"eval_bucket": 0},
-    "eval-harness-1": {"eval_bucket": 1},
-    "eval-harness-2": {"eval_bucket": 2},
-    "eval-harness-3": {"eval_bucket": 3},
-    "work-lifecycle": {"classes": ["WorkLifecycleTests"]},
-    "adapters": {"classes": ["AdapterTests"]},
+    **{f"eval-harness-{bucket}": {"eval_bucket": bucket, "bucket_count": 10}
+       for bucket in range(10)},
+    "work-lifecycle-0": {"classes": ["WorkLifecycleTests"], "class_bucket": 0, "bucket_count": 2},
+    "work-lifecycle-1": {"classes": ["WorkLifecycleTests"], "class_bucket": 1, "bucket_count": 2},
+    "adapters-0": {"classes": ["AdapterTests"], "class_bucket": 0, "bucket_count": 2},
+    "adapters-1": {"classes": ["AdapterTests"], "class_bucket": 1, "bucket_count": 2},
     "health": {"classes": ["HealthTests"]},
+    "module-worktree": {"classes": ["ModuleTests", "WorktreeTests"]},
+    "skills": {"classes": ["InstallSkillsTests"]},
+    "review-tier": {"classes": ["ReviewTierPureTests", "ReviewTierCliTests"]},
+    "front-matter": {"classes": ["FrontMatterTests"]},
     "catch-all": {"catch_all": True},
 }
-EVAL_SHARD_COUNT = 4
 TOOL_TEST_RUNNER = r"""
 import hashlib, json, sys, unittest
 
-shards, bucket_count, shard = json.loads(sys.argv[1])
+shards, shard = json.loads(sys.argv[1])
 named_classes = {"EvalHarnessTests"} | {name for spec in shards.values() for name in spec.get("classes", [])}
 loader = unittest.TestLoader()
 suite = loader.discover("tools/tests", pattern="test_*.py")
@@ -673,11 +665,13 @@ def cases(s):
 
 def selected(test, spec):
     class_name = test.id().split(".")[-2]
+    digest = hashlib.sha256(test.id().encode("utf-8")).digest()[0]
     if "eval_bucket" in spec:
-        digest = hashlib.sha256(test.id().encode("utf-8")).digest()
-        return class_name == "EvalHarnessTests" and digest[0] % bucket_count == spec["eval_bucket"]
+        return class_name == "EvalHarnessTests" and digest % spec["bucket_count"] == spec["eval_bucket"]
     if spec.get("catch_all"):
         return class_name not in named_classes
+    if "class_bucket" in spec:
+        return class_name in spec["classes"] and digest % spec["bucket_count"] == spec["class_bucket"]
     return class_name in spec["classes"]
 
 discovered = list(cases(suite))
@@ -697,14 +691,14 @@ raise SystemExit(0 if result.wasSuccessful() else 1)
 def test_tool_tests_pass_in_a_project_with_its_own_data(seeded_tool_project, shard):
     """A project in use has work items, open questions and code; none of that may break them."""
     result = py(seeded_tool_project, "-c", TOOL_TEST_RUNNER,
-                json.dumps([TOOL_TEST_SHARDS, EVAL_SHARD_COUNT, shard]))
+                json.dumps([TOOL_TEST_SHARDS, shard]))
     assert result.returncode == 0, f"shard {shard}:\n{result.stdout}\n{result.stderr[-3000:]}"
 
 
 def test_tool_test_shards_cover_every_discovered_case_once(seeded_tool_project):
     """Discover without execution; catch-all includes any class not given a dedicated shard."""
     result = py(seeded_tool_project, "-c", TOOL_TEST_RUNNER,
-                json.dumps([TOOL_TEST_SHARDS, EVAL_SHARD_COUNT, None]))
+                json.dumps([TOOL_TEST_SHARDS, None]))
     assert result.returncode == 0, f"tool-test discovery failed:\n{result.stdout}\n{result.stderr}"
     discovery = json.loads(result.stdout)
     ids = discovery["discovered"]

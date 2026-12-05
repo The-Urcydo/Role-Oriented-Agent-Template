@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from tool_test_fixtures import install_tool_tests
 
 ESCAPE = "WORKCHARTER_ALLOW_FULL_SUITE"
 REPO = Path(__file__).resolve().parents[1]
@@ -76,11 +77,7 @@ def seeded_tool_project(tmp_path_factory, full_owner) -> Path:
     run("tools/new_item.py", "real-work", "--title", "Real work")
     (project / "src" / "big.txt").write_text("x" * 1_000_000, encoding="utf-8")
 
-    tool_tests = REPO / "tool-tests"
-    target = project / "tools" / "tests"
-    target.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(tool_tests / "test_tools.py", target / "test_tools.py")
-    shutil.copyfile(tool_tests / "test_eval_harness.py", target / "test_eval_harness.py")
+    install_tool_tests(project)
     return project
 
 

@@ -2,10 +2,11 @@
 
 These two files are the unit tests for the tools in `template/tools/`. They live here, at the
 repository root, so **generated projects do not ship them**. `tests/test_template.py` copies them
-into a seeded generated project as `tools/tests/` and runs them through eight pytest shard items:
-four stable SHA-256 buckets for `EvalHarnessTests`, dedicated `WorkLifecycleTests`, `AdapterTests`,
-and `HealthTests` items, plus a catch-all for every other class. The project is shared read-only
-within each xdist worker; unittest cases use their own disposable project copies.
+into a seeded generated project as `tools/tests/` and runs them through twenty pytest shard items:
+ten stable SHA-256 buckets for `EvalHarnessTests`, split `WorkLifecycleTests` and `AdapterTests`
+items, dedicated `HealthTests`, `ModuleTests`/`WorktreeTests`, skills, review-tier and front-matter
+class items, plus a catch-all for every other class. The project is shared read-only within each
+xdist worker; unittest cases use their own disposable project copies.
 
 `test_tool_test_shards_cover_every_discovered_case_once` uses the same runner and discovery logic
 without executing cases. It checks that discovery is nonempty, every shard has cases, and every
@@ -32,5 +33,5 @@ just `test_tools.py`. To run one root-suite shard locally, name its pytest item,
 python -m pytest 'tests/test_template.py::test_tool_tests_pass_in_a_project_with_its_own_data[eval-harness-0]' -q
 ```
 
-The root suite runs all eight shard items; see `docs/maintainers/test-performance.md` for the
+The root suite runs all twenty shard items; see `docs/maintainers/test-performance.md` for the
 measured CI timings and baseline.
