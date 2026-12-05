@@ -73,6 +73,19 @@ def test_a_generated_project_git_ignores_work_plans(full, tmp_path):
     assert "work/plans/" in (p / ".gitignore").read_text(encoding="utf-8")
 
 
+def test_writes_files_may_name_the_plans_folder_and_the_roster_and_adapter_show_it(full):
+    schema = next(line for line in read("template/docs/dev/reference/front-matter.md").splitlines()
+                  if line.startswith("| `writes_files`"))
+    has(schema, r"folder.*no `README\.md` of its own.*`work/plans/`")
+    charter = read("template/agents/roles/advisor/ROLE.md")
+    assert re.search(r"^writes_files: \[work/plans/\]$", charter, re.M)
+    roster = (full / "agents" / "ROSTER.md").read_text(encoding="utf-8")
+    row = next(line for line in roster.splitlines() if line.startswith("| [`advisor`]"))
+    assert "`work/plans/`" in row, row
+    adapter = (full / ".claude" / "agents" / "advisor.md").read_text(encoding="utf-8")
+    assert "work/plans/" in adapter
+
+
 def test_the_work_folder_documents_the_plans_folder():
     readme = read("template/work/README.md")
     row = next(line for line in readme.splitlines() if line.startswith("| `plans/`"))
