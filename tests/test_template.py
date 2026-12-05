@@ -16,7 +16,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from tool_test_fixtures import ROOT_TOOL_TESTS, install_tool_tests
+from tool_test_fixtures import ROOT_TOOL_TESTS, TOOL_TEST_FILES, install_tool_tests
 
 TEMPLATE = Path(__file__).resolve().parents[1]
 ALL_MODULES = {"product", "operations", "security", "release", "infra", "evals", "github"}
@@ -693,6 +693,29 @@ def test_tool_tests_pass_in_a_project_with_its_own_data(seeded_tool_project, sha
     result = py(seeded_tool_project, "-c", TOOL_TEST_RUNNER,
                 json.dumps([TOOL_TEST_SHARDS, shard]))
     assert result.returncode == 0, f"shard {shard}:\n{result.stdout}\n{result.stderr[-3000:]}"
+
+
+def test_every_tool_test_file_has_a_runner():
+    """Check source files before installation can silently omit an unassigned module."""
+    import test_generated_merge_guard as merge_guard_tests
+
+    run_elsewhere = {
+        "test_merge_guarded.py": getattr(merge_guard_tests, "SHIPPED_TESTS", None),
+    }
+    discovered = {path.name for path in ROOT_TOOL_TESTS.glob("test_*.py") if path.is_file()}
+    assigned = set(TOOL_TEST_FILES) | set(run_elsewhere)
+    assert discovered == assigned, (
+        f"Unassigned tool-test files: {sorted(discovered - assigned)}; "
+        f"assigned files missing from tool-tests/: {sorted(assigned - discovered)}. "
+        "Add unassigned files to TOOL_TEST_FILES or to run_elsewhere with the test that runs them; "
+        "restore missing files or remove their stale runner entries."
+    )
+    for filename, reference in run_elsewhere.items():
+        assert reference == ROOT_TOOL_TESTS / filename and reference.is_file(), (
+            f"tool-tests/{filename}: restore test_generated_merge_guard.py's SHIPPED_TESTS "
+            f"reference to this existing file (got {reference!r}), or add it to TOOL_TEST_FILES "
+            "and remove its run_elsewhere entry."
+        )
 
 
 def test_tool_test_shards_cover_every_discovered_case_once(seeded_tool_project):
