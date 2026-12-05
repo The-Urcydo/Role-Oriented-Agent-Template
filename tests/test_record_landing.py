@@ -65,7 +65,7 @@ def test_every_finish_route_points_to_one_landing_procedure():
         assert "gh api repos/<owner>/<repo>/statuses/" not in read(path), path
     procedure = landing()
     intro = procedure.split("\n1. ", 1)[0]
-    for pattern in (r"move.*once", r"Without work items.*initial tier check.*step 2",
+    for pattern in (r"item's move.*once", r"(?:without|with no|no) work items.*initial tier check.*step 2",
                     r"skip only steps 3 to 6", r"Never record.*higher", r"push nothing.*post nothing",
                     r"under `owner` only.*session.*owner's own grant", r"otherwise.*verdict without a status"):
         rule(intro, pattern)

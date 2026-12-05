@@ -271,7 +271,7 @@ def test_merge_work_reads_the_policy_from_the_default_branch(agent_project):
     at = [check.index(step) for step in steps]
     assert at == sorted(at), "fetch, capture, compare, then read by that sha"
     assert check.count("git fetch") == 1 and "origin/<default>:" not in check and "refs/remotes" not in check
-    _anchor(check, r"synchronized fork.*commit comparison")
+    _anchor(check, r"synchronized fork.*compares commits")
     for rel in ("agents/skills/merge-work/SKILL.md", "agents/skills/merge-work/references/github.md"):
         assert "git show origin/<default>:" not in (agent_project / rel).read_text(encoding="utf-8"), rel
 
