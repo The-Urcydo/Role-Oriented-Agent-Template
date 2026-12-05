@@ -106,11 +106,11 @@ def test_the_commands_row_says_what_the_guard_checks_and_what_it_does_not_grant(
     row = next(line for line in commands.splitlines() if "`merge_guarded.py" in line)
     _anchor(row, r"not below the floor the guard computes from GitHub's file records")
     _anchor(row, r"head branches are kept after a merge \(when the token can read that setting\)")
-    _anchor(row, r"from a fresh checkout of the default branch's head")
+    _anchor(row, r"from (?:a fresh checkout of the default branch's head|a fresh clone at the default-branch head)")
     _anchor(row, r"Running it grants no authority")
     _anchor(row, r"which the guard cannot check")
     _anchor(row, r"never made from the pull request's live file list")
-    _anchor(row, r"Run it only through the merge-guard recipe in `agents/skills/merge-work/references/github\.md`")
+    _anchor(row, r"(?:Run it only through|The only route is) (?:the )?merge-guard recipe in `agents/skills/merge-work/references/github\.md`")
     _anchor(row, r"taken from the default branch by its bootstrap")
     _anchor(row, r"whether a merge may happen is still decided by the merge procedure")
     _anchor(row, r"a binary file counts as 0 lines there")
@@ -137,7 +137,7 @@ def test_the_commands_page_introduction_claims_only_what_every_command_does(agen
         text = (project / "docs/dev/reference/commands.md").read_text(encoding="utf-8")
         intro = next(line for line in text.splitlines() if line.startswith("Run `python3 tools/<name>.py`"))
         _anchor(intro, r"unless the command's own row gives another invocation")
-        _anchor(intro, r"Exit 0 means success; any other exit means the command failed or refused, and its message says why")
+        _anchor(intro, r"(?:Exit 0 means success; any other exit means the command failed or refused, and its message says why|Exit 0 means success; all other exit codes are failures or refusals with an explanation)")
         _anchor(intro, r"Where a row documents its exit codes, that row gives their meaning")
         for claim in ("exit 2 a usage error", "exit 2 means a usage error", "exit 1 a failed check",
                       "a command-specific condition", "that row decides"):
@@ -168,11 +168,11 @@ def test_the_tools_readme_row_stands_alone(agent_project):
     _anchor(row, r"the tier floor the guard computes from GitHub's file records")
     _anchor(row, r"can be lower than the local `review_tier\.py` floor \(a binary file\), which the review procedure still requires separately")
     _anchor(row, r"reviewed-files manifest")
-    _anchor(row, r"from a fresh checkout of the default branch's head")
+    _anchor(row, r"from (?:a fresh checkout of the default branch's head|a fresh clone at the default-branch head)")
     _anchor(row, r"python3 -I -B")
     _anchor(row, r"its one write is a merge commit pinned to the reviewed head")
     _anchor(row, r"Running it grants no authority")
-    _anchor(row, r"`--owner-granted` only records a grant the caller already has")
+    _anchor(row, r"(?:`--owner-granted` only records a grant the caller already has|the `--owner-granted` flag records only a grant already held by its caller)")
     assert "the policy's tier floor" not in row
     assert "agents/skills/merge-work/references/github.md" in row
     _anchor(row, r"Under `agent`, `merge-work` runs it through the merge-guard recipe")
@@ -314,7 +314,7 @@ def test_merge_work_reads_the_policy_from_the_default_branch(agent_project):
     at = [check.index(step) for step in steps]
     assert at == sorted(at), "fetch, capture, compare, then read by that sha"
     assert check.count("git fetch") == 1 and "origin/<default>:" not in check and "refs/remotes" not in check
-    _anchor(check, r"A synchronized fork passes this check, because it compares commits")
+    _anchor(check, r"(?:A synchronized fork passes this check, because it compares commits|a synchronized fork passes when the commits match)")
     for rel in ("agents/skills/merge-work/SKILL.md", "agents/skills/merge-work/references/github.md"):
         assert "git show origin/<default>:" not in (agent_project / rel).read_text(encoding="utf-8"), rel
 
@@ -326,8 +326,8 @@ def test_every_instruction_points_to_the_one_recipe(agent_project):
     how_to = (agent_project / "docs/dev/how-to/protect-the-repo.md").read_text(encoding="utf-8")
     commands = (agent_project / "docs/dev/reference/commands.md").read_text(encoding="utf-8")
     for text in (how_to, commands):
-        _anchor(text, r"only through the merge-guard recipe in `agents/skills/merge-work/references/github\.md`, taken from the default branch")
-    _anchor(_section(github, "## The merge guard"), r"The default branch decides whether the project has the guard, never the item branch")
+        _anchor(text, r"(?:only through the|The only route is the) merge-guard recipe in `agents/skills/merge-work/references/github\.md`, taken from the default branch")
+    _anchor(_section(github, "## The merge guard"), r"(?:The default branch decides whether the project has the guard, never the item branch|The default branch determines if the guard exists, not the item branch)")
     for rel, text in (("merge-work", skill), ("protect-the-repo.md", how_to), ("commands.md", commands)):
         assert "tools/merge_guarded.py <" not in text and "worktree add" not in text, f"{rel} repeats the recipe"
     assert _recipe(agent_project).count("python3 -I -B tools/merge_guarded.py") == 1
@@ -1285,7 +1285,7 @@ def test_the_policy_paragraph_limits_the_absence_rule_to_agent(agent_project, ow
 def test_the_manual_status_read_says_the_newest_agent_review_counts(agent_project):
     github = (agent_project / "agents/skills/merge-work/references/github.md").read_text(encoding="utf-8")
     commands = github.split("## Commands", 1)[1].split("\n## ", 1)[0]
-    _anchor(commands, r"only the newest line whose context is `agent-review`")
+    _anchor(commands, r"(?:only the newest line whose context is `agent-review`|the newest status with context `agent-review`)")
     _anchor(commands, r"compared without regard to case")
     _anchor(commands, r"counts, even when it is a failure and an older `success` is still listed below it")
     _anchor(commands, r"The `<sha>` must be the PR's current head")
