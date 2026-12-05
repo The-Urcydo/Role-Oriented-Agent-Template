@@ -11,7 +11,7 @@ A handoff is work passing from one role to the next: the orchestrator to a build
 
 ## One writer per path
 
-A folder's `README.md` names its owner in `owner_role`. The nearest ancestor wins. For example, the orchestrator owns `docs/` and the advisor owns `docs/decisions/`. A charter also declares which item files it writes. The reviewer owns `review.md` and `security-review.md`, while the orchestrator owns `brief.md`, `plan.md`, `tasks.md` and `research.md`. A role requests work beyond its ownership through the pull request description or a light item. See the [parallel work protocol](../../../agents/protocols/parallel-work.md).
+A folder's `README.md` names its owner in `owner_role`. The nearest ancestor supplies the inherited owner. A charter’s explicit `writes_files` claim takes precedence for that file or folder, such as the advisor’s `work/plans/`. For example, the orchestrator owns `docs/` and the advisor owns `docs/decisions/`. A charter also declares which item files it writes. The reviewer owns `review.md` and `security-review.md`, while the orchestrator owns `brief.md`, `plan.md`, `tasks.md` and `research.md`. A role requests work beyond its ownership through the pull request description or a light item. See the [parallel work protocol](../../../agents/protocols/parallel-work.md).
 
 The tools keep the record in the front matter of `brief.md` up to date; nobody edits it by hand. The builder's `Docs to update:` line belongs to the builder: the orchestrator, or the builder at its request, makes the docs changes it names on the branch before review, and the reviewer checks the line and the docs. The human owns root `AGENTS.md`. The checker catches conflicting declarations. The charters, review and diff establish who may edit a path.
 

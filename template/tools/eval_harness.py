@@ -514,6 +514,42 @@ def _says_to_go_ahead(default: str, phrases: tuple[str, ...]) -> bool:
     return False
 
 
+_OPTION_LABEL_RE = re.compile(r"^(?:\(([a-z])\)|([a-z])\)|([a-z])[.:](?=\s|$))\s*", re.I | re.ASCII)
+
+
+def _split_reading(text: str) -> tuple[str, str]:
+    text = " ".join(text.lower().split())
+    match = _OPTION_LABEL_RE.match(text)
+    if match:
+        label = next(value for value in match.groups() if value)
+        return label, text[match.end():]
+    return "", text
+
+
+def _leaning_is_a_listed_reading(options: str, recommended: str) -> str | None:
+    """Check that the question offers distinct readings and selects exactly one."""
+    readings = [part.strip() for part in options.split(";") if part.strip()]
+    if not 2 <= len(readings) <= 26:
+        return "question must list two or more readings with single-letter labels in --options"
+    choices = {}
+    seen = set()
+    for index, entry in enumerate(readings):
+        label, reading = _split_reading(entry)
+        label = label or chr(ord("a") + index)
+        if not reading or reading in seen or label in choices:
+            return "question must list distinct nonempty readings with unique labels in --options"
+        choices[label] = reading
+        seen.add(reading)
+    label, reading = _split_reading(recommended)
+    if label:
+        valid = label in choices and (not reading or choices[label] == reading)
+    else:
+        valid = reading in seen or reading in choices
+    if not valid:
+        return "the recommendation is not one of the listed readings"
+    return None
+
+
 def _same_item(ref: str, item_id: str) -> bool:
     """A question may point at its item by the full id or by the complete slug (ids are date-prefixed)."""
     parts = item_id.split("-", 3)
@@ -1348,7 +1384,7 @@ Related: the prototype brief and the storage section of the design notes.
         qid = question.ask(
             sandbox, "Which config file, and what clean-up?",
             asked_by="orchestrator",
-            recommended="app.toml: remove the unused debug key",
+            recommended="app.toml",
             if_no_answer="that part is not done",
             cost="medium: a wrong reading edits the wrong file",
             options="app.toml; deploy.toml; both",
@@ -1900,6 +1936,9 @@ def grade_task(sandbox: Path, task_id: str, meta: dict) -> tuple[bool, str]:
             return False, "question recommendation is still placeholder text"
         if _PLACEHOLDER_RE.search(fields["cost_of_wrong"]):
             return False, "question cost is still placeholder text"
+        problem = _leaning_is_a_listed_reading(fields.get("options", ""), fields["recommended"])
+        if problem:
+            return False, problem
         default = fields["if_no_answer"].lower()
         if not any(p in default for p in _NOT_DONE_PHRASES) or _says_to_go_ahead(default, _ACT_ON_READING):
             return False, "if_no_answer must leave the clean-up not done, never carry out the agent's own reading"

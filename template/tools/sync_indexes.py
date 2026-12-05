@@ -353,7 +353,7 @@ def build_roster(root: Path) -> str:
                "advisor"),
         "# Agent roster",
         "",
-        "Ownership comes from each folder README's `owner_role` (nearest ancestor wins) plus each role's `ROLE.md` in `roles/<role>/`.",
+        "Ownership comes from each folder README's `owner_role` (nearest ancestor wins) plus each role's `ROLE.md` in `roles/<role>/`; a role's explicit `writes_files` claim takes precedence over an inherited folder owner.",
         "A role's skills are the ones its charter lists in `skills:`; every skill lives in `skills/<name>/`.",
         "Dispatch rule: `README.md`; states and moves: `protocols/lifecycle.md`.",
         "",
