@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import os
@@ -36,17 +37,29 @@ class EvalHarnessTests(RepoTestCase):
         super().setUpClass()
         cls._seed_tmp = tempfile.TemporaryDirectory(prefix="eval-seeds-")
         cls.addClassCleanup(cls._seed_tmp.cleanup)
-        cls._seeds: dict[str, tuple[Path, dict]] = {}
+        cls._seeds: dict[str, tuple[Path, dict, tuple[bytes, ...]]] = {}
 
     def _seeded_sandbox(self, tmp: str, task_id: str) -> tuple[Path, dict]:
         """Copy setup data (including a seed's .git) with independent files and metadata per case.
 
-        Tests of seeding itself or a modified source tree still call seed_fixture directly.
+        Fixture-content checks may inspect these copies. Failure-path tests and tests with
+        modified source trees still call seed_fixture directly.
         """
+        policy_paths = ("AGENTS.md", "agents/skills/merge-work/SKILL.md", f"agents/evals/tasks/{task_id}.md")
+        inputs = tuple(hashlib.sha256((self.repo / path).read_bytes()).digest() for path in policy_paths)
         if task_id not in self._seeds:
-            seed = eval_harness._clone_sandbox(self.repo, Path(self._seed_tmp.name) / task_id)
-            self._seeds[task_id] = seed, eval_harness.seed_fixture(seed, task_id)
-        seed, meta = self._seeds[task_id]
+            seed_dir = Path(tempfile.mkdtemp(prefix=f"{task_id}-", dir=self._seed_tmp.name))
+            seed = eval_harness._clone_sandbox(self.repo, seed_dir)
+            # Finish Git maintenance before copying the seed's .git, including on newer Git.
+            with mock.patch.dict(eval_harness._GIT_ENV, {
+                "GIT_CONFIG_COUNT": "2",
+                "GIT_CONFIG_KEY_0": "maintenance.autoDetach", "GIT_CONFIG_VALUE_0": "false",
+                "GIT_CONFIG_KEY_1": "gc.autoDetach", "GIT_CONFIG_VALUE_1": "false",
+            }):
+                meta = eval_harness.seed_fixture(seed, task_id)
+            self._seeds[task_id] = seed, meta, inputs
+        seed, meta, seeded_inputs = self._seeds[task_id]
+        self.assertEqual(inputs, seeded_inputs, f"{task_id}: seed policy inputs changed; use seed_fixture directly")
         sandbox = Path(tmp) / "sandbox"
         shutil.copytree(seed, sandbox, symlinks=True)
         return sandbox, copy.deepcopy(meta)

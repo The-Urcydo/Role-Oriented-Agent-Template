@@ -117,9 +117,9 @@ class RepoTestCase(unittest.TestCase):
         path = self.ok("new_item", slug, *extra)
         return Path(path).parent.name if path.endswith("brief.md") else Path(path).stem
 
-    def setup_item(self, slug: str, *, light: bool = False, owner: str | None = None) -> str:
+    def setup_item(self, slug: str, *, light: bool = False) -> str:
         """Create setup data in this clone; tests of new_item's CLI use new_item() instead."""
-        path = new_item.create(self.repo, slug, None, light, owner, "todo")
+        path = new_item.create(self.repo, slug, None, light, None, "todo")
         return path.stem if light else path.parent.name
 
     def record(self, item: str) -> dict:
