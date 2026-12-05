@@ -6,7 +6,7 @@ This is the template repository's decision sequence. A generated project has its
 
 Follow [ADR 0000](0000-use-madr-for-decision-records.md) when writing a root decision. Take the
 next number from `main` and check open pull requests for the same number first. The next number
-after this sequence is 0027. An accepted outcome changes through a new numbered record that
+after this sequence is 0028. An accepted outcome changes through a new numbered record that
 supersedes it. The `replaces` list records the origin of consolidated decisions. Local links
 resolve from this directory. Shipped files cited here are under `../../template/`.
 

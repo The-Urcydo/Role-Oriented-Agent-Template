@@ -6,6 +6,7 @@ summary: Publish workcharter's canonical skills through a generated mirror so us
 date: 2026-12-05
 decision_makers: human
 supersedes: []
+replaces: []
 ---
 # 0027: Publish the skills through a generated mirror repository
 
@@ -46,7 +47,7 @@ tracker-bound skills. For skills with `metadata.invocation: user`, generation ad
 `metadata.requires: work-tracker`, it adds a `compatibility` line.
 
 Users can install the bundle with `npx skills add nguyenquocduyloc/workcharter-skills` (add
-`--all` for every skill, or `-g` for a global installation), or in Claude Code with
+`--skill '*'` for every skill, or `-g` for a global installation), or in Claude Code with
 `/plugin marketplace add nguyenquocduyloc/workcharter-skills` followed by
 `/plugin install workcharter@workcharter`. These are alternatives: do not install both into Claude
 Code. The standalone `tools/install_skills.py` remains the way to copy skills from inside a
