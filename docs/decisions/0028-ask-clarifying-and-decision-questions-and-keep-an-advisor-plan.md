@@ -83,7 +83,7 @@ the models and the merge are decision questions in the last section of the Confi
 
 `work/plans/<YYYY-MM-DD>-<slug>.md`, from `agents/skills/advisor-partner/assets/plan.md`. The advisor creates
 it at the owner's first answer in Advise, Brief and Implement (not Explain), updates it every round and records
-the owner's answers verbatim. Status moves `draft`, `confirmed`, `done`; a `draft` plan is not a grant. The
+the owner's answers verbatim, except that a secret or private personal data in an answer is never copied: the advisor quotes the decision-bearing part and marks the gap `[omitted: <kind>]` (an advisor-decided refinement, stated once in the escalation protocol). Status moves `draft`, `confirmed`, `done`; a `draft` plan is not a grant. The
 orchestrator, builder and reviewer briefs are cut from it. It is named the advisor plan to keep it apart from
 an item's `plan.md`, the orchestrator's item plan. The folder is git-ignored and `check.py` skips it, like an
 item's `scratch/`; the advisor charter lists it under `writes_files`.
