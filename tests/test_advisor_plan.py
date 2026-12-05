@@ -86,6 +86,31 @@ def test_writes_files_may_name_the_plans_folder_and_the_roster_and_adapter_show_
     assert "work/plans/" in adapter
 
 
+def test_every_statement_of_who_may_write_a_path_includes_writes_files_with_precedence():
+    rules = read("template/AGENTS.md.jinja")
+    rule1 = next(line for line in rules.splitlines() if line.startswith("1. Stay in your lane"))
+    has(rule1, r"`item_files` or `writes_files`.*explicit `writes_files` claims take precedence over inherited folder ownership")
+    has(read("template/agents/AGENTS.md"), r"Folder ownership is declared.*`owner_role`.*or in the charter's `writes_files` for an "
+                                           r"exclusively owned folder without a README.*root hard rule 1")
+    has(read("template/agents/protocols/parallel-work.md"), r"One writer per path.*`owner_role`.*per-role `writes_files`.*`item_files`")
+    has(read("template/docs/dev/explanation/ownership-and-handoffs.md"),
+        r"`writes_files` claim takes precedence for that file or folder.*`work/plans/`")
+    has(read("template/docs/dev/reference/front-matter.md"), r"read-only. role can write.*its `writes_files`")
+    has(read("template/tools/sync_indexes.py"), r"explicit `writes_files` claim takes precedence over an inherited folder owner")
+
+
+def test_the_generated_roster_states_the_precedence_and_gives_the_advisor_the_plans_folder(full):
+    roster = (full / "agents" / "ROSTER.md").read_text(encoding="utf-8")
+    has(roster, r"`writes_files` claim takes precedence over an inherited folder owner")
+    rules = (full / "AGENTS.md").read_text(encoding="utf-8")
+    has(rules, r"Write only what your role owns:.*`writes_files`.*take precedence over inherited folder ownership")
+    # The folder is inherited from the orchestrator's `work/`: only the explicit claim makes the advisor its writer.
+    work = (full / "work" / "README.md").read_text(encoding="utf-8")
+    assert re.search(r"^owner_role: orchestrator$", work, re.M)
+    orchestrator = (full / "agents/roles/orchestrator/ROLE.md").read_text(encoding="utf-8")
+    assert "work/plans" not in orchestrator
+
+
 def test_the_work_folder_documents_the_plans_folder():
     readme = read("template/work/README.md")
     row = next(line for line in readme.splitlines() if line.startswith("| `plans/`"))

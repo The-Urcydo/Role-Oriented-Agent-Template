@@ -11,7 +11,7 @@ Many agents at once is the normal case. Collisions are prevented by structure, n
 
 ## Three mechanisms
 
-1. **One writer per path.** Folder ownership (`owner_role` in each folder README) and per-role `item_files` mean two roles never write the same file. The one exception is `memory/`, where any role adds a fact as its own file (one fact per file, so the writers never meet). If you need a change in a path you do not own, say so in the pull request description for the owner.
+1. **One writer per path.** Folder ownership (`owner_role` in folder READMEs), per-role `writes_files` and per-role `item_files` mean two roles never write the same file. The one exception is `memory/`, where any role adds a fact as its own file (one fact per file, so the writers never meet). If you need a change in a path you do not own, say so in the pull request description for the owner.
 2. **One worktree per agent.** Each building agent works in its own `git worktree` on its own branch (`item/<item-id>`), created in a sibling folder outside the repository root:
    ```
    python3 tools/worktree.py create <item-id>
