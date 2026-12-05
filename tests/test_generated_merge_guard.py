@@ -107,7 +107,8 @@ def test_the_commands_row_says_what_the_guard_checks_and_what_it_does_not_grant(
     _anchor(row, r"floor.*guard.*GitHub.*file records")
     _anchor(row, r"head branches.*kept after a merge.*token")
     assert "python3 -I -B tools/merge_guarded.py" in row and "fresh checkout" in row
-    _anchor(row, r"grants no authority.*caller already has")
+    _anchor(row, r"grants no authority")
+    _anchor(row, r"records.*grant.*caller")
     _anchor(row, r"reviewed-files manifest.*never.*live file list")
     assert "agents/skills/merge-work/references/github.md" in row
     _anchor(row, r"merge-guard recipe.*bootstrap.*`agent`.*`owner`.*grant")

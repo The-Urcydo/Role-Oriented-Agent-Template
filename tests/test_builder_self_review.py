@@ -31,7 +31,7 @@ def test_the_builder_charter_self_reviews_before_the_docs_hand_over():
 def test_review_work_lets_the_builder_borrow_its_checklist_without_being_the_review():
     skill = read("template/agents/skills/review-work/SKILL.md")
     preamble = skill.split("\n1. ", 1)[0]
-    rule(preamble, r"must not.*role that built")
+    rule(preamble, r"(?:must not|cannot).*role that (?:built|implemented)")
     rule(preamble, r"builder.*1 and 3[–-]6.*own diff.*self-review")
     rule(preamble, r"not this review")
     rule(preamble, r"defer.*`Docs to update:`.*completion.*criteria.*after the docs return")
